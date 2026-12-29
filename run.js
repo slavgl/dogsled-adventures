@@ -462,11 +462,13 @@ function huskyFace(look){
     vec2 lid=vec2((abs(q.x)-.081)/.0295,(q.y-.054)/.031);
     lid.y-=lid.x*.112;
     float edge=max(0.,1.-lid.x*lid.x);
-    float arch=pow(edge,.88);
-    float top=(.514-.059*lid.x)*arch;
-    float bottom=-.39*arch;
-    top=mix(top,-.14*arch,look.x);
-    bottom=mix(bottom,-.14*arch,look.x);
+    // The upper lid drapes across the iris and travels farther in a blink.
+    float arch=pow(edge,.97);
+    float closed=-.107*arch;
+    float top=mix((.417-.096*lid.x)*arch,closed,look.x);
+    float bottom=mix(-(.355+.046*lid.x)*pow(edge,.81),closed,look.x);
+    float fold=lid.y-top;
+    outgoingLight*=1.-.195*edge*exp(-41.*(fold-.146)*(fold-.146));
     float d=max(max(lid.y-top,bottom-lid.y),abs(lid.x)-1.);
     float aa=.05;
     #ifdef GL_ES
@@ -474,7 +476,7 @@ function huskyFace(look){
      aa=clamp(.54*fwidth(d),.028,.22);
     #endif
     #endif
-    float line=(.055+.059*smoothstep(-.23,.17,lid.y))*(1.-smoothstep(.89,1.09,abs(lid.x)));
+    float line=(.042+.046*smoothstep(-.23,.17,lid.y))*(1.-smoothstep(.89,1.09,abs(lid.x)));
     vec3 border=vec3(.017,.011,.014)*(.64+.5*up);
     outgoingLight*=1.-.25*exp(-5.*max(0.,d))*edge;
     outgoingLight=mix(outgoingLight,border,1.-smoothstep(line-aa,line+aa,d));
@@ -489,12 +491,12 @@ function huskyFace(look){
      vec3 glass=hue*(1.13+.14*rays+.16*sin(radius*31.)-.68*iris.y);
      glass=mix(glass,vec3(.022,.017,.02),smoothstep(.452-aa,.548+aa,radius));
      glass=mix(vec3(.004,.006,.011),glass,smoothstep(.278+.043*brown+.08*coatNight-aa,.303+.043*brown+.08*coatNight+aa,radius));
-     glass*=.21+.79*smoothstep(.01,.43,top-lid.y);
+     glass*=.26+.74*smoothstep(.01,.294,top-lid.y);
      glass+=vec3(.089,.103,.124)*exp(-1100.*pow(abs(bottom+.059-lid.y),2.))*edge;
      glass*=mix(vec3(.62,.75,.93),vec3(1.08,.99,.88),wrap);
      glass*=1.-.39*coatNight;
      // A sky reflection over the pupil and a small glint on the cornea.
-     vec2 h=iris-vec2(.115,.151)-eyeWorld.xy*.095;
+     vec2 h=iris-vec2(.122,.092)-eyeWorld.xy*.095;
      glass+=vec3(.034,.061,.089)*exp(-19.*dot(h,h));
      glass+=vec3(1.,.967,.865)*(1.-smoothstep(.067-aa,.091+aa,length(h)))*(.63+.46*exposure);
      glass+=vec3(.22,.27,.33)*exp(-240.*dot(h+vec2(.208,.056),h+vec2(.208,.056)));
@@ -1579,11 +1581,17 @@ function frame(now){
  dog.jaw.rotation.x=-.009-.265*stride-(.008+.056*stride)*pant-.041*relaxed*(.5+.5*rest)
  dog.tongue.scale.z=.32+.55*stride+.048*pant
  dog.tongue.rotation.x=-stride*(.07+.089*sin(p*2+.42))
- const blink=clamp01(1-abs((clock+i*.91)%(3.73+i*.18)-1.4)*12)
+ // Short closure and gradual reopening. Each dog has its own intervals.
+ const cycleTime=clock*(.91+.04*i)+i*2.73
+ const blinkPhase=(cycleTime+.36*sin(.83*cycleTime)+.13*sin(1.76*cycleTime))%4.35
+ const blink=T.MathUtils.smoothstep(blinkPhase,1.07,1.149)*(1-T.MathUtils.smoothstep(blinkPhase,1.17,1.33))
+ const windLid=clamp01(dog.speed/12)*(.106+.081*gust.value)
+ const soften=.139+.028*cos(i*4.2)+.042*sin(clock*1.57+i)+.028*rest
+ const tension=clamp(soften+windLid+.13*sniff-.086*glance-.093*alert,.038,.39)
  const watch=relaxed*(.08*Math.tanh(4*sin(clock*1.39+i))+.026*sin(clock*3.1+i))
- dog.eyes.x=Math.max(blink,stride*(.056+.039*sin(p-.4)))
+ dog.eyes.x=tension+(1-tension)*blink
  dog.eyes.y=watch+clamp((angle-ahead.a)*1.8,-.18,.18)*stride
- dog.eyes.z=.034*rest*relaxed-.029*stride
+ dog.eyes.z=.022*rest*relaxed-.038*stride-.02
  for(let j=0;j<2;j++){
   const twitch=Math.exp(-(((clock+i*1.31+j*.37)%(4.6+.27*i)-.34)**2)*61)
   dog.ears[j].rotation.y=(j?1:-1)*(-.17-.38*twitch-.11*alert+.074*sin(clock*2.4+i+j))-.23*head.rotation.y
@@ -1594,6 +1602,7 @@ function frame(now){
  const greet=(1-stride)*Math.max(0,(dog.greeting||0)-clock)/2.3
  if(greet>0){
   const weight=sin(PI*greet)
+  dog.eyes.x+=(1-dog.eyes.x)*.49*weight
   head.rotation.y=head.rotation.y*(1-weight)-side*1.32*weight
   head.rotation.z+=side*.28*weight
   head.rotation.x+=.19*weight
