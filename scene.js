@@ -716,11 +716,16 @@ for(let j=firstSnowRow;j<=lastSnowRow;j++){
   const loose=T.MathUtils.smoothstep(r,verge-.46,verge+1.18)
   const bank=T.MathUtils.smoothstep(r,3.36+.14*sin(d*.95),5.65+.4*sin(d*.38+side))
   const wind=sin(d*.43+side*r*.89)+.55*sin(d*.83+r*1.91)+.23*sin(d*1.74+side*r)
-  const drift=.30+.12*wind+.09*cos(.24*d+r*.88)
+  // Broad rolling drifts sit behind a separate ploughed shoulder.
+  const drift=.42+.17*wind+.12*cos(.24*d+r*.88)
+  const roll=.5+.5*sin(.119*d+side*3.1+.22*r+.43*sin(.24*d))
+  const shoulder=Math.exp(-(((r-verge-.87)/.71)**2))*(.111+.037*wind)
+  const swell=T.MathUtils.smoothstep(r,5,13)*roll*roll*(1.17+.41*cos(.37*r+.09*d))
   const grooves=-.015*Math.exp(-(((r-.5)/.05)**2))+.006*Math.exp(-(((r-.583)/.042)**2))
   const falloff=1-T.MathUtils.smoothstep(r,14,38)
   const water=pondDistance(path(d)+r*side,d)
-  const h=.002+grooves+loose*(.016+.009*wind)+bank*drift*falloff*T.MathUtils.smoothstep(water,.9,1.14)
+  const clearing=side>0?T.MathUtils.smoothstep(Math.min(abs(d-390)-7,abs(d-68)-3),0,8):1
+  const h=.002+grooves+loose*(.016+.009*wind)+(bank*(drift*clearing+.27*(1-clearing))+shoulder*loose+swell*clearing)*falloff*T.MathUtils.smoothstep(water,.9,1.14)
   points.push(path(d)+side*r,h,-d)
   uv.push(Math.max(.01,Math.min(.99,u)),d*.1)
   depths.push(loose,r)
@@ -752,7 +757,7 @@ packedMaterial.onBeforeCompile=shader=>{
   float fade=1.-smoothstep(11.,17.8,abs(local.x+.082*local.y));
   fade*=1.-smoothstep(19.,28.,abs(local.y));
   float shadeAmount=(1.-getShadowMask())*fade;
-  outgoingLight=diffuseColor.rgb*mix(vec3(1.045,1.,.991),vec3(.43,.565,.79),shadeAmount);
+  outgoingLight=diffuseColor.rgb*mix(vec3(1.045,1.,.991),vec3(.335,.468,.731),shadeAmount);
   vec2 offset=ground.xz-torchPos.xz;
   float headlamp=smoothstep(.67,.975,dot(normalize(offset+.0001),torchAim))*exp(-length(offset)*.116);
   vec3 blue=outgoingLight*vec3(.113,.224,.42)+vec3(.004,.014,.036);
@@ -763,7 +768,7 @@ packedMaterial.onBeforeCompile=shader=>{
   float lit=(1.-shadeAmount)*smoothstep(-.08,.19,dot(snowNormal,sunVector));
   vec3 beam=mix(vec3(1.,.59,.28),vec3(.19,.36,.65),polar);
   outgoingLight+=beam*lit*(sheen*(.078+.164*frost+.085*groove)+glint*(.81+.68*fresh));
-  outgoingLight+=vec3(.11,.135,.18)*frost*(1.-.66*polar);
+  outgoingLight+=vec3(.066,.085,.119)*frost*(1.-.66*polar);
   outgoingLight+=veil*mix(vec3(.21,.24,.3),vec3(.03,.073,.13),polar)*(.48+.52*lit);
   outgoingLight+=glint*headlamp*polar*vec3(.5,.36,.19);
   float pool=0.;
@@ -792,9 +797,11 @@ packedMaterial.onBeforeCompile=shader=>{
   vec2 ripples=texture2D(crust,vec2(p.x*.018+p.y*.004,p.y*.062)+.003*pattern.gr).rg;
   float windward=smoothstep(.32,.78,crest*.48+ripples.r*.52);
   vec3 packed=diffuseColor.rgb*(vec3(.96,.98,1.)-groove*vec3(.26,.18,.108)+lip*vec3(.096,.077,.057));
-  vec3 freshSnow=mix(vec3(.45,.57,.77),vec3(1.05,.96,.88),sunlight);
+  vec3 freshSnow=mix(vec3(.28,.397,.616),vec3(1.155,.988,.864),smoothstep(.23,.81,sunlight));
   freshSnow*=.79+.17*crest+.06*pattern.b+.17*windward;
   freshSnow+=vec3(.013,.022,.05)*(1.-windward);
+  float edgeShade=smoothstep(1.46,3.48,snowZone.y+crest*.49);
+  packed*=mix(vec3(1.),vec3(.78,.85,.95),edgeShade);
   packed+=.047*(ripples.g-.5)+.029*(pattern.r-.5);
   diffuseColor.rgb=mix(packed,freshSnow*vColor.rgb,fresh);
   diffuseColor.rgb+=vec3(.065,.077,.084)*fresh*pow(clamp(1.-snowNormal.y,0.,1.),.68);
@@ -823,7 +830,7 @@ packedMaterial.onBeforeCompile=shader=>{
 // Sample the same cross sections that are drawn. This includes the changing
 // shoulder width, with a flat baseline across the narrow runner grooves.
 function snowHeight(X,d){
- const row=clamp(d*2-firstSnowRow,0,snowRows-.001)
+ const row=T.MathUtils.clamp(d*2-firstSnowRow,0,snowRows-.001)
  const j=Math.floor(row),t=row-j
  const pos=trailGeo.attributes.position
  const a=j*(columns+1)+columns/2,b=a+columns+1
@@ -832,7 +839,7 @@ function snowHeight(X,d){
  const sign=Math.sign(lateral)
  let k=13
  while(k<crossSection.length-1&&crossSection[k]<r)k++
- const w=clamp01((r-crossSection[k-1])/(crossSection[k]-crossSection[k-1]))
+ const w=T.MathUtils.clamp((r-crossSection[k-1])/(crossSection[k]-crossSection[k-1]),0,1)
  const u=a+k*sign,v=b+k*sign
  const lo=pos.getY(u-sign)*(1-w)+pos.getY(u)*w
  const hi=pos.getY(v-sign)*(1-w)+pos.getY(v)*w
@@ -977,7 +984,7 @@ for(let i=0;i<1800;i++){
  let kind=rand()<(grove>.6?.35:.085)?6+Math.floor(rand()*3):Math.floor(rand()*6)
  if(kind===4)h*=.6
  let width=[.46,.52,.55,.44,.36,.43,.72,.91,.84][kind]*(.78+rand()*.51)
- inst(cards,firs[kind],x,h*.491,-s,h*width*(rand()<.5?-1:1),h,1)
+ inst(cards,firs[kind],x,snowHeight(x,s)+h*.491-.12,-s,h*width*(rand()<.5?-1:1),h,1)
  if(r<24)shadeUnderTree(x,s,h*.65)
 
 }
@@ -985,22 +992,22 @@ for(let i=0;i<1800;i++){
 for(let j=0;j<320;j++){
  let d=rand()*638,side=rand()<.5?-1:1,h=.65+rand()*2.25,X=path(d)+side*(5.6+rand()*7)
  if(clearTrees(X,d))continue
- inst(cards,firs[j%3===0?2:0],X,h*.46,-d,h*.64,h,1)
+ inst(cards,firs[j%3===0?2:0],X,snowHeight(X,d)+h*.46-.095,-d,h*.64,h,1)
  shadeUnderTree(X,d,h*1.35)
 }
 for(let s=12;s<600;s+=20)for(let a of [-1,1]){
- let x=path(s)+a*4.85
- inst(cube,0x67423b,x,.55,-s,.11,1.1,.11)
- inst(cube,0xc44126,x,.97,-s,.135,.28,.135)
- inst(cube,0xffddac,x,1,-s,.141,.053,.141)
- inst(drift,0xf9f4f5,x,1.11,-s,.21,.114,.21)
+ let x=path(s)+a*4.85,baseY=snowHeight(x,s)-.12
+ inst(cube,0x67423b,x,baseY+.55,-s,.11,1.1,.11)
+ inst(cube,0xc44126,x,baseY+.97,-s,.135,.28,.135)
+ inst(cube,0xffddac,x,baseY+1,-s,.141,.053,.141)
+ inst(drift,0xf9f4f5,x,baseY+1.11,-s,.21,.114,.21)
  inst(shadowPlane,treeShade,x+.13,.05,-s+.3,.47,1,1.18)
 }
 // A second, continuous tree line in the distance.
 for(let i=0;i<850;i++){
  let d=rand()*780-95,side=rand()<.5?-1:1,X=path(d)+side*(8+rand()*31),h=3+rand()*6
  if(clearTrees(X,d)||d<65&&abs(X-path(d))<14)continue
- inst(cards,firs[i%3],X,h*.475,-d,h*.53,h,1)
+ inst(cards,firs[i%3],X,snowHeight(X,d)+h*.475-.14,-d,h*.53,h,1)
 }
 for(let {geo,color,items} of Object.values(batches)){
  let mesh=new T.InstancedMesh(geo,color.isMaterial?color:new T.MeshLambertMaterial({color,flatShading:false}),items.length)

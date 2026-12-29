@@ -7,7 +7,7 @@ function tube(color,radius,...coords){
  const curve=new T.CatmullRomCurve3(coords.map(v=>new T.Vector3(...v)))
  return part(sled,color,0,0,0,1,1,1,new T.TubeGeometry(curve,20,radius,7,false))
 }
-shadow(sled,1.42,2.9,.23)
+shadow(sled,1.49,2.97,.35)
 for(let a of [-1,1]){
  let X=a*.395
  tube(ash,.038,[X,.06,1.68],[X,.06,-.73],[X,.09,-1.14],[X*.95,.22,-1.41],[X*.9,.47,-1.55])
@@ -450,6 +450,14 @@ function huskyFace(look){
   faceCoat.onBeforeCompile(shader)
   shader.uniforms.look={value:look}
   shader.fragmentShader='uniform vec4 look;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
+   // Soft occlusion at the stop, under each brow and beneath the muzzle.
+   vec2 socketOffset=vec2(abs(q.x)-.081,q.y-.059);
+   float browShade=exp(-dot(socketOffset*vec2(560.,1080.),socketOffset));
+   float bridge=exp(-abs(abs(q.x)-.069)*64.)*smoothstep(.115,.2,-q.z);
+   float chin=1.-smoothstep(-.108,-.008,q.y);
+   float form=clamp(.54*up+.46*wrap,0.,1.);
+   outgoingLight*=mix(vec3(.53,.615,.75),vec3(1.09,1.032,.983),form);
+   outgoingLight*=1.-.34*browShade-.18*bridge-.25*chin;
    if(q.z<-.09 && abs(q.y-.055)<.054){
     vec2 lid=vec2((abs(q.x)-.081)/.0295,(q.y-.054)/.031);
     lid.y-=lid.x*.112;
@@ -589,7 +597,7 @@ function huskyHead(body,index,fur){
    const socket=Math.exp(-((lateral-.081)**2*715+(Y-.055)**2*1530+(z+.154)**2*205))
    const ridge=Math.exp(-((lateral-.081)**2*460+(Y-.089)**2*1720+(z+.142)**2*170))
    const pad=Math.exp(-((Y+.061)**2*1250+(z+.321)**2*260))
-   positions.push(X*(1+.071*pad+.051*cheekBone-.185*T.MathUtils.smoothstep(-Y,.001,.112)),Y+.006*cleft-.003*browPatch,z+.012*socket-.012*ridge-.009*socket**5+.005*cleft-.005*pad);colors.push(tint.r,tint.g,tint.b)
+   positions.push(X*(1+.071*pad+.051*cheekBone-.185*T.MathUtils.smoothstep(-Y,.001,.112)),Y+.006*cleft-.003*browPatch,z+.021*socket-.022*ridge-.017*socket**5-.017*cheekBone+.005*cleft-.005*pad);colors.push(tint.r,tint.g,tint.b)
    const a=n*j+k,b=n*j+(k+1)%n
    if(j)indices.push(a-n,b-n,a,b-n,b,a)
   }
@@ -767,7 +775,7 @@ function rigBack(body,brush=false){
 }
 for(let i=0;i<6;i++){
  let root=group(scene),body=group(root,0,.61,0),legs=[],fur=[0x242a35,0x747f8e,0x566374,0x181c25,0x353b49,0x8996a4][i]
- shadow(root,.71,1.36,.17)
+ shadow(root,.86,1.44,.30)
 
  // Cross sections from breastbone to tail. Keep the topline almost
  // level behind the withers and draw the flank up behind the last rib.
