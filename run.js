@@ -160,6 +160,9 @@ for(const side of [-1,1]){
  part(musher,leatherBoot,side*.242,.995,.526,.139,.145,.176,pack)
  const upper=part(musher,jacket,0,0,0,.187,.39,.186,ball)
  const lower=part(musher,jacket,0,0,0,.16,.356,.17,ball)
+ part(upper,0x7d2a1e,0,-.16,0,1.01,.058,1.01,ball)
+ part(lower,indigo,0,.31,0,.847,.21,.87,ball)
+ part(lower,0xffba61,0,.21,0,.944,.054,.954,ball)
  sleeves.push({upper,lower,side})
 }
 part(torso,jacket,0,.215,-.06,.565,.684,.39,pack).rotation.x=-.24
@@ -175,11 +178,29 @@ for(let j=0;j<24;j++){
  const t=PI*2*j/24
  part(hood,j%2?0xb9885e:0xd3a977,.201*cos(t),.065+.21*sin(t),-.115,.119,.108,.135,ball)
 }
+// Piped seams, toggle fasteners, belt pouch and the dispatch insignia.
+for(const side of [-1,1]){
+ part(torso,0x8b2b1b,.214*side,.186,-.18,.11,.16,.035,pack).rotation.y=-side*.59
+ part(torso,0xe4b55d,.219*side,.227,-.21,.099,.016,.027).rotation.y=-side*.59
+ part(torso,leatherBoot,.246*side,.047,.119,.128,.15,.124,pack)
+ part(torso,brass,.245*side,.06,.181,.053,.039,.014)
+}
+for(let j=0;j<3;j++)part(torso,brass,0,.151+j*.11,-.251-.027*j,.069,.019,.022,pack)
+const crestPatch=new T.Mesh(new T.PlaneGeometry(.177,.177),new T.MeshLambertMaterial({map:badge}))
+crestPatch.position.set(0,.241,.14);crestPatch.rotation.x=-.24;torso.add(crestPatch)
+for(let j=0;j<64;j++){
+ const a=j*2*PI/64
+ const h=.06+.028*sin(13*a)
+ part(hood,j%3?0xd3a977:0xe1bc93,.235*cos(a),.061+.247*sin(a),-.134,.031,h,.073,ball).rotation.z=a-1.57
+}
 batchParts(hood);batchParts(torso)
 function poseDriver(dt,turn){
  const load=clamp(turn,-.73,.73)
  torso.rotation.z+=(-load*.38-torso.rotation.z)*(1-Math.exp(-dt*5))
- torso.rotation.x=(keys.ArrowDown?.11:-.018)+.019*sin(phase)
+ const pull=Math.min(1,v*.2)
+ torso.position.y=.91-.042*pull+.014*pull*sin(phase*2)+.003*sin(weatherTime.value*2)
+ torso.position.x=.035*load
+ torso.rotation.x=(keys.ArrowDown?.11:-.018)-.075*pull+.019*sin(phase)*pull
  hood.rotation.y=-load*.7
  for(const {side,upper,lower} of sleeves){
   const top=new T.Vector3(side*.218,.418,-.102).applyEuler(torso.rotation).add(torso.position)
@@ -256,8 +277,8 @@ function pelt(parent,profile,fur,brush=false){
   let a=rand()*PI*2,t=rand(),[x,y,z,col]=surface(t,a)
   const ruff=Math.exp(-((t-.23)**2)*65)
   let l=(brush?.048:.025+ruff*.031+.021*t)*(.67+rand()*.78)
-  let w=.0028+rand()*.0045,U=cos(a),V=sin(a)
-  const lay=brush?.49:.28+.19*ruff
+  let w=.0017+rand()*.0029,U=cos(a),V=sin(a)
+  const lay=brush?.48:.19+.16*ruff
   const twist=.13*sin(a*13+t*25)+.15*(rand()-.5)
   hairs.push(x-w*V,y+w*U,z,x+w*V,y-w*U,z,x+(U*lay+twist*V)*l,y+(V*lay-.23-twist*U)*l,z+l)
   col.multiplyScalar(.81+.36*rand())
@@ -314,7 +335,7 @@ function coat(parent,color,cx,cy,cz,w,h,d,count,flow){
  for(let i=0;i<count;i++){
  let a=rand()*PI*2,b=rand()*2-1,t=Math.sqrt(1-b*b),u=cos(a)*t,q=sin(a)*t
  let x=cx+w*u*.49,y=cy+h*b*.49,z=cz+d*q*.49
- let size=.013+rand()*.041,shade=dark.clone().lerp(cream,clamp01((-b-.12+rand()*.12)*2.6)).multiplyScalar(.65+rand()*.7)
+ let size=.01+rand()*.032,shade=dark.clone().lerp(cream,clamp01((-b-.12+rand()*.12)*2.6)).multiplyScalar(.65+rand()*.7)
  positions.push(x-.006*q,y-.003,z+.006*u,x+.006*q,y+.003,z-.006*u,x+u*size*.44,y+size*(b*.46+flow),z+size*(q*.36+.61))
  for(let j=0;j<3;j++){colors.push(shade.r,shade.g,shade.b);normals.push(u,b,q)}
  }
@@ -386,26 +407,32 @@ function canineLeg(body,a,z,fur){
 function huskyHead(body,index,fur){
  const head=group(body,0,.24,-.525)
  const ears=[],eyes=[]
+ // The brow break divides the distance from nose to occiput in half.
  const profile=[
- [-.337,-.023,.052,.044],[-.309,-.032,.078,.063],
- [-.253,-.03,.089,.078],[-.201,-.008,.112,.105],
- [-.165,.012,.145,.135],[-.115,.025,.177,.169],
- [-.048,.035,.194,.18],[.03,.042,.197,.177],
- [.091,.033,.185,.168],[.143,.016,.151,.13],[.185,0,.075,.068],[.199,.005,.008,.007]]
+ [-.387,-.052,.04,.034],[-.366,-.057,.064,.054],[-.331,-.055,.072,.061],
+ [-.279,-.047,.079,.065],[-.232,-.035,.085,.068],[-.186,-.019,.096,.072],
+ [-.16,.003,.121,.087],[-.141,.018,.146,.118],[-.114,.027,.165,.142],
+ [-.065,.033,.186,.161],[-.011,.035,.195,.165],[.047,.036,.19,.163],
+ [.103,.027,.168,.145],[.149,.021,.123,.114],[.18,.016,.064,.073],[.198,.011,.001,.001]]
  const cap=new T.Color(fur),cream=new T.Color(0xfff6e4)
- const positions=[],colors=[],indices=[],n=42
- for(let j=0;j<profile.length;j++){
-  let [z,y,w,h]=profile[j]
+ const positions=[],colors=[],indices=[],n=72
+ const rings=profile.length*3-2
+ for(let j=0;j<rings;j++){
+  const section=Math.min(profile.length-2,Math.floor(j/3)),fraction=j/3-section
+  const [z,y,w,h]=profile[section].map((v,k)=>v+(profile[section+1][k]-v)*fraction)
   for(let k=0;k<n;k++){
-   let u=k*2*PI/n,X=cos(u)*w,Y=y+sin(u)*h
-   const blaze=[.034,.051,.025,.022,.059,.038][index]
-   const bridge=(blaze+.028*cos(Y*17))*Math.max(0,1-(z+.16)*5)
-   const cheek=.018+.017*sin(X*13+index)*.25+.28*abs(X)
-   const brow=Math.exp(-((abs(X)-.101)**2*1260+(Y-.103)**2*2250))
-   const sockets=Math.exp(-((abs(X)-.102)**2*540+(Y-.054)**2*1280))
-   const mask=clamp01((Y-cheek+.023)*26+.86*sockets-.76*brow)*clamp01((abs(X)-bridge+.009)*66)
-   const dark=Math.max(mask,clamp01((z+.135)*6.1)*clamp01((Y+.065)*9))
-   const tint=cream.clone().lerp(cap,dark).multiplyScalar(1-.64*sockets)
+   const u=k*2*PI/n,X=cos(u)*w,Y=y+sin(u)*h
+   const lateral=abs(X)
+   const stripe=[.019,.035,.01,.007,.014,.027][index]
+   const widow=.056+stripe+.031*sin(16*lateral)+.012*cos(lateral*46)
+   const brow=Math.exp(-((lateral-.078)**2*450+(Y-.073)**2*580))
+   const eyeRing=Math.exp(-((lateral-.079)**2*1120+(Y-.055)**2*2450+(z+.159)**2*360))
+   const center=clamp01((Y-.004-stripe)*16)*clamp01(1-lateral/(.015+.28*Math.max(0,Y)))
+   const hood=clamp01((Y-widow+.04)*18+.48-.62*brow+.075*sin(u*32+index))
+   const mask=Math.max(hood,center*.89,clamp01((z+.113)*6.5)*clamp01((Y+.043)*12))
+   const tint=cream.clone().lerp(cap,mask).multiplyScalar(1-.83*eyeRing)
+   const lip=clamp01((-Y-.086)*66)*clamp01((-z-.135)*19)
+   tint.lerp(new T.Color(0x281f25),lip*.95)
    positions.push(X,Y,z);colors.push(tint.r,tint.g,tint.b)
    const a=n*j+k,b=n*j+(k+1)%n
    if(j)indices.push(a-n,b-n,a,b-n,b,a)
@@ -416,35 +443,74 @@ function huskyHead(body,index,fur){
  geo.setAttribute('position',new T.Float32BufferAttribute(positions,3))
  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.computeVertexNormals()
  head.add(new T.Mesh(geo,hairMaterial))
- const oval=new T.SphereGeometry(.5,16,10)
- const nose=part(head,0x22202a,0,-.014,-.336,.119,.081,.081,oval)
- nose.material=new T.MeshPhongMaterial({color:0x211e23,specular:0x504552,shininess:18})
- part(head,0x423335,0,-.062,-.334,.007,.031,.009,oval)
- for(const side of [-1,1]){
-  for(let k=0;k<6;k++){
-   const a=k%3
-   const row=Math.floor(k/3)
-   part(head,0x715e56,side*(.055+.009*a+.002*row),-.043-.015*row+.004*a,-.323+.013*a+.007*row,.006,.005,.006,oval)
+ // A soft rim of guard hairs follows the actual jaw, temple and crown.
+ const fuzz=[],fibres=[],surfaceNormals=[]
+ let tuftSeed=1061+index
+ function vary(){tuftSeed=tuftSeed*16807%2147483647;return tuftSeed/2147483647}
+ const normals=geo.attributes.normal
+ for(let j=0;j<1850;j++){
+  const id=Math.floor((.39+.59*vary())*rings)*n+Math.floor(vary()*n)
+  const X=positions[id*3],Y=positions[id*3+1],Z=positions[id*3+2]
+  if(Z<-.09&&Y<.092)continue
+  const nx=normals.getX(id),ny=normals.getY(id),nz=normals.getZ(id)
+  const len=.009+.024*vary(),w=.001+.0017*vary()
+  fuzz.push(X-ny*w,Y+nx*w,Z,X+ny*w,Y-nx*w,Z,X+nx*len*.39,Y+(ny*.31-.17)*len,Z+len)
+  const shade=.79+.33*vary()
+  for(let k=0;k<3;k++){
+   surfaceNormals.push(nx,ny,nz)
+   for(let c=0;c<3;c++)fibres.push(colors[id*3+c]*shade)
   }
-  part(head,0x43313a,side*.071,-.086,-.212,.022,.028,.112,oval).rotation.x=-.13
  }
- part(head,0x3a2427,0,-.094,-.238,.16,.048,.18,oval)
- const jaw=group(head,0,-.087,-.15)
- part(jaw,0x32222a,0,-.01,-.069,.159,.055,.196,oval)
- part(jaw,white,0,-.03,-.062,.155,.057,.19,oval)
- part(jaw,0xd67880,0,-.005,-.159,.093,.027,.121,oval)
+ const temples=new T.BufferGeometry()
+ for(const [k,array] of Object.entries({position:fuzz,normal:surfaceNormals,color:fibres}))temples.setAttribute(k,new T.Float32BufferAttribute(array,3))
+ head.add(new T.Mesh(temples,hairMaterial))
+ const oval=new T.SphereGeometry(.5,16,10)
+ const nose=part(head,0x22202a,0,-.036,-.38,.098,.073,.069,oval)
+ nose.material=new T.MeshPhongMaterial({color:0x201e24,specular:0x564950,shininess:24})
+
+ const jaw=group(head,0,-.061,-.135)
+ // Shape the chin and lower lip as a single tapered surface around the hinge.
+ const chin=[],tone=[],tri=[]
+ for(const [j,ring] of [[0,.078,.055],[-.046,.078,.05],[-.104,.07,.043],[-.158,.064,.037],[-.197,.057,.036],[-.219,.036,.029],[-.229,.004,.014]].entries()){
+  for(let k=0;k<24;k++){
+   const a=k*PI/12,x=cos(a)*ring[1],y=sin(a)*ring[2]
+   chin.push(x,y-.032,ring[0])
+   const c=new T.Color(sin(a)>.26?0x291c23:0xf9efe2)
+   tone.push(c.r,c.g,c.b)
+   const i=j*24+k,q=j*24+(k+1)%24
+   if(j)tri.push(i-24,i,q-24,q-24,i,q)
+  }
+ }
+ const jawGeo=new T.BufferGeometry()
+ jawGeo.setAttribute('position',new T.Float32BufferAttribute(chin,3))
+ jawGeo.setAttribute('color',new T.Float32BufferAttribute(tone,3))
+ jawGeo.setIndex(tri);jawGeo.computeVertexNormals()
+ jaw.add(new T.Mesh(jawGeo,hairMaterial))
+ part(head,0x321f23,0,-.097,-.233,.143,.038,.19,oval)
+ const tongue=group(jaw,0,.007,-.133)
+ part(tongue,0xc86575,0,-.01,-.05,.078,.026,.192,oval)
+ part(tongue,0xd77982,0,-.018,-.129,.071,.023,.068,oval).rotation.x=-.31
+ part(tongue,0xb24d5d,0,.006,-.09,.004,.004,.091,oval)
+ batchParts(tongue)
  for(let side of [-1,1]){
-  part(head,0x100f18,.032*side,-.017,-.368,.026,.019,.014,oval)
-  const eye=group(head,side*.102,.056,-.186)
-  eye.rotation.y=-side*.49;eye.rotation.z=side*.24
-  part(eye,0x151823,0,0,0,.079,.043,.038,oval)
-  part(eye,index===1||index===4?0xb96d27:0x68b3de,0,0,-.018,.041,.035,.014,oval)
-  part(eye,0x151825,0,.002,-.025,.025,.03,.011,oval)
-  part(eye,0xfefeff,-.006,.008,-.031,.011,.011,.005,oval).material.emissive.setHex(0xffffff)
-  part(eye,0x251f25,side*.007,.014,-.008,.069,.01,.018,oval).rotation.z=-side*.12
+  part(head,0x0e0e16,.026*side,-.04,-.406,.025,.016,.012,oval).rotation.z=side*.26
+
+  for(let k=0;k<8;k++){
+   const a=k%4,row=Math.floor(k/4)
+   part(head,0x897872,side*(.069+.003*a-.004*row),-.057-.014*row+.003*a,-.331+.018*a+.009*row,.006,.005,.006,oval)
+  }
+  const eye=group(head,side*.08,.052,-.157)
+  eye.rotation.y=-side*.55;eye.rotation.z=side*.3
+  const almond=oval.clone(),vertices=almond.attributes.position
+  for(let k=0;k<vertices.count;k++)vertices.setY(k,vertices.getY(k)*(1-.89*abs(vertices.getX(k))))
+  almond.computeVertexNormals()
+  part(eye,0x1d1820,0,0,0,.073,.038,.028,almond)
+  part(eye,index===1||index===4||index===2&&side<0?0x99602e:0x74b7ce,0,0,-.012,.035,.029,.011,oval)
+  part(eye,0x10121a,0,.001,-.017,.02,.024,.009,oval)
+  part(eye,0xfefeff,-.007,.006,-.023,.008,.008,.004,oval).material.emissive.setHex(0xffffff)
   batchParts(eye);eyes.push(eye)
-  const ear=group(head,side*.116,.146,.018)
-  ear.scale.y=1.07+.09*sin(index)
+  const ear=group(head,side*.093,.142,.026)
+  ear.scale.y=.94+.048*sin(index)
   const outer=new T.LatheGeometry([[.006,-.057],[.073,-.026],[.084,.015],[.063,.075],[.031,.143],[.01,.175],[.001,.179]].map(([x,y])=>new T.Vector2(x,y)),12)
   part(ear,fur,0,0,0,1,1,.68,outer)
   part(ear,0xf7e6cb,0,.02,-.022,.79,.78,.69,outer)
@@ -455,11 +521,11 @@ function huskyHead(body,index,fur){
   }
   batchParts(ear)
   ears.push(ear)
-  part(head,cream.getHex(),side*.148,-.002,.012,.109,.149,.219,oval).rotation.z=side*.45
-  coat(head,0xf6f2ec,side*.151,-.006,.04,.12,.18,.223,230,-.6)
+  part(head,cream.getHex(),side*.134,-.009,.014,.092,.137,.204,oval).rotation.z=side*.45
+  coat(head,0xf6f2ec,side*.143,-.01,.025,.113,.172,.211,450,-.47)
  }
  batchParts(jaw);batchParts(head)
- return {head,eyes,ears,jaw}
+ return {head,eyes,ears,jaw,tongue}
 }
 function clamp01(n){return Math.min(1,Math.max(0,n))}
 for(let i=0;i<6;i++){
@@ -468,7 +534,7 @@ for(let i=0;i<6;i++){
 
  pelt(body,[[-.61,.12,.03,.045],[-.49,.14,.19,.205],[-.38,.103,.228,.254],[-.27,.042,.225,.267],[-.12,.012,.209,.233],[.08,.046,.164,.17],[.22,.046,.177,.182],[.32,.021,.207,.206],[.414,.018,.165,.17],[.489,.02,.055,.069],[.495,.024,.008,.01]],fur)
 
- const {head,eyes,ears,jaw}=huskyHead(body,i,fur)
+ const {head,eyes,ears,jaw,tongue}=huskyHead(body,i,fur)
  const shape=[
   [.98,.98,1.01,1.039,.28],[1.02,.96,.97,.979,.56],
   [.99,1.04,1.03,.957,.4],[.96,.98,1,1.027,.35],
@@ -489,13 +555,15 @@ for(let i=0;i<6;i++){
  legs.push({leg,shin,paw,foot,contact,a,z})
  }}
 
+ const throat=group(body,0,.117,-.34)
+ pelt(throat,[[-.38,0,.065,.073],[-.286,0,.157,.164],[-.186,0,.182,.194],[-.103,0,.201,.207],[.006,0,.163,.197]],fur)
  const tug=group(body,0,.126,.485)
  part(tug,brass,0,0,0,1,1,1,new T.TorusGeometry(.023,.005,6,12)).rotation.x=PI/2
  let tail=group(body,0,.063,.409)
  pelt(tail,[[0,0,.048,.047],[.066,.054,.074,.079],[.15,.116,.081,.09],[.236,.15,.098,.097],[.34,.157,.086,.089],[.446,.133,.062,.066],[.523,.096,.026,.035],[.564,.071,.002,.002]],fur,true)
  batchParts(body);batchParts(head)
  
- dogs.push({root,body,head,legs,tail,tug,eyes,ears,jaw,shape,steps:i*1.71,breathing:i*.83,speed:0})
+ dogs.push({root,body,head,legs,tail,tug,eyes,ears,jaw,tongue,throat,shape,steps:i*1.71,breathing:i*.83,speed:0})
 }
 const tempBreath=new T.Vector3()
 const breaths=dogs.map(()=>{
@@ -514,7 +582,7 @@ let cursor=0
 prints.count=0;prints.frustumCulled=false;scene.add(prints)
 function stamp(foot,angle){
  const position=foot.getWorldPosition(new T.Vector3())
- position.y=.009
+ position.y=.009+snowHeight(position.x,-position.z)
  stampMatrix.makeRotationY(angle)
  stampMatrix.scale(new T.Vector3(.155,1,.19));stampMatrix.setPosition(position)
  prints.setMatrixAt(cursor,stampMatrix)
@@ -547,6 +615,7 @@ powder.frustumCulled=false;scene.add(powder)
 // a boundary fade. Near flakes soften as they pass the lens.
 const flakes=new Float32Array(3600)
 for(let i=0;i<flakes.length;i++)flakes[i]=rand()*44-22
+const gust={value:0},windShift={value:0}
 function snowLayer(count,radius,size,opacity){
  const data=new Float32Array(count*3),detail=new Float32Array(count*3)
  for(let i=0;i<data.length;i++){
@@ -557,17 +626,17 @@ function snowLayer(count,radius,size,opacity){
  geo.setAttribute('position',new T.BufferAttribute(data,3))
  geo.setAttribute('variation',new T.BufferAttribute(detail,3))
  const mat=new T.ShaderMaterial({
-  uniforms:{clock:weatherTime,R:{value:radius},width:{value:size},density:{value:opacity},pixelScale:{value:1}},
+  uniforms:{clock:weatherTime,gust,windShift,R:{value:radius},width:{value:size},density:{value:opacity},pixelScale:{value:1}},
   transparent:true,depthWrite:false,
   vertexShader:`
-   uniform float clock,R,width,pixelScale,density;
+   uniform float clock,R,width,pixelScale,density,windShift,gust;
    attribute vec3 variation;
    varying float alpha,softness;
    void main(){
     vec3 p=position;
     float t=clock*(.43+.62*variation.x)+variation.y*31.;
     p.y-=clock*(.48+variation.z*.88);
-    p.x+=clock*.32+sin(t)*.52+.18*cos(t*1.61);
+    p.x+=clock*.32+windShift*(.74+.47*variation.y)+sin(t)*.52+.18*cos(t*1.61);
     p.z+=sin(t*1.17)*.39;
     p=mod(p-cameraPosition+R,2.*R)-R;
     vec4 mv=viewMatrix*vec4(p+cameraPosition,1.);
@@ -576,7 +645,7 @@ function snowLayer(count,radius,size,opacity){
     float diameter=width*(.45+variation.x*.95)*pixelScale/z;
     softness=1.-smoothstep(.55,2.5,z);
     gl_PointSize=clamp(diameter*(1.+softness),1.,17.*pixelScale);
-    alpha=density*(.53+variation.y*.47)*(1.-smoothstep(R*.73,R,extent))*smoothstep(.22,1.08,z)*smoothstep(.35,1.35,diameter);
+    alpha=density*(.49+variation.y*.43+.24*gust)*(1.-smoothstep(R*.73,R,extent))*smoothstep(.22,1.08,z)*smoothstep(.35,1.35,diameter);
     gl_Position=projectionMatrix*mv;
    }`,
   fragmentShader:`
@@ -738,8 +807,8 @@ mats[0xffdf89].emissive.setHex(0xff9b33)
 batchParts(locomotive);batchParts(bridge)
 let trainX=-91,trainDeparted=false
 function animateTrain(dt){
- if(s<402){trainX=-91;trainDeparted=false}
- if(!trainDeparted&&s>=459-Math.max(5.6,v)*5.9)trainDeparted=true
+ if(s<379){trainX=-91;trainDeparted=false}
+ if(s>=379&&!trainDeparted&&s>=450-Math.max(4,v)*6.86)trainDeparted=true
  if(trainDeparted&&mode==='running'){
   trainX+=dt*13.6
  }
@@ -772,7 +841,7 @@ const hint=$('#hint'),go=$('#go'),pause=$('#pause'),instructions=hint.textConten
 
 // Procedural foley. Short grains follow actual contacts; the continuous
 // scrape and wind have separate filters and respond to the snow and speed.
-let master,wind,rail,rumble,impact,muted=false,lastImpact=-1
+let master,wind,rail,rumble,engine,wheels,impact,muted=false,lastImpact=-1
 const muteButton=$('#mute')
 muteButton.onclick=()=>{
  muted=!muted
@@ -796,6 +865,7 @@ function sound(){
   src.buffer=buffer;src.loop=true;src.connect(filter).connect(level).connect(master);src.start(0,hz%3)
   return {filter,level:level.gain}
  }
+ engine=stream(128,'lowpass');wheels=stream(580,'bandpass')
  wind=stream(310,'lowpass');rail=stream(175,'lowpass');rumble=stream(1180,'bandpass')
  const bank=audio.createBuffer(1,Math.floor(.15*audio.sampleRate),audio.sampleRate)
  const wave=bank.getChannelData(0)
@@ -822,8 +892,13 @@ function crunch(side){
 function soundFrame(){
  if(!master||muted)return
  const t=audio.currentTime,deep=abs(leadOffset())>2.5,braking=!!keys.ArrowDown
- wind.level.setTargetAtTime(.036+.003*v+.013*sin(time*.69),t,.18)
- wind.filter.frequency.setTargetAtTime(225+v*16+40*sin(time*.38),t,.17)
+ const passing=trainDeparted&&trainX<103?Math.exp(-((trainX-17)**2/1200+(493-s)**2/1990)):0
+ engine.level.setTargetAtTime(.32*passing,t,.23)
+ engine.filter.frequency.setTargetAtTime(140+14*sin(time*22),t,.12)
+ const joint=.12+.88*Math.pow(.5+.5*cos(trainX*3.08),6)
+ wheels.level.setTargetAtTime(passing*joint*.111,t,.042)
+ wind.level.setTargetAtTime(.036+.003*v+.013*sin(time*.69)+.055*gust.value,t,.18)
+ wind.filter.frequency.setTargetAtTime(225+gust.value*155+v*16+40*sin(time*.38),t,.17)
  rail.level.setTargetAtTime(v*.0045*(deep?.74:1),t,.06)
  rumble.level.setTargetAtTime(v*(braking?.007:.0025)*(1+.2*sin(phase)),t,.075)
  rumble.filter.frequency.setTargetAtTime((deep?445:920)+v*47,t,.08)
@@ -1057,7 +1132,7 @@ function frame(now){
  let base=follow(7.4),stride=Math.min(1,v/1.65)
  const stern=follow(8.16),bow=follow(6.64)
  base.a=Math.atan2(bow.x-stern.x,bow.d-stern.d)
- sled.position.set(x,0,-s);sled.rotation.y=-base.a
+ sled.position.set(x,snowHeight(x,s),-s);sled.rotation.y=-base.a
  let prev=new T.Vector3(x+1.8*sin(base.a),.43,-s-1.8*cos(base.a))
  for(let i=0;i<6;i++){
  let {root,body,legs,tail,head}=dogs[i],back=(2-Math.floor(i/2))*2.2,side=i%2?1:-1
@@ -1083,6 +1158,13 @@ function frame(now){
  const lane=side*(.606+stride*(.035*sin(clock*.98+i)+.022*sin(p)))
  const lead=.07*sin(clock*1.14+i*2.4)*stride
  root.position.set(pos.x+lane*cos(angle)+lead*sin(angle),0,-pos.d+lane*sin(angle)-lead*cos(angle))
+ const onBank=abs(root.position.x-path(-root.position.z))>2
+ if(onBank){
+  const level=snowHeight(root.position.x,-root.position.z)
+  const fore=snowHeight(root.position.x+.35*sin(angle),-root.position.z+.35*cos(angle))
+  const aft=snowHeight(root.position.x-.35*sin(angle),-root.position.z-.35*cos(angle))
+  root.position.y=(level*.5+.25*(fore+aft))*.9
+ }
  root.rotation.y=-angle
  body.rotation.z=-clamp((ahead.a-angle)*.65+(back===0?lean*.07:0),-.21,.21)*stride
 
@@ -1094,15 +1176,23 @@ function frame(now){
  body.rotation.z+=.036*sin(p+.46)*stride
  tail.rotation.y=(.22+relaxed*.24+glance*.28)*sin(clock*(2.1+.24*i)+i)+.15*sin(p-.92)*stride+side*.26
  tail.rotation.x=-.04+dog.shape[4]*.47+.25*stride+.15*sin(p-1.1)*stride+.115*cos(clock*2.5+i)
- head.position.y=.24-.071*sniff+.006*rest
- head.rotation.x=-sniff*.49+.07*glance-body.rotation.x*.76+.033*sin(p+.7)*stride+relaxed*.058*rest
+ const neckReach=.21+.097*stride+.068*sniff+.012*sin(p-.59)*gallop
+ const rise=.192-.139*stride-.143*sniff+.009*rest*relaxed+.014*sin(2*p-.86)*stride+.016*gallop*sin(p+1.11)
+ head.position.set(.022*stride*sin(p-.93),.117+rise,-.34-neckReach)
+ dog.throat.rotation.x=Math.atan2(rise,neckReach)
+ dog.throat.scale.z=Math.hypot(neckReach,rise)/.31
+ dog.throat.rotation.y=-head.position.x/neckReach
+ head.rotation.x=-sniff*.45+.065*glance-body.rotation.x*.84+.026*sin(p+.7)*stride+relaxed*.039*rest+.044*stride
  head.rotation.z=.045*sin(p)*stride+(.14*alert+.14*glance)*side
- dog.jaw.rotation.x=-.05-.24*stride-(.04+.055*stride)*sin(clock*7.4+i)
+  const pant=sin(clock*(6.3+i*.29)+i)
+ dog.jaw.rotation.x=-.028-.26*stride-(.018+.054*stride)*pant-.095*relaxed*(.5+.5*rest)
+ dog.tongue.scale.z=.32+.55*stride+.048*pant
+ dog.tongue.rotation.x=-stride*(.07+.089*sin(p*2+.42))
  const blink=clamp01(1-abs((clock+i*.91)%(3.73+i*.18)-1.4)*12)
  for(let j=0;j<2;j++){
   dog.eyes[j].scale.y=.87-.81*blink
-  dog.ears[j].rotation.z=(j?1:-1)*(-.19-.085*rest-.25*alert*(i%2===j?1:.24))
-  dog.ears[j].rotation.x=.09+.16*stride+.082*sin(p+.3*j)+.22*alert
+  dog.ears[j].rotation.z=(j?1:-1)*(-.103-.033*rest-.25*alert*(i%2===j?1:.24))
+  dog.ears[j].rotation.x= .07+.29*stride+.048*sin(2*p-.85+.3*j)*stride+.18*alert
  }
  head.rotation.y=-side*.73*glance+clamp(angle-ahead.a-(back===0?lean*.25:0),-.55,.55)+.26*sin(clock+i*4)*(1-stride)+side*alert*(.35-.24*stride)-.048*sin(p)*stride
  const greet=(1-stride)*Math.max(0,(dog.greeting||0)-clock)/2.3
@@ -1127,7 +1217,10 @@ function frame(now){
   const reach=(cycle<=duty?planted:recovery)*stride+relaxed*(.042*sin(i*2+a+z*5))
   const ankle=(rear?.29:-.015)+stride*lift*(rear?.42:-.45)
   const height=body.position.y-.018+body.rotation.z*a*.148-body.rotation.x*z
-  const down=height-.037-.116*cos(ankle)-stride*lift*(.113+.028*gallop+.012*dog.shape[4])
+  const lx=a*.148*root.scale.x,lz=(z-reach-.03)*root.scale.z
+  const footSurface=onBank?snowHeight(root.position.x+lx*cos(angle)-lz*sin(angle),-root.position.z-lx*sin(angle)-lz*cos(angle)):0
+  const groundDelta=(footSurface-root.position.y)/root.scale.y
+  const down=height-clamp(groundDelta-Math.min(.032,footSurface*.14),-.13,.19)-.037-.116*cos(ankle)-stride*lift*(.113+.028*gallop+.012*dog.shape[4])
   const forward=reach-.116*sin(ankle)
   const knee=(rear?-1:1)*Math.acos(clamp((down*down+forward*forward-.275**2-.235**2)/(2*.275*.235),-1,1))
   const thigh=Math.atan2(forward,down)-Math.atan2(.235*sin(knee),.275+.235*cos(knee))
@@ -1136,7 +1229,7 @@ function frame(now){
   paw.rotation.x=ankle-thigh-knee
   foot.rotation.x=-ankle+lift*stride*.37
   leg.position.y=-.018-Math.max(0,Math.hypot(down,forward)-.507)
-  contact.position.set(a*.148,.012,z-reach-.03)
+  contact.position.set(a*.148,.012+groundDelta,z-reach-.03)
   contact.material.opacity=.45*(1-lift*stride)
   if(cycle<duty&&foot.userData.swing&&v>.5){stamp(foot,-angle);if(i<2)crunch(side)}
   if(cycle>=duty&&!foot.userData.swing&&v>1&&z>0){
@@ -1150,7 +1243,7 @@ function frame(now){
  // Soft breath puffs grow and fade just beyond each muzzle.
  for(let j=0;j<breaths.length;j++){
   let dog=dogs[j],puff=breaths[j],u=(weatherTime.value*(.47+j*.013)+phase*.033+j*.34)%1
-  puff.position.copy(dog.head.localToWorld(tempBreath.set(0,-.045,-.366)))
+  puff.position.copy(dog.head.localToWorld(tempBreath.set(0,-.064,-.423)))
   puff.position.x+=.23*u
   puff.position.z+=u*clamp(v*.15-.24,-.24,.87);puff.position.y+=u*.35
   puff.scale.setScalar(.11+u*.5)

@@ -45,6 +45,12 @@ viewport.addEventListener('pointerdown',e=>{
 })
 viewport.addEventListener('pointerup',e=>{
  if(!petTap||petTap.id!==e.pointerId||Math.hypot(e.clientX-petTap.x,e.clientY-petTap.y)>8)return
+ if(activePost){
+  const marker=activePost.post.localToWorld(new T.Vector3(0,1.48,.48)).project(camera)
+  if(abs(marker.z)<1&&Math.hypot((marker.x+1)*innerWidth*.5-e.clientX,(1-marker.y)*innerHeight*.5-e.clientY)<44){
+   deliver();return
+  }
+ }
  let closest=36,choice=-1
  dogs.forEach((dog,i)=>{
   for(let bone of [dog.body,dog.head]){
@@ -136,6 +142,7 @@ function finishJourney(){
 function deliver(){
  if(!activePost||activePost.sent||mode!=='running'||v!==0)return
  lastPost=activePost;lastPost.sent=true;sentTime=weatherTime.value
+ postSound(lastPost.side)
  lastPost.tick.classList.add('sent')
  activePost=null
 }
@@ -143,6 +150,8 @@ deliveryBtn.onclick=deliver
 function updateJourney(dt){
  const now=weatherTime.value
  flicker(now)
+ weather(dt,now)
+ arrival(now)
  animateOutposts(now,dt)
  wildlife(dt,now)
  lake.material.color.setRGB(1-.87*polar.value,1-.78*polar.value,1-.6*polar.value)
@@ -245,8 +254,7 @@ const runnerMarks=(()=>{
   let i=12*count++
   for(let delta of [-.447,-.343,.343,.447]){
    const X=x+delta*cos(angle)-.56*sin(angle),Z=-s+delta*sin(angle)+.56*cos(angle)
-   const edge=abs(X-path(-Z))
-   points[i++]=X;points[i++]=.009+.024*T.MathUtils.smoothstep(edge,2.31,3.8);points[i++]=Z
+   points[i++]=X;points[i++]=.009+snowHeight(X,-Z);points[i++]=Z
   }
   geo.attributes.position.needsUpdate=true;geo.setDrawRange(0,(count-1)*12)
  }
@@ -333,5 +341,108 @@ function flicker(now){
  flameLight.intensity=(.094+.89*polar.value)*f
  flare.material.opacity=(.33+.53*polar.value)*f
  storm.rotation.z=.075*lean+.023*sin(phase)*Math.min(1,v*.25)
+}
+// Drifting surface powder is tied to the ground beneath each eddy.
+const spindrift=Array.from({length:18},(_,i)=>{
+ const sprite=new T.Sprite(new T.SpriteMaterial({map:soft,transparent:true,color:0xf5f5ff,depthWrite:false}))
+ sprite.scale.set(2.8+i%4,.24+.12*(i%3),1)
+ sprite.material.rotation=.024*sin(i)
+ scene.add(sprite)
+ return sprite
+})
+const moosePuff=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xfef5e4,transparent:true,depthWrite:false}))
+neck.add(moosePuff)
+function weather(dt,now){
+ const lakeWind=Math.exp(-((s-178)**2)/2200)
+ const breeze=.5+.5*sin(now*.78+sin(now*.421))
+ gust.value=(.19+.7*lakeWind+.19*(1-cos(s*.057)))*breeze
+ windShift.value+=dt*gust.value*2.37
+ for(let i=0;i<spindrift.length;i++){
+  const mist=spindrift[i],period=3.3+i%4*.58
+  const t=now/period+i*.683
+  const u=t%1
+  const d=((i*11.413+52-s)%38+38)%38
+  const at=s+d
+  const X=path(at)+11*(u-.5)
+  mist.position.set(X,.09+.14*sin(i*45+u*6)**2+.21*T.MathUtils.smoothstep(abs(u-.5),.31,.5),-at)
+  mist.material.opacity=gust.value*.30*sin(PI*u)*T.MathUtils.smoothstep(d,3,11)*(1-T.MathUtils.smoothstep(d,28,38))
+  mist.visible=mist.material.opacity>.009
+ }
+ if(bull.visible){
+  const u=(now*.37)%1
+  moosePuff.position.set(-1.35-.85*u,.092+.37*u,.12+.33*u)
+  moosePuff.material.opacity=.38*sin(PI*u)
+  moosePuff.scale.setScalar(.17+1.13*u)
+ }
+}
+// Two soft mechanical clicks for the spring-loaded flap.
+function postSound(side){
+ if(!master||muted||!impact)return
+ for(const [delay,rate,level] of [[.02,2.01,.12],[.12,1.77,.068],[.91,.74,.23],[1.01,1.32,.1]]){
+  const node=audio.createBufferSource(),volume=audio.createGain()
+  node.buffer=impact;node.playbackRate.value=rate;volume.gain.value=level
+  node.connect(volume)
+  if(audio.createStereoPanner){
+   const p=audio.createStereoPanner();p.pan.value=side*.59;volume.connect(p).connect(master)
+  }else volume.connect(master)
+  node.start(audio.currentTime+delay)
+ }
+}
+// Warm bulbs tucked beneath the eaves. Keep the bulbs in one geometry.
+const bulbs=group(hut)
+const halos=[]
+const lampGlass=new T.MeshBasicMaterial({color:0xffe1a2})
+const wreath=group(hut,0,3.026,3.96)
+for(let i=0;i<30;i++){
+ const angle=2*PI*i/30
+ part(wreath,i%3?0x194530:0x32634b,.32*cos(angle),.32*sin(angle),0,.18,.17,.149,ball)
+ if(i%3===1)part(wreath,0xd42623,.296*cos(angle),.296*sin(angle),.089,.073,.067,.062,ball)
+}
+for(let side of [-1,1]){
+ part(wreath,0xb9221d,.075*side,-.26,.12,.19,.142,.063,ball).rotation.z=side*.36
+ part(wreath,0xb9221d,.068*side,-.392,.106,.069,.21,.04).rotation.z=side*.3
+ for(let j=0;j<11;j++){
+  const x=side*(.235+j*.495),y=5.89-abs(x)*.424-.153-.115*abs(sin(j*.63))
+  part(bulbs,0x352223,x,y+.086,5.68,.039,.19,.037)
+  const bulb=part(bulbs,0xffe1a2,x,y,5.68,.065,.102,.065,ball)
+  bulb.material=lampGlass
+  const halo=new T.Sprite(new T.SpriteMaterial({color:0xffad50,map:soft,blending:T.AdditiveBlending,opacity:.4,transparent:true,depthWrite:false}))
+  halo.position.set(x,y,5.72);halo.scale.setScalar(.41);bulbs.add(halo);halos.push(halo)
+ }
+ const pile=group(hut,side*4.56,.04,5.86)
+ for(let i=0;i<3;i++){
+  for(let k=0;k<4-i;k++){
+   const X=(k-(3-i)/2)*.255
+   part(pile,0x543122,X,.146+.231*i,0,.264,1.03,.264,roundBase).rotation.x=PI/2
+   part(pile,0xb98758,X,.146+.231*i,.52,.217,.038,.217,roundBase).rotation.x=PI/2
+  }
+ }
+ part(pile,cap,0,.788,0,.901,.17,1.17,ball)
+ batchParts(pile)
+}
+batchParts(wreath);batchParts(bulbs)
+const steam=[]
+for(let i=0;i<13;i++){
+ const puff=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xf2e4d5,transparent:true,depthWrite:false}))
+ bridge.add(puff);steam.push(puff)
+}
+const stack=group(locomotive,2.37,3.31,0)
+part(stack,steel,0,.28,0,.47,.69,.47,roundBase)
+part(stack,steel,0,.65,0,.66,.13,.66,roundBase)
+batchParts(stack)
+function arrival(now){
+ if(hut.visible)for(let i=0;i<halos.length;i++){
+  halos[i].material.opacity=(.31+.35*polar.value)*(.93+.067*sin(now*1.87+i*5.6))
+ }
+ if(bridge.visible){
+  for(let i=0;i<steam.length;i++){
+   const puff=steam[i],u=(now*.61+i/steam.length)%1
+   puff.visible=trainDeparted&&trainX>-81&&trainX<100
+   if(!puff.visible)continue
+   puff.position.set(trainX+2.37-u*19,11+4.4*u+.47*sin(i*98)*u,.94*u*sin(i*23))
+   puff.scale.setScalar(1.4+5.6*u)
+   puff.material.opacity=(.44-.21*polar.value)*sin(u*PI)
+  }
+ }
 }
 requestAnimationFrame(frame)

@@ -572,6 +572,24 @@ packedMaterial.onBeforeCompile=shader=>{
   diffuseColor.rgb+=vec3(.27,.25,.22)*glint*(.48+fresh)+.045*(pattern.b-.5);
  `)
 }
+// Sample the same cross sections that are drawn. This includes the changing
+// shoulder width, with a flat baseline across the narrow runner grooves.
+function snowHeight(X,d){
+ const row=clamp(d*2+40,0,1479.999)
+ const j=Math.floor(row),t=row-j
+ const pos=trailGeo.attributes.position
+ const a=j*(columns+1)+columns/2,b=a+columns+1
+ const lateral=X-(pos.getX(a)*(1-t)+pos.getX(b)*t),r=abs(lateral)
+ if(r<1.86)return 0
+ const sign=Math.sign(lateral)
+ let k=13
+ while(k<crossSection.length-1&&crossSection[k]<r)k++
+ const w=clamp01((r-crossSection[k-1])/(crossSection[k]-crossSection[k-1]))
+ const u=a+k*sign,v=b+k*sign
+ const lo=pos.getY(u-sign)*(1-w)+pos.getY(u)*w
+ const hi=pos.getY(v-sign)*(1-w)+pos.getY(v)*w
+ return Math.max(0,lo*(1-t)+hi*t-.002)
+}
 const snowSurface=new T.Mesh(trailGeo,packedMaterial)
 snowSurface.receiveShadow=true
 scene.add(snowSurface)
@@ -608,13 +626,18 @@ function spruce(kind){
 
 function birch(kind){
  return texture(768,(c,n)=>{
+ c.translate(n*.5,n);c.scale(.85,.85);c.translate(-n*.5,-n)
  c.lineCap='round'
  function branch(x,y,len,ang,w,level){
   let X=x+len*sin(ang),Y=y-len*cos(ang)
   function stroke(dx,color,size){
    c.beginPath();c.moveTo(x+dx,y);c.lineTo(X+dx,Y);c.strokeStyle=color;c.lineWidth=size;c.stroke()
   }
-  stroke(0,'#41343e',w+1)
+  stroke(0,w<3?'#776b75':'#453b41',w+1)
+  if(abs(ang)>.42&&w>1){
+   c.beginPath();c.moveTo(x,y-w*.4);c.lineTo(X,Y-w*.4)
+   c.strokeStyle=ang<0?'#e2e8ee':'#fff2e3';c.lineWidth=w*.74+1;c.stroke()
+  }
   if(w>2)stroke(-w*.12,kind===2?'#987960':'#eadfce',w*.73)
   if(level>0){
    branch(X,Y,len*.76,ang*.77+(rand()-.5)*.46,w*.79,level-1)
@@ -634,7 +657,7 @@ function birch(kind){
  }
  })
 }
-const firs=Array.from({length:9},(_,i)=>new T.MeshBasicMaterial({map:i<6?spruce(i):birch(i-6),alphaTest:.34,transparent:true,side:T.DoubleSide}))
+const firs=Array.from({length:9},(_,i)=>new T.MeshBasicMaterial({map:i<6?spruce(i):birch(i-6),alphaTest:i<6?.32:.105,transparent:true,side:T.DoubleSide}))
 // Distant conifers recede into blue valley haze before disappearing.
 for(let mat of firs){
  mat.forceSinglePass=true
@@ -653,7 +676,7 @@ for(let mat of firs){
  shader.fragmentShader='uniform float polar;varying float treeRange;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
   float veil=smoothstep(65.,122.,vFogDepth);
 
-  if(veil>=.999||treeRange<2.6)discard;gl_FragColor.a=(1.-veil)*smoothstep(2.6,4.8,treeRange);
+  if(veil>=.999||treeRange<2.6)discard;gl_FragColor.a=smoothstep(.07,.66,gl_FragColor.a)*(1.-veil)*smoothstep(2.6,4.8,treeRange);
   gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.67,.67,.76),smoothstep(12.,86.,vFogDepth)*.88);
   gl_FragColor.rgb*=mix(vec3(1.),vec3(.31,.46,.65),polar);
   gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,.7*veil);
