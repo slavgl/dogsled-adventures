@@ -147,72 +147,6 @@ function batchParts(root){
 batchParts(sled)
 batchParts(hut)
 
-// A crouched driver holds the bow handle. Feet and mitts remain on their
-// anchors while the torso leans into the bend.
-const musher=group(sled),jacket=0xbf4527,indigo=0x203044,leatherBoot=0x352c2e
-const torso=group(musher,0,.91,1.03),hood=group(torso,0,.595,-.143)
-const sleeves=[]
-for(const side of [-1,1]){
- part(musher,leatherBoot,side*.382,.172,1.133,.157,.173,.326,pack)
- part(musher,0x151a25,side*.382,.109,1.13,.167,.055,.347,pack)
- part(musher,indigo,side*.32,.405,1.083,.192,.53,.215,ball).rotation.z=side*.3
- part(musher,indigo,side*.218,.715,1.011,.223,.59,.267,ball).rotation.z=side*.39
- part(musher,leatherBoot,side*.242,.995,.526,.139,.145,.176,pack)
- const upper=part(musher,jacket,0,0,0,.187,.39,.186,ball)
- const lower=part(musher,jacket,0,0,0,.16,.356,.17,ball)
- part(upper,0x7d2a1e,0,-.16,0,1.01,.058,1.01,ball)
- part(lower,indigo,0,.31,0,.847,.21,.87,ball)
- part(lower,0xffba61,0,.21,0,.944,.054,.954,ball)
- sleeves.push({upper,lower,side})
-}
-part(torso,jacket,0,.215,-.06,.565,.684,.39,pack).rotation.x=-.24
-part(torso,indigo,0,.22,-.254,.028,.53,.024).rotation.x=-.24
-part(torso,0x302a2b,0,.015,-.025,.587,.074,.415,pack)
-part(torso,indigo,0,.463,-.117,.54,.182,.43,ball)
-part(hood,jacket,0,.056,.04,.454,.477,.438,ball)
-part(hood,0xf2c696,0,.045,-.071,.349,.355,.299,ball)
-part(hood,indigo,0,.038,-.206,.329,.106,.085,pack)
-part(hood,0x4e7686,0,.041,-.234,.291,.072,.056,pack)
-part(hood,indigo,0,-.064,-.15,.344,.147,.194,ball)
-for(let j=0;j<24;j++){
- const t=PI*2*j/24
- part(hood,j%2?0xb9885e:0xd3a977,.201*cos(t),.065+.21*sin(t),-.115,.119,.108,.135,ball)
-}
-// Piped seams, toggle fasteners, belt pouch and the dispatch insignia.
-for(const side of [-1,1]){
- part(torso,0x8b2b1b,.214*side,.186,-.18,.11,.16,.035,pack).rotation.y=-side*.59
- part(torso,0xe4b55d,.219*side,.227,-.21,.099,.016,.027).rotation.y=-side*.59
- part(torso,leatherBoot,.246*side,.047,.119,.128,.15,.124,pack)
- part(torso,brass,.245*side,.06,.181,.053,.039,.014)
-}
-for(let j=0;j<3;j++)part(torso,brass,0,.151+j*.11,-.251-.027*j,.069,.019,.022,pack)
-const crestPatch=new T.Mesh(new T.PlaneGeometry(.177,.177),new T.MeshLambertMaterial({map:badge}))
-crestPatch.position.set(0,.241,.14);crestPatch.rotation.x=-.24;torso.add(crestPatch)
-for(let j=0;j<64;j++){
- const a=j*2*PI/64
- const h=.06+.028*sin(13*a)
- part(hood,j%3?0xd3a977:0xe1bc93,.235*cos(a),.061+.247*sin(a),-.134,.031,h,.073,ball).rotation.z=a-1.57
-}
-batchParts(hood);batchParts(torso)
-function poseDriver(dt,turn){
- const load=clamp(turn,-.73,.73)
- torso.rotation.z+=(-load*.38-torso.rotation.z)*(1-Math.exp(-dt*5))
- const pull=Math.min(1,v*.2)
- torso.position.y=.91-.042*pull+.014*pull*sin(phase*2)+.003*sin(weatherTime.value*2)
- torso.position.x=.035*load
- torso.rotation.x=(keys.ArrowDown?.11:-.018)-.075*pull+.019*sin(phase)*pull
- hood.rotation.y=-load*.7
- for(const {side,upper,lower} of sleeves){
-  const top=new T.Vector3(side*.218,.418,-.102).applyEuler(torso.rotation).add(torso.position)
-  const wrist=new T.Vector3(side*.242,1,.52)
-  const elbow=top.clone().lerp(wrist,.51).add(new T.Vector3(side*.111,-.066,.075))
-  for(const [piece,a,b] of [[upper,top,elbow],[lower,elbow,wrist]]){
-   piece.position.copy(a).lerp(b,.5)
-   piece.scale.y=a.distanceTo(b)+.126
-   piece.quaternion.setFromUnitVectors(T.Object3D.DEFAULT_UP,b.clone().sub(a).normalize())
-  }
- }
-}
 const dogs=[],ropes=[]
 // Anchor a flexible line to both ends. A damped midpoint carries inertia
 // in sled-relative space, so global forward motion cannot stretch the lines.
@@ -359,11 +293,11 @@ function canineLeg(body,a,z,fur){
   [-.057,rear?.093:.073,rear?.166:.128,.01],
   [.014,rear?.101:.075,rear?.156:.129,.013],
   [.084,rear?.09:.071,rear?.142:.115,.021],
-  [.149,rear?.078:.061,rear?.115:.094,.021],
-  [.207,rear?.073:.052,rear?.088:.075,.012],
-  [.247,rear?.059:.048,rear?.07:.062,.002],
+  [.149,rear?.081:.061,rear?.121:.094,.021],
+  [.207,rear?.067:.052,rear?.095:.075,.012],
+  [.247,rear?.056:.048,rear?.078:.062,.002],
   [.276,.049,.056,0],[.305,.046,.054,.003],
-  [.351,rear?.045:.039,rear?.056:.047,.007],
+  [.351,rear?.043:.039,rear?.057:.047,.007],
   [.407,.036,.042,.006],[.463,.032,.034,.004],
   [.497,.035,.038,rear?.012:0],[.516,.035,.04,rear?.012:0],
   [.539,.031,.032,.003],[.574,.03,.034,-.002],
@@ -389,7 +323,7 @@ function canineLeg(body,a,z,fur){
    const fixed=1-T.MathUtils.smoothstep(h,-.084,.163)
    if(fixed>0){joints.push(4,0,1,2);weights.push(fixed,1-fixed,0,0)}
    else{joints.push(0,1,2,3);weights.push(1-b1,b1-b2,b2-b3,b3)}
-   const whiteEdge=(rear?.092:.049)+.05*sin(t+.6)+.017*cos(4*t)+.008*a
+   const whiteEdge=(rear?.134:.049)+.05*sin(t+.6)+.017*cos(4*t)+.008*a
    const col=base.clone().lerp(new T.Color(0x97a2b6),.156).lerp(ivory,T.MathUtils.smoothstep(h,whiteEdge-.136,whiteEdge+.154))
    col.multiplyScalar(h>.65?.47:.96+.04*cos(t)-.35*split)
    color.push(col.r,col.g,col.b)
@@ -414,6 +348,19 @@ function canineLeg(body,a,z,fur){
   for(let l=0;l<3;l++){
    for(let b=0;b<4;b++){joints.push(joints[4*u+b]);weights.push(weights[4*u+b])}
    for(let c=0;c<3;c++)color.push(color[3*u+c]*(l===2?1.08:.95))
+  }
+ }
+ // Pigmented metatarsal and toe pads, visible during hind-foot recovery.
+ if(rear){
+  for(const [cx,cz,rx,rz] of [[0,-.017,.031,.026],[-.031,-.056,.011,.015],[.031,-.056,.011,.015],[-.012,-.078,.011,.016],[.012,-.078,.011,.016]]){
+   const start=pos.length/3
+   for(let k=0;k<=10;k++){
+    const t=k*PI*.2
+    pos.push(a*.148+cx+(k?rx*cos(t):0),-.018-(k?.663:.674),z+cz+(k?rz*sin(t):0))
+    joints.push(3,0,0,0);weights.push(1,0,0,0)
+    color.push(.074,.062,.078)
+    if(k)idx.push(start,start+k,start+k%10+1)
+   }
   }
  }
  const geo=new T.BufferGeometry()
@@ -586,7 +533,7 @@ function rigBack(body,brush=false){
  for(const mesh of body.children){
   if(!mesh.isMesh||mesh.isSkinnedMesh)continue
   const geo=mesh.geometry,pos=geo.attributes.position
-  const bend=new Float32Array(pos.count*3),twist=new Float32Array(bend.length)
+  const bend=new Float32Array(pos.count*3),twist=new Float32Array(bend.length),pelvis=new Float32Array(bend.length)
   for(let j=0;j<pos.count;j++){
    const x=pos.getX(j),y=pos.getY(j),z=pos.getZ(j),k=3*j
    if(brush){
@@ -602,9 +549,15 @@ function rigBack(body,brush=false){
    twist[k]=(.084-y)*(.9-1.9*hips)
    twist[k+1]=x*(1-2*hips)
    twist[k+2]=x*(1-2*hips)*1.29
+   // Rotate around the sacrum, with the load easing into the loin.
+   const weight=T.MathUtils.smoothstep(z,-.16,.32)
+   pelvis[k]=weight*(.029-.115*y+.107*(z-.3))
+   pelvis[k+1]=weight*.115*x
+   pelvis[k+2]=-weight*.107*x
   }
   geo.morphTargetsRelative=true
   geo.morphAttributes.position=[new T.BufferAttribute(bend,3),new T.BufferAttribute(twist,3)]
+  if(!brush)geo.morphAttributes.position.push(new T.BufferAttribute(pelvis,3))
   mesh.updateMorphTargets()
   pieces.push(mesh)
  }
@@ -668,10 +621,12 @@ const breaths=dogs.map(()=>{
 // Pool a short-lived trail of prints. Each impression is made on contact.
 const printMap=texture(128,(c,n)=>{
  for(let [x,y,w,h] of [[64,81,34,27],[30,53,10,15],[50,32,10,16],[77,31,10,17],[98,53,10,16]]){
- c.fillStyle='#fff';c.beginPath();c.ellipse(x,y,w,h,0,0,7);c.fill()
+ const recess=c.createLinearGradient(0,y-h,0,y+h)
+ recess.addColorStop(0,'#f5faff');recess.addColorStop(.27,'#8798bc');recess.addColorStop(.82,'#405178');recess.addColorStop(1,'#667da3')
+ c.fillStyle=recess;c.beginPath();c.ellipse(x,y,w,h,0,0,7);c.fill()
  }
 })
-const prints=new T.InstancedMesh(shadowPlane,new T.MeshBasicMaterial({map:printMap,color:0x6a799a,transparent:true,opacity:.32,depthWrite:false}),160)
+const prints=new T.InstancedMesh(shadowPlane,new T.MeshBasicMaterial({map:printMap,color:0xffffff,transparent:true,opacity:.42,depthWrite:false}),160)
 const stampMatrix=new T.Matrix4()
 let cursor=0
 prints.count=0;prints.frustumCulled=false;scene.add(prints)
@@ -693,24 +648,46 @@ function kick(origin,angle,amount,force){
   let n=nextParticle*3
   nextParticle=(nextParticle+1)%360
   spray[n]=origin.x+(rand()-.5)*.126
-  spray[n+1]=.035+rand()*.045
+  spray[n+1]=snowHeight(origin.x,-origin.z)+.022+rand()*.048
   spray[n+2]=origin.z+(rand()-.5)*.14
-  const speed=force*(.35+rand()*.95)
+  const speed=force*(.41+rand()*1.38)
   velocities[n]=-sin(angle)*speed+(rand()-.5)*1.3
-  velocities[n+1]=(.32+rand()*1.5)*force
+  velocities[n+1]=(.27+rand()**2*1.72)*force
   velocities[n+2]=cos(angle)*speed
  }
 }
 const sprayGeo=new T.BufferGeometry()
 sprayGeo.setAttribute('position',new T.BufferAttribute(spray,3))
-const powder=new T.Points(sprayGeo,new T.PointsMaterial({color:0xffffff,size:.071,map:soft,transparent:true,depthWrite:false,opacity:.84}))
+const powder=new T.Points(sprayGeo,new T.ShaderMaterial({
+ transparent:true,depthWrite:false,uniforms:{polar,px:{value:1}},
+ vertexShader:`
+ uniform float px;
+ varying float mist;
+ void main(){
+  vec4 view=modelViewMatrix*vec4(position,1.);
+  gl_Position=projectionMatrix*view;
+  mist=step(.64,uv.x);
+  gl_PointSize=clamp(px*mix(16.,68.,mist)/max(.5,-view.z),1.,px*20.);
+ }`,
+ fragmentShader:`
+ uniform float polar;
+ varying float mist;
+ void main(){
+  float r=length(gl_PointCoord-.5);
+  float alpha=(1.-smoothstep(.035,.5,r))*mix(.82,.22,mist);
+  gl_FragColor=vec4(mix(vec3(1.,.98,.96),vec3(.69,.81,1.),polar),alpha);
+ }`
+}))
+const sizes=new Float32Array(720)
+for(let i=0;i<360;i++)sizes[i*2]=(i*.618034)%1
+sprayGeo.setAttribute('uv',new T.BufferAttribute(sizes,2))
 powder.frustumCulled=false;scene.add(powder)
 
 // Stable world-space particles. Each layer wraps behind the camera with
 // a boundary fade. Near flakes soften as they pass the lens.
 const flakes=new Float32Array(3600)
 for(let i=0;i<flakes.length;i++)flakes[i]=rand()*44-22
-const gust={value:0},windShift={value:0}
+const gust={value:0},windShift={value:0},snowMotion={value:0}
 function snowLayer(count,radius,size,opacity){
  const data=new Float32Array(count*3),detail=new Float32Array(count*3)
  for(let i=0;i<data.length;i++){
@@ -721,42 +698,54 @@ function snowLayer(count,radius,size,opacity){
  geo.setAttribute('position',new T.BufferAttribute(data,3))
  geo.setAttribute('variation',new T.BufferAttribute(detail,3))
  const mat=new T.ShaderMaterial({
-  uniforms:{clock:weatherTime,gust,windShift,R:{value:radius},width:{value:size},density:{value:opacity},pixelScale:{value:1}},
+  uniforms:{clock:weatherTime,gust,windShift,polar,snowMotion,R:{value:radius},width:{value:size},density:{value:opacity},pixelScale:{value:1}},
   transparent:true,depthWrite:false,
   vertexShader:`
-   uniform float clock,R,width,pixelScale,density,windShift,gust;
+   uniform float clock,R,width,pixelScale,density,windShift,gust,snowMotion,polar;
    attribute vec3 variation;
    varying float alpha,softness;
+   varying vec2 axis;
+   varying vec3 tint;
    void main(){
     vec3 p=position;
-    float t=clock*(.43+.62*variation.x)+variation.y*31.;
-    p.y-=clock*(.48+variation.z*.88);
-    p.x+=clock*.32+windShift*(.74+.47*variation.y)+sin(t)*.52+.18*cos(t*1.61);
-    p.z+=sin(t*1.17)*.39;
+    float t=clock*(.64+1.3*variation.x)+variation.y*31.;
+    float flutter=sin(t*2.46+variation.z*14.);
+    float sink=.37+.79*variation.z+.15*variation.x;
+    p.y-=clock*sink+.064*flutter;
+    p.x+=clock*.31+windShift*(.56+.78*variation.y)+sin(t)*.36+.11*cos(t*1.61);
+    p.z+=sin(t*1.17)*.26+.065*flutter;
     p=mod(p-cameraPosition+R,2.*R)-R;
     vec4 mv=viewMatrix*vec4(p+cameraPosition,1.);
     float z=max(.001,-mv.z);
     float extent=max(max(abs(p.x),abs(p.y)),abs(p.z));
-    float diameter=width*(.45+variation.x*.95)*pixelScale/z;
-    softness=1.-smoothstep(.55,2.5,z);
-    gl_PointSize=clamp(diameter*(1.+softness),1.,17.*pixelScale);
-    alpha=density*(.49+variation.y*.43+.24*gust)*(1.-smoothstep(R*.73,R,extent))*smoothstep(.22,1.08,z)*smoothstep(.35,1.35,diameter);
+    float diameter=width*(.41+variation.x*variation.x*.97)*pixelScale/z;
+    softness=1.-smoothstep(.46,2.9,z);
+    axis=normalize(vec2(.26+gust+.38*cos(t),sink)+snowMotion*mv.xy*vec2(1.,-1.)/z);
+    gl_PointSize=clamp(diameter*(1.+.54*softness),1.,12.*pixelScale);
+    float light=.83+.17*flutter;
+    alpha=density*(.58+.30*variation.y+.3*gust)*light;
+    alpha*=(1.-smoothstep(R*.71,R,extent))*smoothstep(.25,1.42,z)*smoothstep(.36,1.29,diameter);
+    tint=mix(vec3(1.,.972,.923),vec3(.69,.82,1.),polar);
+    tint+=polar*vec3(.26,.13,.0)*exp(-z*.21);
     gl_Position=projectionMatrix*mv;
    }`,
   fragmentShader:`
    varying float alpha,softness;
+   varying vec2 axis;
+   varying vec3 tint;
    void main(){
-    vec2 uv=gl_PointCoord-.5;
-    float r=length(uv*vec2(1.05,.9));
-    float core=1.-smoothstep(.16-.13*softness,.49,r);
-    gl_FragColor=vec4(1.,.986,.966,core*alpha*(1.-.52*softness));
+    vec2 q=gl_PointCoord-.5;
+    vec2 uv=vec2(dot(q,axis),dot(q,vec2(axis.y,-axis.x)));
+    float r=length(uv*vec2(1.,1.39-.3*softness));
+    float core=1.-smoothstep(.14-.13*softness,.49,r);
+    gl_FragColor=vec4(tint,core*alpha*(1.-.65*softness));
    }`
  })
  const cloud=new T.Points(geo,mat)
  cloud.frustumCulled=false;cloud.renderOrder=9;scene.add(cloud)
  return mat
 }
-const snowfall=[snowLayer(3800,22,33,.77),snowLayer(530,6.6,14,.89),snowLayer(58,3.8,14.5,.76)]
+const snowfall=[snowLayer(5900,22,43,.94),snowLayer(980,8.2,23,.96),snowLayer(130,4.2,15.5,.84)]
 
 // Landmarks live in separate groups so only the nearby stretch is drawn.
 const landmarks=[]
@@ -1267,24 +1256,31 @@ function frame(now){
  const lap=p/(2*PI),run=stride*gallop,trot=stride-run
  const drive=run*(.92+dog.shape[4]*.22)
  const flex=periodic(runPose.gather,lap)*drive
- const twist=side*(.085*trot*sin(p-.62)+.058*run*sin(p+.52))
+ // Hind contacts begin one half-cycle after their corresponding forepaw.
+ // Blend the support of each side rather than rocking the entire dog.
+ const delay=.5-(.35+dog.shape[4]*.04)*gallop
+ const rearPhase=p-2*PI*(.5-.02*gallop)
+ const loading=t=>Math.exp(1.78*(cos(t-.76+.23*gallop)-1))
+ const transfer=side*(loading(rearPhase-delay*2*PI)-loading(rearPhase))
+ const hip=stride*(transfer*(.88+.19*gallop)+.26*gallop*side*sin(rearPhase-1.92))
+ const twist=side*(.044*trot*sin(p-.62)+.029*run*sin(p+.52))
  for(const mesh of dog.backMeshes){
-  mesh.morphTargetInfluences[0]=flex;mesh.morphTargetInfluences[1]=twist
+  mesh.morphTargetInfluences[0]=flex;mesh.morphTargetInfluences[1]=twist;mesh.morphTargetInfluences[2]=hip
  }
  body.position.y=.648+.008*rest*relaxed-.054*stride-.025*trot*cos(2*p-1.28)+drive*periodic(runPose.height,lap)
  body.position.z=.013*flex
  body.rotation.x=.029*trot*sin(p-.7)+drive*periodic(runPose.pitch,lap)
- body.position.x=side*(.021*trot*sin(p-.67)+.012*run*sin(p+.4))
+ body.position.x=side*(.011*trot*sin(p-.67)+.007*run*sin(p+.4))
  body.rotation.y=.036*sin(p-.36)*stride*side
  body.rotation.z+=.028*sin(p+.46)*stride*side
- tail.position.set(-.02*twist,.063-.012*flex,.409-.071*flex)
- dog.tug.position.set(.043*twist,.104-.014*flex,.47-.071*flex)
- tail.rotation.y=(.19+relaxed*.24+glance*.28)*sin(clock*(2.1+.24*i)+i)+.21*sin(p-1.34)*stride*side+side*.26
+ tail.position.set(.033*hip-.02*twist,.063-.012*flex,.409-.071*flex)
+ dog.tug.position.set(.035*hip+.043*twist,.104-.014*flex,.47-.071*flex)
+ tail.rotation.y=(.105+relaxed*.325+glance*.28)*sin(clock*(2.1+.24*i)+i)+.13*sin(p-1.34)*stride*side+side*(.21-.13*stride)-.19*hip
  tail.rotation.x=-.04+dog.shape[4]*.47+.21*stride+.18*sin(p-1.47)*stride+.115*cos(clock*2.5+i)-.31*body.rotation.x
  // The plume trails pelvic roll and follows through as the dog turns.
  for(const mesh of dog.brushMeshes){
   mesh.morphTargetInfluences[0]=stride*.62*cos(p-1.49)+.24*rest
-  mesh.morphTargetInfluences[1]=stride*.55*side*sin(p-2.4)+.26*sin(clock*2+i)-clamp(lean*.52,-.5,.5)*stride
+  mesh.morphTargetInfluences[1]=stride*.41*side*sin(p-2.4)+.26*sin(clock*2+i)-clamp(lean*.52,-.5,.5)*stride
  }
  const neckReach=.226+.093*stride+.068*sniff-.037*flex
  const rise=.184-.158*stride-.143*sniff+.009*rest*relaxed+.014*sin(2*p-.86)*trot+run*periodic(runPose.nod,lap)-body.rotation.x*.28
@@ -1334,7 +1330,8 @@ function frame(now){
   let reach=(cycle<=duty?planted:recovery)*stride+relaxed*((rear?-.048:.015)+.035*sin(i*2+a+z*5))
   const track=foot.userData
   // Hind paws pass outside the forelegs as the spine gathers.
-  const width=a*(.148+run*(rear?.024:-.021)*Math.max(0,flex))
+  const width=a*(.138-stride*(rear?.055:.063)+run*(rear?.023:-.014)*Math.max(0,flex)
+    +(rear?.023:.009)*stride*lift)
   const ca=cos(angle),sa=sin(angle)
   const furrow=width*root.scale.x
   if(v<.7||mode==='done')track.planted=false
@@ -1352,31 +1349,37 @@ function frame(now){
   const lock=(1-T.MathUtils.smoothstep(swing,0,.285))*stride
   reach+=lock*(track.adjust||0)
   const lateral=width+lock*(track.side||0)
-  leg.position.x=lateral-stride*(body.position.x+body.rotation.y*(z-reach)+body.rotation.z*body.position.y)
-  // Keep the upper limb under the shoulder when the team banks deeply.
-  leg.position.x=clamp(leg.position.x,a*.148-.073,a*.148+.073)
+  // Place the femur at the moving hip socket, independent of paw width.
+  const socketRoll=rear?hip*a*.014:0
+  const socketSweep=rear?-hip*a*.013:0
+  leg.position.x=rear?a*.137+.027*hip:a*.125
   const fold=lift*(1+.43*cos(PI*swing))
   // In extension the pastern lines up with the reaching leg. During
   // recovery the carpus folds first and the toes trail the wrist.
   const stretch=clamp(reach*2.25,-.92,.92)
   const ankle=(rear?.14:-.055)*(1-.74*stride)+stretch*(rear?.83:.98)+stride*fold*(rear?.44:-.72)
-  const sweep=(rear?-.071*flex:.012*flex)-reach*(rear?.122:.167)
+  const sweep=(rear?-.071*flex:.012*flex)-reach*(rear?.122:.167)+socketSweep
   const anchor=leg.parent.skeleton.bones[4]
-  anchor.position.set(-.014*twist,rear?-.01*flex:0,rear?-.068*flex:.012*flex)
+  anchor.position.set(-.014*twist+(rear?.024*hip:0),rear?-.01*flex+socketRoll:0,(rear?-.068*flex:.012*flex)+socketSweep)
   leg.position.z=z+sweep
-  const height=body.position.y-.018+body.rotation.z*a*.148-body.rotation.x*leg.position.z
+  const height=body.position.y-.018+socketRoll+body.rotation.z*leg.position.x-body.rotation.x*leg.position.z
   const lx=lateral*root.scale.x,lz=(z-reach-.03)*root.scale.z
   const footSurface=onBank?snowHeight(root.position.x+lx*cos(angle)-lz*sin(angle),-root.position.z-lx*sin(angle)-lz*cos(angle)):0
   const groundDelta=(footSurface-root.position.y)/root.scale.y
-  const down=height-clamp(groundDelta-Math.min(.032,footSurface*.14),-.13,.19)-.037-.116*cos(ankle)-stride*lift*(.14+(rear?.071:.108)*gallop+.012*dog.shape[4])
+  const drop=height-clamp(groundDelta-Math.min(.032,footSurface*.14),-.13,.19)-.037-stride*lift*(.14+(rear?.071:.108)*gallop+.012*dog.shape[4])
+  const across=lateral-leg.position.x-body.position.x-body.rotation.y*(z-reach)-body.rotation.z*drop
+  const bank=clamp(Math.atan2(across,drop),-.32,.32)
+  const down=Math.hypot(drop,across)-.116*cos(ankle)
   const forward=reach+sweep+body.position.z-body.rotation.y*a*.148-.116*sin(ankle)
   const knee=(rear?-1:1)*Math.acos(clamp((down*down+forward*forward-.275**2-.235**2)/(2*.275*.235),-1,1))
   const thigh=Math.atan2(forward,down)-Math.atan2(.235*sin(knee),.275+.235*cos(knee))
-  leg.rotation.x=thigh-body.rotation.x
+  leg.rotation.set(thigh-body.rotation.x,0,bank,"ZXY")
   shin.rotation.x=knee
   paw.rotation.x=ankle-thigh-knee
-  foot.rotation.x=-ankle+stride*(.48*stretch*lift-fold*(rear?.43:1.12)+lift*.34*swing)
-  leg.position.y=-.018-Math.max(0,down-Math.sqrt(Math.max(.01,.508**2-forward**2)))
+  const toeOff=rear?sin(PI*Math.min(1,swing/.48))**2:0
+  foot.rotation.x=-ankle+stride*(.48*stretch*lift-fold*(rear?.43:1.12)+lift*.34*swing-.54*toeOff)
+  foot.rotation.z=-bank-body.rotation.z
+  leg.position.y=-.018+socketRoll-Math.max(0,down-Math.sqrt(Math.max(.01,.508**2-forward**2)))
   contact.position.set(lateral,.012+groundDelta,z-reach-.03)
   contact.material.opacity=.45*(1-lift*stride)
   if(cycle<duty&&foot.userData.swing&&v>.5){stamp(foot,-angle);if(i<2)crunch(side)}
@@ -1437,8 +1440,6 @@ function frame(now){
   for(const eye of dog.eyes)eye.visible=faceVisible
   dog.jaw.visible=faceVisible
  }
- musher.visible=teamView||sideAngle>.22||smooth.pitch>.21
- if(musher.visible)poseDriver(dt,focus.a-base.a)
  const skyRoom=1-scene.background.repeat.x
  scene.background.offset.x=skyRoom*clamp(.46+.39*(camA-.2),0,1)
  if(mode!=='paused')weatherTime.value+=dt
@@ -1460,6 +1461,9 @@ function frame(now){
   }
  }
  sprayGeo.attributes.position.needsUpdate=true
+ snowMotion.value=v*.32
+ powder.material.uniforms.px.value=renderer.isWebGLRenderer?renderer.getPixelRatio():1
+ prints.material.color.setRGB(1-.81*polar.value,1-.72*polar.value,1-.55*polar.value)
  for(const layer of snowfall)layer.uniforms.pixelScale.value=renderer.isWebGLRenderer?renderer.getPixelRatio():1
  if(!renderer.isWebGLRenderer&&mode!=='paused')for(let i=0;i<flakes.length;i+=3){
  flakes[i+1]-=dt*(.74+.33*sin(i*2)+.16*cos(i+time))
@@ -1482,7 +1486,7 @@ function frame(now){
   o.material.opacity=.49*(1-u)
  })
  // Anchor both limits independently to the camera. In orbit the far
- // edge in either direction is past 99.9% atmospheric extinction.
+ // edge in either direction is beyond the fog limit.
  const cameraRow=-2*camera.position.z-firstSnowRow
  const start=Math.max(0,Math.floor(cameraRow-(freeLook?308:38)))
  const end=Math.min(snowRows,Math.ceil(cameraRow+308))
@@ -1493,6 +1497,7 @@ function frame(now){
  updateLight(cameraDt,x,s,viewYaw)
  updateJourney(dt)
  trackSun(x,s)
+ updateFlare()
  renderer.render(scene,camera);requestAnimationFrame(frame)
 }
 

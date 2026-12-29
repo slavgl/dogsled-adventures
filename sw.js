@@ -1,4 +1,4 @@
-const release='6F4B2CD434C001C8', files=["scene.js?v=438C8735E6","run.js?v=9489E6D430","fallback.js?v=217851F42F","journey.js?v=B0ECC13C45","three.js?v=13767D3750","spruce.png","postmark.svg","site.webmanifest"]
+const release='8DC0AA88F37E9696', files=["scene.js?v=8299614CB0","run.js?v=2524915343","fallback.js?v=217851F42F","journey.js?v=459B43E4A7","three.js?v=13767D3750","spruce.png","postmark.svg","site.webmanifest"]
 // Only handle this game. Other GitHub Pages projects can share the origin.
 const keyPrefix='dogsled-adventures-'
 const cacheKey=keyPrefix+release

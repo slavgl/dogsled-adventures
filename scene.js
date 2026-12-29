@@ -24,7 +24,7 @@ function resize(){
  }
 }
 onresize=resize;resize()
-scene.fog=new T.FogExp2(0xf1c2b4,.0175)
+scene.fog=new T.Fog(0xbac4d6,16,139)
 const skyFill=new T.HemisphereLight(0xffeced,0x8da3d8,1.94);scene.add(skyFill)
 const sun=new T.DirectionalLight(0xffc486,2.68);sun.position.set(4,15,-49);scene.add(sun,sun.target)
 // Anchor the light frustum to texels in sun space. This keeps branch
@@ -85,7 +85,7 @@ weatherNoise.generateMipmaps=weatherNoise.needsUpdate=true
 const daylight=new T.Vector3(.082,.194,-1).normalize()
 const weatherTime={value:0},polar={value:0},torchPos={value:new T.Vector3()},torchAim={value:new T.Vector2(0,-1)}
 let skyMode='sunset'
-const dayMist=new T.Color(0xf1c2b4),nightMist=new T.Color(0x253d5d)
+const dayMist=new T.Color(0xbac4d6),nightMist=new T.Color(0x253d5d)
 const daySky=new T.Color(0xffeced),nightSky=new T.Color(0xa3c5ff)
 const amberLight=new T.Color(0xffc486),moonlight=new T.Color(0xd0ebff)
 function updateLight(dt,x,s,yaw){
@@ -268,6 +268,15 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
    twilight+=vec3(.96,.57,.21)*aureole*(.68+.32*wisps)*(1.-.77*massed);
    twilight+=vec3(.22,.093,.038)*(wisps-.46)*exp(-3.8*distanceSun)*(1.-massed);
    float radius=length((dir-lightDir)*vec3(1.,1.08,1.));
+   if(facing>.86){
+    vec3 east=normalize(cross(lightDir,vec3(0.,1.,0.)));
+    vec2 offset=vec2(dot(dir,east),dot(dir,cross(east,lightDir)));
+    vec2 rayPath=offset*(.015/max(.001,radius))+vec2(.0018,.00064)*weatherTime;
+    vec2 gaps=texture2D(grain,rayPath).rg;
+    float ray=.64*gaps.x+.36*texture2D(grain,rayPath*2.3).g;
+    float shaft=smoothstep(.35,.82,ray)*smoothstep(.046,.13,radius)*(1.-smoothstep(.17,.45,radius));
+    twilight+=vec3(1.,.63,.26)*shaft*.093*(1.-.76*massed)*smoothstep(.02,.10,alt);
+   }
    float sunFace=1.-smoothstep(.0205,.0235,radius);
    twilight+=vec3(.16,.092,.033)*exp(-62.*abs(radius-.021))*(1.-massed);
    twilight=mix(twilight,vec3(1.,.96,.68),sunFace*(1.-.76*massed));
@@ -385,10 +394,12 @@ function mountainRange(layer){
    vec3 alpine=mix(granite,snowCap,ice);
    alpine*=.86+.16*fracture.b+.12*detail.r;
    diffuseColor.rgb=mix(diffuseColor.rgb,alpine,peak*.76);
-   float haze=1.-smoothstep(5.,165.,crest.y);
-   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.545,.466),.88*haze);
+   // Low valley air is blue in shade. Keep the warm light on the summits.
+   float haze=1.-smoothstep(0.,149.,crest.y+warp.r*26.);
+   vec3 valley=mix(vec3(.40,.47,.61),vec3(.56,.55,.62),smoothstep(.18,.91,face));
+   diffuseColor.rgb=mix(diffuseColor.rgb,valley,.72*haze);
    diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.054,.135,.29)+vec3(.003,.012,.025)*haze,polar);
-   diffuseColor.rgb=mix(mix(vec3(.88,.54,.456),vec3(.018,.047,.109),polar),diffuseColor.rgb,smoothstep(0.,67.,crest.y));
+   diffuseColor.rgb=mix(mix(vec3(.491,.552,.673),vec3(.018,.047,.109),polar),diffuseColor.rgb,smoothstep(-3.,58.,crest.y));
    diffuseColor.rgb+=vec3(.055,.034,.018)*smoothstep(.70,.97,ice)*peak*(1.-polar);
   `)
  }
@@ -561,10 +572,16 @@ packedMaterial.onBeforeCompile=shader=>{
   snowNormal*=sign(snowNormal.y);
   vec3 sunVector=normalize(vec3(.08,.31,-1.));
   float sunlight=clamp(dot(snowNormal,sunVector)+.38,0.,1.);
-  float groove=exp(-pow(abs(snowZone.y-.5)*21.,2.));
-  vec3 packed=diffuseColor.rgb*(vec3(.96,.98,1.)-groove*vec3(.16,.12,.08));
+  float track=snowZone.y-.5+(pattern.g-.5)*.008;
+  float groove=exp(-pow(abs(track)*20.,2.));
+  float lip=exp(-pow(abs(track-.077)*34.,2.));
+  vec2 ripples=texture2D(crust,vec2(p.x*.018+p.y*.004,p.y*.062)+.003*pattern.gr).rg;
+  float windward=smoothstep(.32,.78,crest*.48+ripples.r*.52);
+  vec3 packed=diffuseColor.rgb*(vec3(.96,.98,1.)-groove*vec3(.26,.18,.108)+lip*vec3(.096,.077,.057));
   vec3 freshSnow=mix(vec3(.45,.57,.77),vec3(1.05,.96,.88),sunlight);
-  freshSnow*=.88+.19*crest+.04*pattern.b;
+  freshSnow*=.79+.17*crest+.06*pattern.b+.17*windward;
+  freshSnow+=vec3(.013,.022,.05)*(1.-windward);
+  packed+=.047*(ripples.g-.5)+.029*(pattern.r-.5);
   diffuseColor.rgb=mix(packed,freshSnow*vColor.rgb,fresh);
   diffuseColor.rgb+=vec3(.065,.077,.084)*fresh*pow(clamp(1.-snowNormal.y,0.,1.),.68);
 
@@ -572,7 +589,9 @@ packedMaterial.onBeforeCompile=shader=>{
   vec3 eye=normalize(cameraPosition-ground);
   float glint=smoothstep(.934,1.025,pattern.r+.06*sin(eye.x*84.+pattern.g*16.));
   diffuseColor.rgb*=mix(vec3(.81,.87,1.),vec3(1.10,1.03,1.),shade);
-  diffuseColor.rgb+=vec3(.27,.25,.22)*glint*(.48+fresh)+.045*(pattern.b-.5);
+  float crystal=texture2D(crust,p*.176).r;
+  float sparkle=smoothstep(.913,.99,crystal+.05*sin(eye.z*115.+pattern.b*31.));
+  diffuseColor.rgb+=vec3(.33,.30,.25)*(glint+.65*sparkle)*(.41+fresh)+.045*(pattern.b-.5);
  `)
 }
 // Sample the same cross sections that are drawn. This includes the changing
@@ -666,23 +685,26 @@ for(let mat of firs){
  mat.forceSinglePass=true
  mat.onBeforeCompile=shader=>{
  shader.uniforms.windTime=weatherTime;shader.uniforms.polar=polar
- shader.vertexShader='uniform float windTime; varying float treeRange;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+ shader.vertexShader='uniform float windTime; varying float treeRange,treeHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
   vec3 transformed=position;
   vec2 offset=cameraPosition.xz-instanceMatrix[3].xz;
   treeRange=length(offset);
+  treeHeight=instanceMatrix[3].y+position.y*instanceMatrix[1].y;
   vec2 side=normalize(vec2(offset.y,-offset.x)+.00001);
   float wind=sin(instanceMatrix[3].x*.4+windTime*1.4)+.54*sin(windTime*.85+instanceMatrix[3].z*.51);
   float u=position.x+wind*.014*pow(position.y+.5,2.);
   transformed.x=u*side.x;
   transformed.z=u*side.y*instanceMatrix[0].x;
  `)
- shader.fragmentShader='uniform float polar;varying float treeRange;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
-  float veil=smoothstep(65.,122.,vFogDepth);
+ shader.fragmentShader='uniform float polar;varying float treeRange,treeHeight;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
+  float veil=smoothstep(94.,142.,treeRange);
 
   if(veil>=.999||treeRange<2.6)discard;gl_FragColor.a=smoothstep(.07,.66,gl_FragColor.a)*(1.-veil)*smoothstep(2.6,4.8,treeRange);
-  gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.67,.67,.76),smoothstep(12.,86.,vFogDepth)*.88);
+
   gl_FragColor.rgb*=mix(vec3(1.),vec3(.31,.46,.65),polar);
-  gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,.7*veil);
+  float depth=treeRange-8.*smoothstep(.4,12.,treeHeight);
+  float air=smoothstep(fogNear,fogFar,depth);
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,air);
  `)
  }
 }
@@ -816,3 +838,95 @@ const smoke=Array.from({length:9},()=>{
 
 
 
+
+// Island Passage aperture response, sampled from the finished winter scene.
+const solarOptics=`
+ uniform float solarTime;
+ vec3 goldenFlare(vec2 p,vec2 sun,float clear){
+  vec2 d=p-sun;
+  float spread=smoothstep(.018,.21,length(sun));
+  // Broad lens scatter grows slightly when the sun peeks through cover.
+  // Directional light shafts belong to the cloud layer alone.
+  float partial=4.*clear*max(0.,1.-clear);
+  float radius2=dot(d,d);
+  float veil=.055*exp(-32.*radius2)+(.12+.036*partial)*exp(-220.*radius2);
+  if(radius2<.035){
+   // Each pair responds independently to cloud drift and camera parallax.
+   // Keep a stable aperture orientation, with only a slight angular sway.
+   float r=sqrt(radius2);
+   float wind=solarTime*.92+sun.x*8.+sun.y*4.;
+   float rays=0.;
+   for(int i=0;i<4;i++){
+    float k=float(i);
+    float phase=wind*(.78+.19*k)+k*4.23;
+    float angle=.17+.7854*k+.038*sin(phase*.71);
+    vec2 axis=vec2(cos(angle),sin(angle));
+    float along=dot(d,axis);
+    float strength=smoothstep(-.64,.92,sin(phase)+.42*cos(phase*1.57+sign(along)*1.9));
+    float reach=.021+.031*strength+.019*partial;
+    float edge=dot(d,vec2(-axis.y,axis.x))/(.0022+.034*r);
+    rays+=strength*exp(-edge*edge-abs(along)/reach);
+   }
+   veil+=(.13+.16*partial)*rays*smoothstep(.012,.032,r)*(1.-smoothstep(.084,.18,r));
+  }
+  vec2 honey=p+sun*(.46+.32*spread);
+  vec2 aqua=p+sun*(1.16-.19*spread);
+  vec2 fleck=p-sun*.29;
+  vec3 amber=vec3(1.,.56,.19);
+  return amber*veil+spread*(
+   amber*.104*exp(-dot(honey,honey)*930.)+
+   vec3(.028,.067,.061)*exp(-dot(aqua,aqua)*235.)+
+   vec3(.12,.083,.037)*exp(-dot(fleck,fleck)*5500.));
+ }`
+function winterFlare(){
+ if(!renderer.isWebGLRenderer||!renderer.capabilities.vertexTextures)return ()=>{}
+ const disc=new T.FramebufferTexture(32,32),size=new T.Vector2(),corner=new T.Vector2()
+ const source=new T.Vector3(),axis=new T.Vector3()
+ const mat=new T.ShaderMaterial({
+  transparent:true,depthTest:false,depthWrite:false,blending:T.AdditiveBlending,
+  uniforms:{solarTime:weatherTime,source:{value:source},aspect:{value:1},disc:{value:disc},radius:{value:0}},
+  vertexShader:`
+   uniform sampler2D disc;
+   uniform float aspect,radius;
+   varying vec2 point;
+   varying float clearSun;
+   void main(){
+    gl_Position=vec4(position.xy,0.,1.);
+    point=position.xy*.5*vec2(aspect,1.);
+    clearSun=0.;
+    for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){
+     if(i*i+j*j>5)continue;
+     vec3 c=texture2D(disc,.5+vec2(float(i),float(j))*radius).rgb;
+     // Warm bright disc, excluding white snow, moonlight and blue glacier ice.
+     clearSun+=smoothstep(.885,.978,min(c.r,c.g))*smoothstep(.04,.102,c.g-c.b)/21.;
+    }
+   }`,
+  fragmentShader:solarOptics+`
+   varying vec2 point;
+   varying float clearSun;
+   uniform vec3 source;
+   void main(){
+    if(clearSun<.01)discard;
+    gl_FragColor=vec4(goldenFlare(point,source.xy,clearSun)*source.z*pow(clearSun,.74),1.);
+   }`
+ })
+ const overlay=new T.Mesh(new T.PlaneGeometry(2,2),mat)
+ overlay.frustumCulled=false;overlay.renderOrder=100
+ scene.add(overlay)
+ overlay.onBeforeRender=()=>renderer.copyFramebufferToTexture(corner,disc)
+ return ()=>{
+  overlay.visible=false
+  if(polar.value>.97||camera.getWorldDirection(axis).dot(daylight)<.32)return
+  source.copy(daylight).multiplyScalar(950).add(camera.position).project(camera)
+  const gain=(1-polar.value)*(1-T.MathUtils.smoothstep(Math.max(abs(source.x),abs(source.y)),.8,.985))
+  if(gain<.01)return
+  renderer.getDrawingBufferSize(size)
+  if(Math.min(size.x,size.y)<32)return
+  corner.set(clamp(Math.round((1+source.x)*size.x*.5)-16,0,size.x-32),clamp(Math.round((1+source.y)*size.y*.5)-16,0,size.y-32))
+  mat.uniforms.aspect.value=camera.aspect
+  mat.uniforms.radius.value=clamp(size.y*camera.projectionMatrix.elements[5]*.0045,.5,7)/32
+  source.set(source.x*camera.aspect*.5,source.y*.5,.71*gain)
+  overlay.visible=true
+ }
+}
+const updateFlare=winterFlare()

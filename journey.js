@@ -262,59 +262,123 @@ const runnerMarks=(()=>{
 })()
 // The fox keeps its own clock once the leaders come into view.
 const foxHome=landmark(294,path(294)),fox=group(foxHome)
-const rustCoat=0xc84e16,soot=0x30202a
-part(fox,rustCoat,0,.46,0,.82,.35,.31,ball)
-part(fox,white,-.12,.407,0,.576,.295,.278,ball)
-part(fox,rustCoat,-.3,.561,0,.36,.47,.31,ball).rotation.z=.55
-const vixen=group(fox,-.423,.699,0)
-part(vixen,rustCoat,0,0,0,.34,.31,.323,ball)
-part(vixen,white,-.07,-.055,0,.31,.19,.315,ball)
-part(vixen,rustCoat,-.142,-.028,0,.32,.127,.166,ball)
-part(vixen,soot,-.285,-.027,0,.062,.057,.074,ball)
-const plume=group(fox,.31,.493,0)
-part(plume,rustCoat,.35,-.058,0,.84,.29,.284,ball).rotation.z=-.16
-part(plume,white,.696,-.124,0,.34,.17,.174,ball).rotation.z=-.26
-const foxFeet=[]
+const rustCoat=0xd75c1d,soot=0x211b21,foxFeet=[],foxEars=[],foxEyes=[]
+// Longitudinal sections for the fox. Each hair follows the local surface,
+// from the copper saddle down to a pale bib and the white brush tip.
+function foxCoat(parent,rows,kind){
+ const positions=[],colors=[],index=[],fibres=[],shades=[],normals=[],n=32
+ const copper=new T.Color(rustCoat),ivory=new T.Color(0xfff2d9),gold=new T.Color(0xf78a32)
+ let seed=41
+ function random(){seed=seed*16807%2147483647;return seed/2147483647}
+ function point(t,a){
+  const u=Math.min(rows.length-1.0001,t*(rows.length-1)),i=Math.floor(u)
+  const [x,y,h,w]=rows[i].map((b,k)=>b+(rows[i+1][k]-b)*(u-i))
+  const v=sin(a),q=cos(a),noise=.055*sin(11*a+25*t)
+  const color=copper.clone().lerp(gold,.6*(1-abs(v)))
+  const bib=kind===2?T.MathUtils.smoothstep(t+noise*.45,.576,.664):
+   1-T.MathUtils.smoothstep(v+noise,kind===1?-.26:-.58,kind===1?-.08:-.28)
+  color.multiplyScalar(1-.26*Math.max(v,0)).lerp(ivory,bib)
+  if(kind===2)color.multiplyScalar(1-.56*Math.exp(-((t-.562)**2)*196))
+  return [x,y+h*v,w*q,color]
+ }
+ const count=rows.length*3
+ for(let j=0;j<=count;j++)for(let k=0;k<n;k++){
+  const [x,y,z,c]=point(j/count,2*PI*k/n)
+  positions.push(x,y,z);colors.push(c.r,c.g,c.b)
+  const u=j*n+k,v=j*n+(k+1)%n
+  if(j)index.push(u-n,u,v-n,v-n,u,v)
+ }
+ const g=new T.BufferGeometry()
+ g.setIndex(index)
+ g.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+ g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ g.computeVertexNormals();parent.add(new T.Mesh(g,hairMaterial))
+ for(let k=0;k<(kind===1?900:2100);k++){
+  const t=random(),a=random()*2*PI,v=sin(a),q=cos(a)
+  const [x,y,z,c]=point(t,a),l=(.014+random()*.041)*(kind===1?.53:1)
+  fibres.push(x,y-.004*q,z+.004*v,x,y+.004*q,z-.004*v,x+l,y+l*(.45*v-.16),z+l*.44*q)
+  c.multiplyScalar(.78+random()*.44)
+  for(let j=0;j<3;j++){shades.push(c.r,c.g,c.b);normals.push(.07,v,q)}
+ }
+ const tufts=new T.BufferGeometry()
+ for(const [key,data] of Object.entries({position:fibres,normal:normals,color:shades}))tufts.setAttribute(key,new T.Float32BufferAttribute(data,3))
+ parent.add(new T.Mesh(tufts,hairMaterial))
+}
+foxCoat(fox,[[-.5,.634,.066,.068],[-.407,.581,.147,.123],[-.306,.512,.217,.154],[-.189,.479,.196,.16],[-.054,.482,.155,.139],[.105,.51,.125,.114],[.237,.491,.15,.139],[.319,.478,.135,.12],[.396,.475,.047,.047]],0)
+const vixen=group(fox,-.445,.664,0)
+foxCoat(vixen,[[-.297,-.038,.018,.021],[-.246,-.043,.037,.047],[-.158,-.029,.064,.076],[-.106,.005,.106,.114],[-.032,.017,.137,.145],[.042,.003,.14,.163],[.108,-.022,.109,.12],[.153,-.028,.044,.056]],1)
+part(vixen,soot,-.29,-.031,0,.058,.045,.056,ball)
+part(vixen,white,-.206,-.074,0,.164,.037,.085,ball)
+const plume=group(fox,.313,.50,0)
+foxCoat(plume,[[0,0,.047,.056],[.105,-.017,.092,.079],[.237,-.058,.126,.12],[.393,-.083,.147,.131],[.532,-.089,.132,.12],[.653,-.103,.104,.098],[.763,-.123,.063,.061],[.845,-.153,.003,.004]],2)
 for(let side of [-1,1]){
- part(vixen,soot,.008,.141,side*.093,.115,.22,.136,cone).rotation.x=side*.25
- part(vixen,rustCoat,-.014,.134,side*.083,.107,.206,.135,cone).rotation.x=side*.25
- part(vixen,soot,-.099,.025,side*.109,.051,.037,.046,ball)
+ const ear=group(vixen,.015,.10,side*.081)
+ ear.rotation.x=side*.22
+ const outer=new T.LatheGeometry([[.055,0],[.073,.029],[.05,.107],[.013,.19],[0,.196]].map(([x,y])=>new T.Vector2(x,y)),12)
+ part(ear,soot,0,0,0,.62,1,1,outer)
+ part(ear,rustCoat,-.014,0,0,.59,.92,.96,outer)
+ part(ear,0xffce91,-.027,.011,0,.47,.74,.74,outer)
+ part(ear,0x6d392f,-.039,.034,0,.292,.51,.54,outer)
+ batchParts(ear);foxEars.push(ear)
+ const eye=group(vixen,-.116,.032,side*.092)
+ eye.rotation.y=side*.77
+ part(eye,soot,0,0,0,.023,.032,.057,ball)
+ part(eye,0xe58e2a,-.012,0,0,.009,.023,.024,ball)
+ part(eye,soot,-.016,0,0,.007,.021,.01,ball)
+ part(eye,white,-.019,.007,.005,.006,.006,.006,ball)
+ batchParts(eye);foxEyes.push(eye)
+ beam(vixen,soot,[-.244,-.065,side*.032],[-.175,-.061,side*.053],.004)
+ for(let k=0;k<3;k++)beam(vixen,0xbfa892,[-.206,-.047,side*.058],[-.173+.026*k,-.061+.016*k,side*.161],.0015)
  for(let a of [-1,1]){
-  const leg=group(fox,.263*a,.469,.089*side)
-  const ankle=group(leg,-.039*a,-.21,0)
-  part(leg,rustCoat,-.02*a,-.08,0,.17,.317,.133,ball).rotation.z=-.2*a
-  part(ankle,soot,0,-.113,0,.075,.249,.061,ball)
-  part(ankle,soot,-.022,-.225,0,.128,.061,.073,ball)
-  foxFeet.push({leg,ankle,a,side})
+  const leg=group(fox,.248*a,.465,.087*side)
+  const ankle=group(leg,0,-.218,0),paw=group(ankle,0,-.22,0)
+  part(leg,rustCoat,0,-.073,0,a>0?.17:.11,.296,.10,ball)
+  part(leg,0x713322,0,-.177,0,.088,.139,.074,ball)
+  part(ankle,soot,0,-.099,0,.065,.268,.059,ball)
+  part(paw,soot,-.023,-.001,0,.117,.062,.074,ball)
+  foxFeet.push({leg,ankle,paw,a,side})
  }
 }
-fox.scale.setScalar(1.15)
+fox.scale.setScalar(1.19)
 batchParts(fox);batchParts(vixen);casts(fox)
 const foxShadow=group(foxHome);shadow(foxShadow,1.62,.61,.54)
 let crossing=-1
 function wildlife(dt,now){
  if(s<240)crossing=-1
  if(!foxHome.visible)return
- if(s>265&&crossing<0)crossing=0
+ if(s>Math.min(278,280-v)&&crossing<0)crossing=0
  if(crossing>=0)crossing+=dt
- const t=Math.max(0,crossing),distance=Math.min(13.1,t*6)
- const run=T.MathUtils.smoothstep(t,0,.2)*(1-T.MathUtils.smoothstep(t,1.84,2.18))
- const offset=5.87-distance
- const phase=distance*2.87
- const bank=.27*T.MathUtils.smoothstep(abs(offset),3.66,5.83)
- const lift=run*.136*(.5+.5*sin(phase))
- fox.position.set(offset,bank+lift,-distance*.14)
- foxShadow.position.set(offset,bank+.018,-distance*.14)
- fox.rotation.z=run*.147*cos(phase)
- fox.rotation.y=-.14
- vixen.rotation.y=(1-run)*(1.03+.21*sin(now*2))
- vixen.rotation.z=-.08+.049*sin(now*2.8)
- plume.rotation.z=.18*cos(phase-.7)*run-.18+.08*sin(now*1.54)
+ const t=Math.max(0,crossing),distance=Math.min(12.1,t*6.55)
+ const run=T.MathUtils.smoothstep(t,0,.16)*(1-T.MathUtils.smoothstep(t,1.55,1.84))
+ const offset=5.87-distance,phase=distance*2.81
+ const bank=snowHeight(foxHome.position.x+offset,294+distance*.19)
+ const beat=phase/(2*PI)
+ const height=run*(-.027-.058*cos(2*phase-1.49))
+ fox.rotation.z=run*.116*cos(phase-.79)
+ fox.position.set(offset,bank+height+.54*(1-cos(fox.rotation.z)),-distance*.19)
+ foxShadow.position.set(offset,bank+.018,-distance*.19)
+ fox.rotation.y=-.19
+ vixen.rotation.y=(1-run)*(1.19+.21*sin(now*2))+.17*run
+ vixen.rotation.z=.09*cos(phase)*run+.047*sin(now*2.8)
+ plume.rotation.z=.243*cos(phase-.94)*run-.16+.073*sin(now*1.54)
  plume.rotation.y=.19*sin(now*2)
- for(const {leg,ankle,a,side} of foxFeet){
-  const angle=phase+.34*side+PI*(a>0?1:0)
-  leg.rotation.z=run*.91*sin(angle)-a*.05
-  ankle.rotation.z=a*run*.81*(.5+.5*cos(angle))
+ for(let i=0;i<2;i++){
+  foxEars[i].rotation.z=-.42*run+.17*sin(now*2.5+i)*Math.max(0,cos(now*4+i))
+  foxEyes[i].scale.y=1-.94*clamp01(1-abs(now%3.92-1.81)*12)
+ }
+ for(const {leg,ankle,paw,a,side} of foxFeet){
+  const cycle=(beat+2-(a>0?.5:0)-(side>0?.12:0))%1
+  const swing=clamp01((cycle-.207)/.793)
+  const reach=run*(cycle<.207?1.88*(cycle-.1035):.195*cos(PI*swing)+.075*sin(2*PI*swing))
+  const tilt=fox.rotation.z
+  const top=.465*cos(tilt)+leg.position.x*sin(tilt)
+  const down=top+(fox.position.y-bank)/fox.scale.y-.032-.148*run*sin(PI*swing)**2
+  const span=Math.hypot(reach,down)
+  const flex=2*Math.acos(clamp(span/.438,.1,1))
+  leg.position.y=.465-Math.max(0,span-.438)
+  leg.rotation.z=Math.atan2(reach,down)-tilt-a*flex*.5
+  ankle.rotation.z=a*flex
+  paw.rotation.z=-leg.rotation.z-ankle.rotation.z-tilt+.52*run*sin(PI*swing)
  }
 }
 // Brass storm lantern lashed to the front bow.
