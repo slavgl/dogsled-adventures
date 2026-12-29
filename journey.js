@@ -423,13 +423,13 @@ function weather(dt,now){
  windShift.value+=dt*gust.value*2.37
  for(let i=0;i<spindrift.length;i++){
   const mist=spindrift[i],period=3.3+i%4*.58
-  const t=now/period+i*.683
+  const t=(now*.24+windShift.value*.42)/period+i*.683
   const u=t%1
   const d=((i*11.413+52-s)%38+38)%38
   const at=s+d
   const X=path(at)+11*(u-.5)
-  mist.position.set(X,.09+.14*sin(i*45+u*6)**2+.21*T.MathUtils.smoothstep(abs(u-.5),.31,.5),-at)
-  mist.material.opacity=gust.value*.30*sin(PI*u)*T.MathUtils.smoothstep(d,3,11)*(1-T.MathUtils.smoothstep(d,28,38))
+  mist.position.set(X,snowHeight(X,at)+.07+.14*sin(i*45+u*6)**2+.21*T.MathUtils.smoothstep(abs(u-.5),.31,.5),-at)
+  mist.material.opacity=gust.value*(.24-.11*polar.value)*sin(PI*u)*T.MathUtils.smoothstep(d,3,11)*(1-T.MathUtils.smoothstep(d,28,38))
   mist.visible=mist.material.opacity>.009
  }
  if(bull.visible){

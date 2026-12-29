@@ -99,8 +99,81 @@ function updateLight(dt,x,s,yaw){
  torchAim.value.set(sin(yaw),-cos(yaw))
 }
 
+function cloudVolume(){
+ const {min,max}=Math
+ const width=128,height=32,data=new Uint8Array(width*width*height)
+ let seed=7521
+ const random=()=> (seed=seed*16807%2147483647)/2147483647
+ function puff(x,z,y,r,d,h){
+  for(let j=max(1,Math.floor(y-h));j<=min(height-2,y+h);j++){
+   const v=((j-y)/h)**2
+   for(let k=Math.floor(z-d);k<=z+d;k++){
+    const q=v+((k-z)/d)**2
+    if(q>1)continue
+    const row=(j*width+(k&127))*width
+    for(let i=Math.floor(x-r);i<=x+r;i++){
+     const f=1-q-((i-x)/r)**2
+     if(f<=0)continue
+     const index=row+(i&127)
+     data[index]=min(255,max(data[index],f*305))
+    }
+   }
+  }
+ }
+ for(let i=0;i<21;i++){
+  const x=128*random(),z=128*random(),r=7+random()*11
+  puff(x,z,5,r*1.3,r*.83,4)
+  for(let j=0;j<15;j++){
+   const a=random()*6.283,b=random(),w=r*(.18+random()*.36)
+   const rise=3+w*(1.1-.56*b)
+   const u=x+Math.cos(a)*b*r,v=z+Math.sin(a)*b*r*.72
+   puff(u,v,rise,w,w*.84,rise*.86)
+   for(let k=0;k<4;k++)puff(u+w*(random()-.5)*1.7,v+w*(random()-.5)*1.6,
+    rise*(1.1+.59*random()),w*.47,w*.44,rise*.44)
+  }
+ }
+ // Lift pockets within the common condensation level. Bake the relief
+ // into density so shadow rays follow the same folds as the visible base.
+ const layer=width*width
+ function relief(n){
+  const grid=Float32Array.from({length:n*n},()=>random()-.5)
+  const ease=t=>t*t*(3-2*t)
+  return (x,z)=>{
+   const u=x*n/width,v=z*n/width,i=Math.floor(u),j=Math.floor(v)
+   const a=ease(u-i),b=ease(v-j),k=(i+1)%n
+   const row=r=>grid[r*n+i]*(1-a)+grid[r*n+k]*a
+   return row(j)*(1-b)+row((j+1)%n)*b
+  }
+ }
+ const rolling=relief(11),fold=relief(23),wisp=relief(41)
+ for(let z=0;z<width;z++)for(let x=0;x<width;x++){
+  const lift=2.5+3.1*rolling(x,z)+1.88*fold(x,z)+.84*wisp(x,z)
+  // Read downwards in place, leaving the upper billows untouched.
+  for(let j=15;j>0;j--){
+   const y=max(0,j-lift*(1-j/16)**2),lo=Math.floor(y),p=z*width+x
+   data[p+j*layer]=Math.round(data[p+lo*layer]*(1-y+lo)+data[p+(lo+1)*layer]*(y-lo))
+  }
+ }
+ return {data,width,height}
+}
+
+const cloudBank={value:null}
+if(renderer.isWebGLRenderer&&renderer.capabilities.isWebGL2&&T.Data3DTexture){
+ const bank=cloudVolume()
+ const field=new T.Data3DTexture(bank.data,bank.width,bank.width,bank.height)
+ field.format=T.RedFormat
+ field.wrapS=field.wrapT=T.RepeatWrapping
+ field.generateMipmaps=true
+ field.minFilter=T.LinearMipmapLinearFilter
+ field.magFilter=T.LinearFilter
+ field.needsUpdate=true
+ cloudBank.value=field
+}
+// NASA/GSFC/Arizona State University, CGI Moon Kit, as in Island Passage.
+const lunarMap=renderer.isWebGLRenderer?new T.TextureLoader().load('lunar.jpg'):null
 const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
- uniforms:{grain:{value:weatherNoise},polar,weatherTime,lightDir:{value:daylight},sunsetStyle:{value:new T.Vector4(-.039,.01,.53,.95)}},
+ defines:cloudBank.value?{VOLUME_SKY:1}:{},
+ uniforms:{cloudBank,cloudOffset:{value:new T.Vector2(.37,.12)},lunarMap:{value:lunarMap},grain:{value:weatherNoise},polar,weatherTime,lightDir:{value:daylight},sunsetStyle:{value:new T.Vector4(-.039,.01,.53,.95)}},
  side:T.BackSide,depthWrite:false,
  vertexShader:`varying vec3 skyDir;
  void main(){
@@ -125,6 +198,99 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   float sparkle=.74+.26*sin(weatherTime*(.8+chance)+cell.x*12.+cell.y);
   return (1.-smoothstep(.019,.06+aa,rad))*smoothstep(.906,.99,chance)*sparkle;
  }
+ uniform sampler2D lunarMap;
+ #ifdef VOLUME_SKY
+ uniform vec2 cloudOffset;
+ uniform highp sampler3D cloudBank;
+ // Integrate along the eye ray, with short probes toward the actual sun.
+ // Texture Z is height. Horizontal travel is limited near the horizon.
+ vec3 throughCloud(vec3 skyColor,vec3 ray,float alt,float facing,float marine){
+  const float night=0.,dusk=1.,rainfall=0.,clouds=.46;
+  float fade=smoothstep(.064,.22,alt)*(1.-.75*marine)*(1.-night);
+  vec2 anchor=cameraPosition.xz-vec2(13.,-5.)*weatherTime;
+  float slope=inversesqrt(alt*alt+.014);
+  vec2 start=(anchor+ray.xz*slope*max(230.,1150.-abs(cameraPosition.y)))/8500.+cloudOffset;
+  vec2 span=ray.xz*(slope*.098);
+  // Estimate the pixel footprint before any neighbouring ray exits.
+  // Near the horizon a single pixel can cover several noise texels.
+  vec2 flow=start+span*.42;
+  vec2 dx=dFdx(flow),dy=dFdy(flow);
+  if(fade<.001)return skyColor;
+  // Sample toward the sun in cloud-space units. At dusk light travels
+  // farther through the sides of the bank than through its roof.
+  vec3 sunStep=lightDir.xzy*vec3(.025,.025,.25)*(1.+.55*dusk);
+  float solarSide=pow(facing,4.);
+  float skyFill=.5+.5*ray.y;
+  vec3 base=mix(vec3(.29,.36,.48),vec3(.103,.077,.149),dusk);
+  vec3 light=mix(vec3(.98,.96,.9),vec3(1.,.46,.22),dusk);
+  base=mix(base,vec3(.042,.062,.094),rainfall);
+  light=mix(light,vec3(.39,.47,.54),rainfall);
+  base=mix(base,vec3(.018,.033,.082),polar);
+  light=mix(light,vec3(.28,.45,.68),polar);
+  vec3 sum=vec3(0.);
+  float trans=1.;
+  // Interleave samples spatially. Never change the pattern with frame time:
+  // stills, slow pans and the reflected sky must not sparkle.
+  float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  float forwardGlow=pow(facing,9.);
+  // A grazing ray can cross 90 horizontal voxels. Keep the projected
+  // distance per sample smooth as the lens tilts across the horizon.
+  float travel=length(span)*128.;
+  float steps=clamp(14.+.36*travel,17.,32.);
+  // Distort the bank as one continuous field. Keep wisps anchored to
+  // the moving deck instead of stamping them on each sampled slice.
+  vec3 billow=textureGrad(grain,flow*.39,dx*.54,dy*.54).rgb-.5;
+  vec3 fray=textureGrad(grain,flow*1.09+billow.xy*.003,dx*1.65,dy*1.65).rgb-.5;
+  vec3 thread=textureGrad(grain,flow*2.63+fray.xy*.001,dx*4.,dy*4.).rgb-.5;
+  vec3 warp=billow+.35*fray+.095*thread;
+  vec2 shear=vec2(.009,-.004)*(.35+.65*rainfall)*(.6+warp.z);
+  start+=warp.xy*.009;
+  float stride=1./steps;
+  float lod=clamp(log2(max(1.,travel*stride*1.12)),0.,1.4);
+  float extinction=(.29+.18*rainfall)*slope*20.*stride;
+  for(int i=0;i<32;i++){
+   float h=(float(i)+.5+.085*(jitter-.5))*stride;
+   if(h>=1.)break;
+   vec3 p=vec3(start+(span+shear*h)*h,h+warp.z*.055);
+   float core=textureLod(cloudBank,p,lod).r;
+   if(core<.016)continue;
+   float shade=textureLod(cloudBank,p+sunStep*.54,max(.75,lod)).r;
+   float farShade=textureLod(cloudBank,p+sunStep*1.76,1.65).r;
+   // Filter detail along the ray. Unfiltered texels repeat in stripes
+   // where successive depth slices project to the same curl.
+   float erosion=textureLod(grain,p.xy*.44+vec2(h*.016,-h*.023)+weatherTime*.00013,lod*.68).g;
+   float curl=warp.x+.45*warp.z;
+   float edge=smoothstep(.016,.21,core)*(1.-core);
+   float density=smoothstep(.035,.72,core+(.20*(erosion-.5)+.12*curl)*edge);
+   float optical=2.86*shade+1.64*farShade+.52*density;
+   float direct=exp(-optical);
+   // One wider scattering lobe lets skylight leak into thick shoulders.
+   float bounce=.32*exp(-.38*optical);
+   float scatter=.035+.38*h+.59*direct+bounce;
+   vec3 lit=mix(base,light,min(1.,scatter*scatter));
+   // Let light wrap around low lobes and deepen the recesses between them.
+   float underside=1.-smoothstep(.14,.46,h);
+   float shelter=smoothstep(.09,.8,.65*shade+.35*farShade);
+   float folds=clamp(.58*(core-shade)+.39*(shade-farShade)+.25*curl+.27*(erosion-.5),-.48,.48);
+   lit*=1.+underside*(.09-.47*shelter)+folds*(.39+.31*underside);
+   // Blue skylight in recesses, soft copper beneath the lower lobes.
+   lit+=vec3(.018,.033,.063)*shelter*skyFill*(1.-rainfall*.58);
+   lit+=(1.-polar)*dusk*vec3(.29,.074,.014)*underside*(.28+.72*solarSide)*(1.-shelter*.74);
+   lit+=light*edge*direct*(.13+.44*forwardGlow)*(1.-rainfall*.68);
+   lit+=light*underside*max(0.,core-shade)*.32;
+   lit+=base*(.12+.26*h)*density;
+   lit+=light*(.1+.59*forwardGlow)*direct*(1.-density*.64)*(1.-rainfall);
+   float opacity=1.-exp(-density*extinction);
+   sum+=trans*opacity*lit;
+   trans*=1.-opacity;
+   if(trans<.018)break;
+  }
+  // Thin haze separates high banks from nearby fragments.
+  sum=mix(sum,skyColor*(1.-trans),(.07+.21*marine)*(1.-smoothstep(.09,.47,alt)));
+  float weight=fade*mix(.48,.97,smoothstep(.19,.44,clouds));
+  return mix(skyColor,skyColor*trans+sum,weight*(1.-.52*polar)*smoothstep(.034,.142,length(ray-lightDir)));
+ }
+ #endif
  vec3 borealis(vec3 ray){
   // Curtains at different heights, with drifting pleats and a luminous lower edge.
   float a=asin(clamp(ray.y,-1.,1.));
@@ -151,8 +317,42 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   }
   float distanceMoon=length(ray-normalize(vec3(.096,.227,-1.)));
   col+=vec3(.39,.63,.96)*(.36*exp(-distanceMoon*19.)+.14*exp(-distanceMoon*5.));
-  float disc=1.-smoothstep(.019,.021,distanceMoon);
-  col=mix(col,vec3(.8,.91,1.),disc);
+  vec3 lunarDir=normalize(vec3(.096,.227,-1.));
+  vec3 east=normalize(cross(lunarDir,vec3(0.,1.,0.)));
+  float r=distanceMoon;
+   // Anchor lunar north to the sky, independent of orbit, zoom and roll.
+   // Composite the opaque disc over stars and halo to retain contrast.
+   float radius=.028;
+   #ifdef VOLUME_SKY
+   float aa=max(.00001,.62*fwidth(r));
+   #else
+   float aa=.001;
+   #endif
+   if(r<radius+aa){
+    vec3 north=cross(east,lunarDir);
+    vec2 face=vec2(dot(ray,east),dot(ray,north))/radius;
+    face=mat2(.966,.259,-.259,.966)*face;
+    float z=sqrt(max(0.,1.-dot(face,face)));
+    vec2 mapUV=.5+vec2(atan(face.x,z)*.159155,asin(clamp(face.y,-1.,1.))*.31831);
+
+    vec3 rock=texture2D(lunarMap,mapUV).rgb;
+    float relief=clamp(.76+(dot(rock,vec3(.25,.65,.10))-.49)*1.18,.48,.94);
+    float limb=.81+.19*z;
+    // Side light picks out relief along the terminator. Filter it out
+    // when the lunar disc is only a few pixels across.
+    vec2 stepUV=vec2(.0028,0.)*sign(sin(.77));
+    float ridge=rock.g-texture2D(lunarMap,mapUV+stepUV).g;
+    float lit=face.x*sin(.77)+z*cos(.77);
+    float grazing=(1.-smoothstep(.0,.48,abs(lit)))*abs(sin(.77));
+    relief=clamp(relief+ridge*grazing*1.7,.34,1.);
+    limb*=.69+.31*smoothstep(.0,.51,lit);
+    vec3 moon=mix(vec3(.69,.78,.93),vec3(1.,.975,.895),relief)*relief*limb;
+    float terminator=max(.026,aa/radius);
+    lit+=.048*ridge*grazing;
+    vec3 earthshine=vec3(.013,.026,.054)+vec3(.009,.016,.026)*relief*(.77+.23*z);
+    moon=mix(earthshine,moon,smoothstep(-terminator,terminator,lit));
+    col=mix(col,moon,1.-smoothstep(radius-aa,radius+aa,r));
+   }
   return mix(vec3(.024,.052,.115),col,smoothstep(-.03,.13,a));
  }
  void main(){
@@ -249,6 +449,9 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
    vec2 scud=texture2D(grain,band*vec2(5.6,8.9)+.004*warp).rb-.5;
    billow+=.067*scud.x+.028*scud.y+.041*(curls-.5);
    float massed=smoothstep(.494,.611,billow+.065*towerDepth-.13*aureole+sunsetStyle.x+.024*lace);
+   #ifdef VOLUME_SKY
+   massed*=.16;
+   #endif
    float edgeLight=4.*massed*(1.-massed);
    vec3 bankShade=mix(vec3(.172,.118,.16),vec3(.071,.082,.148),low);
    vec3 underside=mix(vec3(.56,.273,.207),vec3(1.,.46,.142),facing*facing);
@@ -287,6 +490,9 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   vec3 winter=mix(vec3(.69,.56,.59),twilight,smoothstep(0.,.116,alt));
   winter*=mix(vec3(1.),vec3(.66,.78,1.12),smoothstep(.16,.58,alt));
   if(polar>.001)winter=mix(winter,borealis(dir),polar);
+  #ifdef VOLUME_SKY
+  winter=throughCloud(winter,dir,alt,facing,0.);
+  #endif
   gl_FragColor=vec4(winter,1.);
   #include <colorspace_fragment>
  }`
@@ -530,9 +736,11 @@ trailGeo.setAttribute('position',new T.Float32BufferAttribute(points,3));trailGe
 trailGeo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
 trailGeo.computeVertexNormals()
 const lampCenters={value:[new T.Vector2(),new T.Vector2(),new T.Vector2(path(600),-615)]}
+const gust={value:0},windShift={value:0}
 const packedMaterial=new T.MeshLambertMaterial({map:snowpack,vertexColors:true,side:T.DoubleSide})
 packedMaterial.onBeforeCompile=shader=>{
- shader.vertexShader='attribute vec2 powderDepth; varying vec2 snowZone; varying vec3 ground;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;snowZone=powderDepth;')
+ shader.vertexShader='attribute vec2 powderDepth; varying vec2 snowZone; varying vec3 ground,bankNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;bankNormal=normal;snowZone=powderDepth;')
+ Object.assign(shader.uniforms,{gust,windShift,weatherTime})
  shader.uniforms.crust={value:weatherNoise}
  shader.uniforms.anchor={value:shadowCenter}
  shader.uniforms.polar=polar
@@ -552,6 +760,12 @@ packedMaterial.onBeforeCompile=shader=>{
   vec2 flame=offset-torchAim+vec2(-torchAim.y,torchAim.x)*.39;
   blue+=vec3(.4,.183,.063)*exp(-dot(flame,flame)*.92)*diffuseColor.rgb;
   outgoingLight=mix(outgoingLight,blue,polar);
+  float lit=(1.-shadeAmount)*smoothstep(-.08,.19,dot(snowNormal,sunVector));
+  vec3 beam=mix(vec3(1.,.59,.28),vec3(.19,.36,.65),polar);
+  outgoingLight+=beam*lit*(sheen*(.078+.164*frost+.085*groove)+glint*(.81+.68*fresh));
+  outgoingLight+=vec3(.11,.135,.18)*frost*(1.-.66*polar);
+  outgoingLight+=veil*mix(vec3(.21,.24,.3),vec3(.03,.073,.13),polar)*(.48+.52*lit);
+  outgoingLight+=glint*headlamp*polar*vec3(.5,.36,.19);
   float pool=0.;
   for(int i=0;i<3;i++){
    vec2 delta=ground.xz-lampCenters[i];
@@ -562,15 +776,15 @@ packedMaterial.onBeforeCompile=shader=>{
   #include <opaque_fragment>
  `)
 
- shader.fragmentShader='varying vec2 snowZone;varying vec3 ground;uniform sampler2D crust;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.fragmentShader='varying vec2 snowZone;varying vec3 ground,bankNormal;uniform sampler2D crust;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
   #include <color_fragment>
   vec2 p=ground.xz;
   vec3 pattern=texture2D(crust,p*.071).rgb;
   float fresh=smoothstep(.04,.96,snowZone.x+.24*(pattern.g-.5));
   float crest=texture2D(crust,p*vec2(.0038,.014)).r;
-  vec3 snowNormal=normalize(cross(dFdx(ground),dFdy(ground))+vec3(0.,.00000001,0.));
+  vec3 snowNormal=normalize(bankNormal);
   snowNormal*=sign(snowNormal.y);
-  vec3 sunVector=normalize(vec3(.08,.31,-1.));
+  vec3 sunVector=normalize(mix(vec3(.082,.194,-1.),vec3(.096,.227,-1.),polar));
   float sunlight=clamp(dot(snowNormal,sunVector)+.38,0.,1.);
   float track=snowZone.y-.5+(pattern.g-.5)*.008;
   float groove=exp(-pow(abs(track)*20.,2.));
@@ -587,12 +801,24 @@ packedMaterial.onBeforeCompile=shader=>{
 
   float shade=texture2D(crust,p*.003+pattern.xy*.0013).g;
   vec3 eye=normalize(cameraPosition-ground);
-  float glint=smoothstep(.934,1.025,pattern.r+.06*sin(eye.x*84.+pattern.g*16.));
   diffuseColor.rgb*=mix(vec3(.81,.87,1.),vec3(1.10,1.03,1.),shade);
-  float crystal=texture2D(crust,p*.176).r;
-  float sparkle=smoothstep(.913,.99,crystal+.05*sin(eye.z*115.+pattern.b*31.));
-  diffuseColor.rgb+=vec3(.33,.30,.25)*(glint+.65*sparkle)*(.41+fresh)+.045*(pattern.b-.5);
- `)
+  diffuseColor.rgb+=.045*(pattern.b-.5);
+  // Fixed crystal orientations. Mips retire subpixel facets.
+  vec3 crystal=texture2D(crust,p*.148).rgb;
+  vec3 halfway=normalize(eye+sunVector);
+  vec3 facet=normalize(snowNormal+vec3(crystal.r-.5,0.,crystal.g-.5)*1.42);
+  float glint=smoothstep(.993,1.,dot(facet,halfway))*smoothstep(.69,.95,crystal.b);
+  vec3 ridge=normalize(snowNormal+vec3(ripples.x-.5,0.,ripples.y-.5)*(.064+.16*fresh));
+  float shine=max(0.,dot(ridge,halfway));
+  float sheen=pow(shine,12.+28.*(1.-fresh)+51.*groove);
+  float frost=pow(1.-clamp(dot(eye,ridge),0.,1.),3.);
+  // Move just the shallow powder layer across fixed runner grooves.
+  vec2 drift=p-vec2(.24,.035)*weatherTime-vec2(.79,.108)*windShift;
+  vec2 field=vec2(drift.x,drift.y-.123*drift.x+.11*crest);
+  vec2 ribbons=texture2D(crust,field*vec2(.0016,.011)).rg;
+  float strands=texture2D(crust,field*vec2(.005,.047)+vec2(.0012*weatherTime,ribbons.g*.009)).b;
+  float veil=smoothstep(.56,.86,ribbons.r*.74+strands*.26)*gust*(.38+.62*fresh);
+`)
 }
 // Sample the same cross sections that are drawn. This includes the changing
 // shoulder width, with a flat baseline across the narrow runner grooves.

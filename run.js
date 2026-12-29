@@ -182,6 +182,7 @@ function line(i,a,b,dt){
  cord.mesh.geometry.attributes.position.needsUpdate=true
 }
 // Fur follows the contours of the rib cage, loin, haunches and brush.
+const iceTips=new T.Color(0xe3efff)
 function pelt(parent,profile,fur,brush=false){
  const points=[],colors=[],idx=[],hairs=[],shades=[],norms=[],rows=30,cols=26
  const dark=new T.Color(fur),light=new T.Color(0xf6f6f2)
@@ -199,6 +200,9 @@ function pelt(parent,profile,fur,brush=false){
   const grad=dark.clone()
   const silver=.14*(1-Math.max(0,sin(a)))+.016*(1+sin(a*9+17*t))
   grad.lerp(new T.Color(0x97a2b6),silver).lerp(light,m)
+  // Snow lodges in patches between upward-facing guard hairs.
+  const frost=T.MathUtils.smoothstep(sin(a),.45,1)*(.55+.23*sin(23*t+mantle)+.22*cos(11*a+34*t))
+  grad.lerp(iceTips,.105*frost)
   return [cos(a)*w,y+sin(a)*h,z,grad]
  }
  for(let j=0;j<=rows;j++)for(let k=0;k<cols;k++){
@@ -220,7 +224,11 @@ function pelt(parent,profile,fur,brush=false){
   const twist=.13*sin(a*13+t*25)+.15*(rand()-.5)
   hairs.push(x-w*V,y+w*U,z,x+w*V,y-w*U,z,x+(U*lay+twist*V)*l,y+(V*lay-.23-twist*U)*l,z+l)
   col.multiplyScalar(.81+.36*rand())
-  for(let k=0;k<3;k++){const tip=k===2?1.08:.95
+  const dust=T.MathUtils.smoothstep(V,.28,.98)*(.23+.078*cos(a*9+t*35+dogs.length))
+  const snowy=(j*.61803399)%1<dust
+  for(let k=0;k<3;k++){
+   if(snowy)col.lerp(iceTips,k===2?.91:.18)
+   const tip=k===2?1.08:.95
    shades.push(col.r*tip,col.g*tip,col.b*tip);norms.push(U,V,.11)}
  }
  const tufts=new T.BufferGeometry()
@@ -418,6 +426,7 @@ function huskyHead(body,index,fur){
    const tint=cream.clone().lerp(cap,mask).multiplyScalar(1-.83*eyeRing)
    const lip=clamp01((-Y-.086)*66)*clamp01((-z-.135)*19)
    tint.lerp(new T.Color(0x281f25),lip*.95)
+   if(Y>.13&&z>-.15)tint.lerp(iceTips,T.MathUtils.smoothstep(Y,.13,.2)*(.04+.28*Number((j*131+k*37+index)%17===1)))
    positions.push(X,Y,z);colors.push(tint.r,tint.g,tint.b)
    const a=n*j+k,b=n*j+(k+1)%n
    if(j)indices.push(a-n,b-n,a,b-n,b,a)
@@ -443,7 +452,8 @@ function huskyHead(body,index,fur){
   const shade=.79+.33*vary()
   for(let k=0;k<3;k++){
    surfaceNormals.push(nx,ny,nz)
-   for(let c=0;c<3;c++)fibres.push(colors[id*3+c]*shade)
+   const frost=ny>.52&&Y>.065&&j%5===0?(k===2?.88:.21):0
+   for(let c=0;c<3;c++)fibres.push(colors[id*3+c]*shade*(1-frost)+frost)
   }
  }
  const temples=new T.BufferGeometry()
@@ -613,11 +623,60 @@ for(let i=0;i<6;i++){
  
  dogs.push({brushMeshes:rigBack(tail,true),backMeshes:rigBack(body),root,body,head,legs,tail,tug,eyes,ears,jaw,tongue,throat,shape,steps:i*1.71,breathing:i*.83,speed:0})
 }
-const tempBreath=new T.Vector3()
-const breaths=dogs.map(()=>{
- const sprite=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xfff4e7,transparent:true,depthWrite:false}))
- scene.add(sprite);return sprite
+// A broken-edged vapor texture, shared across the whole team.
+const vapor=texture(96,c=>{
+ for(let j=0;j<22;j++){
+  const x=48+sin(j*2.4)*(6+j),y=48+cos(j*2.4)*(5+j*.71),r=32-j*.72
+  const g=c.createRadialGradient(x,y,0,x,y,r)
+  g.addColorStop(0,'#ffffff57');g.addColorStop(1,'#ffffff00')
+  c.fillStyle=g;c.fillRect(0,0,96,96)
+ }
 })
+const jet=new T.Vector3()
+for(const dog of dogs){
+ dog.nextMist=0
+ dog.mist=Array.from({length:7},()=>{
+  const cloud=new T.Sprite(new T.SpriteMaterial({map:vapor,transparent:true,depthWrite:false}))
+  cloud.visible=false
+  scene.add(cloud)
+  return {cloud,velocity:new T.Vector3()}
+ })
+}
+function exhale(dog,dt,i){
+ if(!dt)return
+ const effort=Math.min(1,dog.speed/9),t=weatherTime.value
+ dog.nextMist-=dt
+ if(dog.breathing%(2*PI)<1.54&&dog.nextMist<=0){
+  const w=dog.mist.find(w=>!w.cloud.visible)
+  if(w){
+   const {cloud,velocity}=w
+   w.age=0;w.life=(.94-.57*effort)*(.93+.13*sin(t*7+i))
+   cloud.visible=true
+   dog.head.localToWorld(cloud.position.set(.019*sin(t*38),-.068,-.408))
+   jet.set(.17*sin(t*29+i),-.24,-1).transformDirection(dog.head.matrixWorld)
+   velocity.copy(jet).multiplyScalar(1.05+effort*.74)
+   velocity.x-=sin(dog.root.rotation.y)*dog.speed
+   velocity.z-=cos(dog.root.rotation.y)*dog.speed
+   cloud.material.rotation=i+t*3
+   dog.nextMist=.116-.068*effort
+  }
+ }
+ for(const w of dog.mist){
+  const {cloud,velocity}=w
+  if(!cloud.visible)continue
+  const u=(w.age+=dt)/w.life
+  if(u>=1){cloud.visible=false;continue}
+  const drag=3.8+effort*2.3,decay=Math.exp(-dt*drag)
+  cloud.position.addScaledVector(velocity,(1-decay)/drag)
+  velocity.multiplyScalar(decay)
+  cloud.position.x+=dt*(.09+gust.value*.87+.085*sin(t*9+i))
+  cloud.position.y+=dt*(.1+.43*u)
+  cloud.material.rotation+=dt*.65
+  const size=.079+.59*u
+  cloud.scale.set(size*1.24,size,1)
+  cloud.material.opacity=(.27-.083*polar.value)*sin(PI*u)*(1-u)
+ }
+}
 // Pool a short-lived trail of prints. Each impression is made on contact.
 const printMap=texture(128,(c,n)=>{
  for(let [x,y,w,h] of [[64,81,34,27],[30,53,10,15],[50,32,10,16],[77,31,10,17],[98,53,10,16]]){
@@ -687,7 +746,7 @@ powder.frustumCulled=false;scene.add(powder)
 // a boundary fade. Near flakes soften as they pass the lens.
 const flakes=new Float32Array(3600)
 for(let i=0;i<flakes.length;i++)flakes[i]=rand()*44-22
-const gust={value:0},windShift={value:0},snowMotion={value:0}
+const snowMotion={value:0}
 function snowLayer(count,radius,size,opacity){
  const data=new Float32Array(count*3),detail=new Float32Array(count*3)
  for(let i=0;i<data.length;i++){
@@ -1291,7 +1350,8 @@ function frame(now){
  dog.throat.rotation.y=-head.position.x/neckReach
  head.rotation.x=-sniff*.45+.065*glance-body.rotation.x*.84+.026*sin(p+.7)*stride+relaxed*.039*rest+.044*stride
  head.rotation.z=.045*sin(p)*stride+(.14*alert+.14*glance)*side
-  const pant=sin(clock*(6.3+i*.29)+i)
+  dog.breathing+=dt*((2.79+.13*i)*(1-stride)+stride*(3.4+rate*4.47+.31*sin(p))+.26*sin(clock*1.29+i))
+  const pant=cos(dog.breathing-.74)
  dog.jaw.rotation.x=-.028-.26*stride-(.018+.054*stride)*pant-.095*relaxed*(.5+.5*rest)
  dog.tongue.scale.z=.32+.55*stride+.048*pant
  dog.tongue.rotation.x=-stride*(.07+.089*sin(p*2+.42))
@@ -1391,15 +1451,7 @@ function frame(now){
  if(i%2===0){line(6+i/2,prev,mid,dt);prev=mid}
  line(i,mid,dogs[i].tug.getWorldPosition(new T.Vector3()),dt)
  }
- // Soft breath puffs grow and fade just beyond each muzzle.
- for(let j=0;j<breaths.length;j++){
-  let dog=dogs[j],puff=breaths[j],u=(weatherTime.value*(.47+j*.013)+phase*.033+j*.34)%1
-  puff.position.copy(dog.head.localToWorld(tempBreath.set(0,-.064,-.423)))
-  puff.position.x+=.23*u
-  puff.position.z+=u*clamp(v*.15-.24,-.24,.87);puff.position.y+=u*.35
-  puff.scale.setScalar(.11+u*.5)
-  puff.material.opacity=.44*sin(u*PI)
- }
+ for(let i=0;i<dogs.length;i++)exhale(dogs[i],dt,i)
  const focus=follow(2.5)
  const aim=Math.atan2(focus.x-x,focus.d-s)
  viewYaw+=(aim-viewYaw)*(1-Math.exp(-dt*8.8))
