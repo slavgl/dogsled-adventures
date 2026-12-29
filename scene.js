@@ -638,7 +638,7 @@ function part(p,color,x,y,z,w,h,d,geo=cube){
 }
 const bend=s=>9*sin(s*.037)-4*sin(s*.079)+10*sin(s*.017)
 const path=s=>bend(Math.min(600,s))
-const floor=part(scene,0xd5e3ff,0,-.26,-300,400,.2,1000)
+const floor=part(scene,0xd5e3ff,0,-22,-300,400,.2,1000)
 floor.material=new T.MeshBasicMaterial({color:0xd4dfef})
 
 function texture(size,paint){
@@ -702,17 +702,59 @@ const snowpack=texture(1024,(ctx,n)=>{
 })
 snowpack.wrapT=T.RepeatWrapping;snowpack.anisotropy=4
 
+// Tileable material atlas: wind crust, compressed snow and fractured slate.
+// Bake fine relief once. The mip chain filters out subpixel marks on the run.
+const terrainDetail=(()=>{
+ const n=512,bytes=new Uint8Array(n*n*4)
+ function noise(x,y,w,h){
+  x*=w;y*=h
+  const a=Math.floor(x),b=Math.floor(y)
+  let u=x-a,v=y-b
+  u*=u*(3-2*u);v*=v*(3-2*v)
+  const sample=(i,j)=>skyPixels[4*((i&(w-1))+256*(j&(h-1)))+2]/255-.5
+  return (1-v)*((1-u)*sample(a,b)+u*sample(a+1,b))+v*((1-u)*sample(a,b+1)+u*sample(a+1,b+1))
+ }
+ for(let j=0,k=0;j<n;j++)for(let i=0;i<n;i++,k+=4){
+  const x=i/n,y=j/n,broad=noise(x,y,4,4),chips=noise(x,y,32,32),fine=noise(x,y,128,128)
+  const warp=y+.091*broad+.018*noise(x,y,16,8)+.004*chips
+  const flutes=noise(x,warp,8,32)+.51*noise(x,warp,16,64)
+  const crust=sin(7*flutes)*Math.max(0,.63+broad)+.35*fine
+  const wear=noise(x,y,128,8)+.53*chips+.47*fine
+  const split=abs(noise(x+.017*chips,y,8,4))
+  const seam=abs(noise(x,warp,4,16)+.045*fine)
+  const slab=noise(x,warp,8,16)+.43*chips+.39*fine
+  const crack=Math.max(0,1-Math.min(split*24,seam*15))
+  bytes[k]=T.MathUtils.clamp(127+103*crust,0,255)
+  bytes[k+1]=T.MathUtils.clamp(127+151*wear,0,255)
+  bytes[k+2]=T.MathUtils.clamp(146+133*slab-110*crack,0,255)
+  bytes[k+3]=255
+ }
+ const tex=new T.DataTexture(bytes,n,n)
+ tex.wrapS=tex.wrapT=T.RepeatWrapping
+ tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter
+ tex.generateMipmaps=tex.needsUpdate=true
+ tex.anisotropy=2
+ return tex
+})()
+
 // One surface spans the compacted centre, disturbed shoulders and deep drifts.
 // Concentrate vertices at the old runner grooves and the powder transition.
 const pondX=path(187)-14
 const pondDistance=(x,d)=>Math.hypot((x-pondX)/10,(d-187)/15)
 function clearTrees(x,d){
+ const delta=x-path(d)
+ // Keep the downhill sightlines open and the steepest ledges bare.
+ if(delta<0&&d>78&&d<136&&delta>-29 ||
+    delta<0&&d>205&&d<282&&delta>-37 ||
+    delta>0&&d>513&&d<572&&delta<42 ||
+    d>420&&d<470&&abs(delta)<12+2*sin(d*.34))return true
  return pondDistance(x,d)<1.16||Math.abs(d-390)<8&&Math.abs(x-path(390)-12)<10||Math.abs(d-493)<3||abs(d-68)<6&&x>path(d)&&x<path(d)+12
 }
 // Distance, crest and vertical rise in metres. Leave the ice, stops,
 // airstrip and bridge level. Each transition has zero slope at both ends.
-const hills=[[5,63,135,6.45],[226,278,316,5.35],[316,338,361,1.73],
- [408,448,484,4.04],[505,548,596,5.32]]
+const hills=[[5,63,133,6.45],[133,146,161,.79],
+ [204,220,237,1.29],[237,276,316,5.78],[316,333,358,1.99],
+ [404,428,451,2.71],[451,466,485,1.13],[503,552,596,6.53]]
 function elevation(d){
  for(const [start,peak,end,rise] of hills){
   if(d<start)break
@@ -730,6 +772,33 @@ function surfaceHeight(X,d){return elevation(d)+snowHeight(X,d)}
 function alignToSlope(obj,d,yaw){
  const slope=gradeAt(d)
  obj.rotation.set(Math.atan(slope*cos(yaw)),-yaw,-Math.atan(slope*sin(yaw)),'YXZ')
+}
+// Relief is baked once, outside the dogs' corridor. Let distant ground
+// follow world coordinates so it doesn't echo every turn of the track.
+function relief(d,r,side){
+ if(r<=4.78)return 0
+ const ease=T.MathUtils.smoothstep
+ const band=(a,b,c,e)=>ease(d,a,b)*(1-ease(d,c,e))
+ const X=path(d)+side*r
+ const folds=sin(.21*d+.16*X)+.53*sin(.37*d-.29*X)+.22*cos(.73*d+.56*X)
+ const foothills=ease(r,16,56)*(1-ease(r,80,155))
+ let y=foothills*(6+3.6*sin(d*.053+X*.11)+2.8*cos(.087*d-X*.074)+folds-elevation(d))
+ const left=side<0
+ const shelf=band(69,91,113,149)+band(198,228,258,286)
+ const ridge=band(502,527,554,588)
+ const valley=left?shelf:ridge
+ const high=left?ridge:shelf
+ y-=valley*(ease(r,5.2,18+folds*2)*(9+folds)+ease(r,15,31)*3)*(1-ease(r,29,58))
+ y+=high*ease(r,5.4,14+folds)*(7+folds*1.55)*(1-ease(r,19,38))
+ // Opening moraine, then two staggered walls with a notch for light.
+ const cut=left?band(8,24,40,62)*.58+band(398,418,438,460)+band(451,464,470,483)*.66:
+  band(34,48,52,62)*.52+band(410,433,456,480)
+ if(cut>0){
+  const u=r-6.35-.72*folds-.62*sin(.33*d+side)
+  const ledge=ease(u,-.9,1.7)*3.9+ease(u,2.1,5.1)*4.4+ease(u,5,11)*2.1
+  y+=cut*ease(r,4.78,6.2)*ledge*(.88+.17*folds+.091*cos(d*.79+side*r))*(1-ease(r,18,35))
+ }
+ return y
 }
 const crossSection=[0,.19,.36,.422,.456,.50,.54,.588,.65,.84,1.15,1.52,1.86,2.16,2.46,2.73,3.04,3.36,3.69,4.02,4.38,4.78,5.2,5.7,6.3,7,7.9,9,10.3,12,14,16.5,20,25,32,43,58,80,112,155,192]
 const columns=crossSection.length*2-2,rowIndices=columns*6
@@ -756,7 +825,7 @@ for(let j=firstSnowRow;j<=lastSnowRow;j++){
   const water=pondDistance(path(d)+r*side,d)
   const clearing=side>0?T.MathUtils.smoothstep(Math.min(abs(d-390)-7,abs(d-68)-3),0,8):1
   const h=.002+grooves+loose*(.016+.009*wind)+(bank*(drift*clearing+.27*(1-clearing))+shoulder*loose+swell*clearing)*falloff*T.MathUtils.smoothstep(water,.9,1.14)
-  points.push(path(d)+side*r,h+elevation(d),-d)
+  points.push(path(d)+side*r,h+elevation(d)+relief(d,r,side),-d)
   uv.push(Math.max(.01,Math.min(.99,u)),d*.1)
   depths.push(loose,r)
   const shadow=Math.max(0,.77*sin(d*.43+side*r*.46)+.48*sin(d*1.29+side*r*.94)-.18)
@@ -808,6 +877,7 @@ packedMaterial.onBeforeCompile=shader=>{
  shader.vertexShader='attribute vec2 powderDepth; varying vec2 snowZone; varying vec3 ground,bankNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;bankNormal=normal;snowZone=powderDepth;')
  Object.assign(shader.uniforms,{gust,windShift,weatherTime,lanternWorld,lanternPower})
  shader.uniforms.crust={value:weatherNoise}
+ shader.uniforms.terrainDetail={value:terrainDetail}
  shader.uniforms.anchor={value:shadowCenter}
  shader.uniforms.polar=polar
  shader.uniforms.lampCenters=lampCenters
@@ -848,6 +918,18 @@ packedMaterial.onBeforeCompile=shader=>{
    pool+=exp(-dot(delta,delta)*.39);
   }
   outgoingLight+=vec3(.83,.394,.113)*(.24+polar*.71)*pool*diffuseColor.rgb;
+  // Broken slate under cornices. Sample the vertical face in metres.
+  if(snowNormal.y<.91 && snowZone.y>5.){
+   vec2 wall=vec2(ground.z+.39*ground.x,ground.y+.13*ground.z);
+   vec3 seam=texture2D(crust,wall*vec2(.026,.092)).rgb;
+   float grain=texture2D(crust,wall*vec2(.13,.42)).g;
+   vec2 uvRock=wall*vec2(.114,.17)+.018*seam.rg;
+   float bed=texture2D(terrainDetail,uvRock).b;
+   float chips=texture2D(terrainDetail,uvRock*3.61).b;
+   float stone=1.-smoothstep(.58,.89,snowNormal.y+.27*(bed-.5)+.13*(grain-.5));
+   float strata=.038+.63*bed*bed+.12*chips+.085*grain;
+   outgoingLight=mix(outgoingLight,outgoingLight*vec3(.82,.89,.99)*strata,stone);
+  }
   // Roll off bright snow without clipping the warm channel first.
   float peak=max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
   float excess=max(peak-.79,0.);
@@ -855,7 +937,7 @@ packedMaterial.onBeforeCompile=shader=>{
   #include <opaque_fragment>
  `)
 
- shader.fragmentShader='varying vec2 snowZone;varying vec3 ground,bankNormal;uniform sampler2D crust;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.fragmentShader='varying vec2 snowZone;varying vec3 ground,bankNormal;uniform sampler2D crust,terrainDetail;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
   #include <color_fragment>
   vec2 p=ground.xz;
   vec3 pattern=texture2D(crust,p*.071).rgb;
@@ -884,6 +966,13 @@ packedMaterial.onBeforeCompile=shader=>{
   vec3 eye=normalize(cameraPosition-ground);
   diffuseColor.rgb*=mix(vec3(.81,.87,1.),vec3(1.10,1.03,1.),shade);
   diffuseColor.rgb+=.045*(pattern.b-.5);
+  // Runner scuffs run parallel to the bend. Wind ripples cross undisturbed banks.
+  vec2 windUV=vec2(p.x*.112,p.y*.158+.042*p.x)+.092*vec2(crest,shade);
+  float sastrugi=texture2D(terrainDetail,windUV).r-.5;
+  float scuff=texture2D(terrainDetail,vec2(snowZone.y*.34+.009*crest,p.y*.225)).g-.5;
+  float polished=1.-smoothstep(.045,.31,abs(track));
+  diffuseColor.rgb*=1.+mix(scuff*(.14+.29*polished),sastrugi*(.18+.26*windward),fresh);
+  diffuseColor.rgb*=1.-polished*(.043+.066*shade);
   // Fixed crystal orientations. Mips retire subpixel facets.
   vec3 crystal=texture2D(crust,p*.148).rgb;
   vec3 halfway=normalize(eye+sunVector);
@@ -917,7 +1006,7 @@ function snowHeight(X,d){
  const u=a+k*sign,v=b+k*sign
  const lo=pos.getY(u-sign)*(1-w)+pos.getY(u)*w
  const hi=pos.getY(v-sign)*(1-w)+pos.getY(v)*w
- return Math.max(0,lo*(1-t)+hi*t-.002-elevation(d))
+ return lo*(1-t)+hi*t-.002-elevation(d)
 }
 const snowSurface=new T.Mesh(trailGeo,packedMaterial)
 snowSurface.receiveShadow=true

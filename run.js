@@ -1855,7 +1855,7 @@ function frame(now){
    if(!teamView)spherical.radius*=1+.33*abs(sin(smooth.yaw))*(camera.aspect<.85?1:.35)
    spherical.phi=clamp(spherical.phi-smooth.pitch,.10,PI*.5-.055)
    camera.position.copy(pivot).add(offset.setFromSpherical(spherical))
-   camera.position.y=Math.max(elevation(-camera.position.z)+.97,camera.position.y)
+   camera.position.y=Math.max(surfaceHeight(camera.position.x,-camera.position.z)+.97,camera.position.y)
    camera.lookAt(pivot)
   }
  }
