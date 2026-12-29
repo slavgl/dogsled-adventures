@@ -25,8 +25,8 @@ function resize(){
 }
 onresize=resize;resize()
 scene.fog=new T.Fog(0xbac4d6,16,139)
-const skyFill=new T.HemisphereLight(0xffeced,0x8da3d8,1.94);scene.add(skyFill)
-const sun=new T.DirectionalLight(0xffc486,2.68);sun.position.set(4,15,-49);scene.add(sun,sun.target)
+const skyFill=new T.HemisphereLight(0xdee6ff,0x8da3d8,1.94);scene.add(skyFill)
+const sun=new T.DirectionalLight(0xffbd80,2.68);sun.position.set(.082,.194,-1);scene.add(sun,sun.target)
 // Anchor the light frustum to texels in sun space. This keeps branch
 // silhouettes from swimming on the ground as the camera yaws.
 const lightAxis=sun.position.clone().normalize()
@@ -42,9 +42,13 @@ if(renderer.isWebGLRenderer){
  cam.updateProjectionMatrix()
  sun.shadow.mapSize.set(2048,1024)
  sun.shadow.bias=-.00012
- sun.shadow.normalBias=.012
+ sun.shadow.normalBias=.0075
 }
 function trackSun(x,d){
+ // Keep the shadow projection aligned to the visible disc in both skies.
+ lightAxis.copy(daylight).lerp(lunarAxis,polar.value).normalize()
+ across.crossVectors(T.Object3D.DEFAULT_UP,lightAxis).normalize()
+ vertical.crossVectors(lightAxis,across)
  shadowCenter.set(x,elevation(d+9),-d-12)
  for(const axis of [across,vertical]){
   const units=shadowCenter.dot(axis)*2048/36
@@ -85,16 +89,20 @@ weatherNoise.generateMipmaps=weatherNoise.needsUpdate=true
 const daylight=new T.Vector3(.082,.194,-1).normalize()
 const weatherTime={value:0},polar={value:0},torchPos={value:new T.Vector3()},torchAim={value:new T.Vector2(0,-1)}
 let skyMode='sunset'
+const lunarAxis=new T.Vector3(.096,.227,-1).normalize()
+const lanternWorld={value:new T.Vector3()},lanternPower={value:0}
+const bounceDay=new T.Color(0xa5bce1),bounceNight=new T.Color(0x697db8)
 const dayMist=new T.Color(0xbac4d6),nightMist=new T.Color(0x253d5d)
-const daySky=new T.Color(0xffeced),nightSky=new T.Color(0xa3c5ff)
-const amberLight=new T.Color(0xffc486),moonlight=new T.Color(0xd0ebff)
+const daySky=new T.Color(0xdee6ff),nightSky=new T.Color(0x95b9ff)
+const amberLight=new T.Color(0xffbd80),moonlight=new T.Color(0xbadfff)
 function updateLight(dt,x,s,yaw){
  const u=polar.value+=(Number(skyMode==='aurora')-polar.value)*(1-Math.exp(-dt*4.8))
  skyFill.color.copy(daySky).lerp(nightSky,u)
- skyFill.intensity=1.94-.75*u
+ skyFill.groundColor.copy(bounceDay).lerp(bounceNight,u)
+ skyFill.intensity=1.62-.74*u
  scene.fog.color.copy(dayMist).lerp(nightMist,u)
  sun.color.copy(amberLight).lerp(moonlight,u)
- sun.intensity=2.68-1.61*u
+ sun.intensity=3.12-1.8*u
  torchPos.value.set(x,1.5+elevation(s),-s)
  torchAim.value.set(sin(yaw),-cos(yaw))
 }
@@ -764,29 +772,69 @@ trailGeo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
 trailGeo.computeVertexNormals()
 const lampCenters={value:[new T.Vector2(),new T.Vector2(),new T.Vector2(path(600),-615)]}
 const gust={value:0},windShift={value:0}
+// The nearer the blocker, the sharper the contact. Take a small extra
+// ring of depth samples only where the centre ray meets a distant caster.
+const softKeyGLSL=`
+#include <shadowmap_pars_fragment>
+#include <shadowmask_pars_fragment>
+float winterVisibility(){
+ float visibility=getShadowMask();
+ #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+ if(visibility<.995){
+  vec3 sc=vDirectionalShadowCoord[0].xyz/vDirectionalShadowCoord[0].w;
+  float obstacle=unpackRGBAToDepth(texture2D(directionalShadowMap[0],sc.xy));
+  float separation=max(0.,sc.z-obstacle)*111.5;
+  float farWeight=smoothstep(1.,16.,separation);
+  if(farWeight>.001){
+   vec2 width=min(4.5,.19*separation)/directionalLightShadows[0].shadowMapSize;
+   vec2 a=width*vec2(.84,.39),b=width*vec2(-.39,.84);
+   float z=sc.z+directionalLightShadows[0].shadowBias;
+   // Offset the depth reference along the ground plane to avoid treating
+   // the receiver itself as an occluder under the low winter sun.
+   float halo=texture2DCompare(directionalShadowMap[0],sc.xy+a,z-.004)
+    +texture2DCompare(directionalShadowMap[0],sc.xy-a,z-.004)
+    +texture2DCompare(directionalShadowMap[0],sc.xy+b,z-.004)
+    +texture2DCompare(directionalShadowMap[0],sc.xy-b,z-.004);
+   visibility=mix(visibility,.25*halo,.37*farWeight);
+   visibility=mix(visibility,1.,.135*farWeight);
+  }
+ }
+ #endif
+ return visibility;
+}
+`
 const packedMaterial=new T.MeshLambertMaterial({map:snowpack,vertexColors:true,side:T.DoubleSide})
 packedMaterial.onBeforeCompile=shader=>{
  shader.vertexShader='attribute vec2 powderDepth; varying vec2 snowZone; varying vec3 ground,bankNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;bankNormal=normal;snowZone=powderDepth;')
- Object.assign(shader.uniforms,{gust,windShift,weatherTime})
+ Object.assign(shader.uniforms,{gust,windShift,weatherTime,lanternWorld,lanternPower})
  shader.uniforms.crust={value:weatherNoise}
  shader.uniforms.anchor={value:shadowCenter}
  shader.uniforms.polar=polar
  shader.uniforms.lampCenters=lampCenters
  shader.uniforms.torchPos=torchPos
  shader.uniforms.torchAim=torchAim
- shader.fragmentShader='uniform vec2 lampCenters[3];uniform vec3 anchor,torchPos;uniform vec2 torchAim;uniform float polar;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>','#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>').replace('#include <opaque_fragment>',`
+ shader.fragmentShader='uniform vec2 lampCenters[3];uniform vec3 anchor,torchPos,lanternWorld;uniform float lanternPower;uniform vec2 torchAim;uniform float polar;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',softKeyGLSL).replace('#include <opaque_fragment>',`
   vec2 local=ground.xz-anchor.xz;
   float fade=1.-smoothstep(11.,17.8,abs(local.x+.082*local.y));
   fade*=1.-smoothstep(19.,28.,abs(local.y));
-  float shadeAmount=(1.-getShadowMask())*fade;
-  outgoingLight=diffuseColor.rgb*mix(vec3(1.045,1.,.991),vec3(.335,.468,.731),shadeAmount);
+  float shadeAmount=(1.-winterVisibility())*fade;
+  // Separate diffuse skylight from the low, warm key on the packed trail.
+  float slopeLight=smoothstep(-.075,.44,dot(ridge,sunVector));
+  float skylight=.87+.13*clamp(ridge.y,0.,1.);
+  vec3 skylit=vec3(.337,.444,.68)*skylight;
+  vec3 key=vec3(.803,.558,.313)*mix(.06,1.18,slopeLight);
+  outgoingLight=diffuseColor.rgb*(skylit+key*(1.-shadeAmount));
+  outgoingLight+=vec3(.058,.026,.011)*fresh*windward*(1.-shadeAmount);
   vec2 offset=ground.xz-torchPos.xz;
   float headlamp=smoothstep(.67,.975,dot(normalize(offset+.0001),torchAim))*exp(-length(offset)*.116);
-  vec3 blue=outgoingLight*vec3(.113,.224,.42)+vec3(.004,.014,.036);
+  vec3 blue=diffuseColor.rgb*(vec3(.034,.068,.152)*skylight+
+   vec3(.105,.189,.322)*slopeLight*(1.-shadeAmount))+vec3(.003,.009,.022);
   blue+=vec3(.29,.219,.142)*headlamp*diffuseColor.rgb;
-  vec2 flame=offset-torchAim+vec2(-torchAim.y,torchAim.x)*.39;
-  blue+=vec3(.4,.183,.063)*exp(-dot(flame,flame)*.92)*diffuseColor.rgb;
   outgoingLight=mix(outgoingLight,blue,polar);
+  vec3 toFlame=lanternWorld-ground;
+  float falloff=1./(.44+dot(toFlame,toFlame));
+  float warmth=lanternPower*falloff*max(.0,dot(normalize(toFlame),ridge));
+  outgoingLight+=vec3(.74,.303,.079)*warmth*diffuseColor.rgb;
   float lit=(1.-shadeAmount)*smoothstep(-.08,.19,dot(snowNormal,sunVector));
   vec3 beam=mix(vec3(1.,.59,.28),vec3(.19,.36,.65),polar);
   outgoingLight+=beam*lit*(sheen*(.078+.164*frost+.085*groove)+glint*(.81+.68*fresh));
@@ -800,6 +848,10 @@ packedMaterial.onBeforeCompile=shader=>{
    pool+=exp(-dot(delta,delta)*.39);
   }
   outgoingLight+=vec3(.83,.394,.113)*(.24+polar*.71)*pool*diffuseColor.rgb;
+  // Roll off bright snow without clipping the warm channel first.
+  float peak=max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
+  float excess=max(peak-.79,0.);
+  outgoingLight*=1.-(excess-excess/(1.+4.*excess))/max(peak,.001);
   #include <opaque_fragment>
  `)
 
@@ -939,24 +991,38 @@ const firs=Array.from({length:9},(_,i)=>new T.MeshBasicMaterial({map:i<6?spruce(
 for(let mat of firs){
  mat.forceSinglePass=true
  mat.onBeforeCompile=shader=>{
- shader.uniforms.windTime=weatherTime;shader.uniforms.polar=polar
- shader.vertexShader='uniform float windTime; varying float treeRange,treeHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+ shader.uniforms.windTime=weatherTime;shader.uniforms.polar=polar;shader.uniforms.treeLight={value:lightAxis}
+ shader.vertexShader='uniform float windTime;uniform vec3 treeLight;varying vec3 branchLight; varying float treeAcross; varying float treeRange,treeHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
   vec3 transformed=position;
   vec2 offset=cameraPosition.xz-instanceMatrix[3].xz;
   treeRange=length(offset);
   treeHeight=instanceMatrix[3].y+position.y*instanceMatrix[1].y;
   vec2 side=normalize(vec2(offset.y,-offset.x)+.00001);
+  // Project the light onto the billboard's current right and front axes.
+  treeAcross=2.*position.x;
+  branchLight=vec3(dot(treeLight.xz,side)*sign(instanceMatrix[0].x),dot(treeLight.xz,normalize(offset)),position.y+.5);
   float wind=sin(instanceMatrix[3].x*.4+windTime*1.4)+.54*sin(windTime*.85+instanceMatrix[3].z*.51);
   float u=position.x+wind*.014*pow(position.y+.5,2.);
   transformed.x=u*side.x;
   transformed.z=u*side.y*instanceMatrix[0].x;
  `)
- shader.fragmentShader='uniform float polar;varying float treeRange,treeHeight;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
+ shader.fragmentShader='uniform float polar;varying vec3 branchLight; varying float treeAcross;varying float treeRange,treeHeight;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
   float veil=smoothstep(94.,142.,treeRange);
 
   if(veil>=.999||treeRange<2.6)discard;gl_FragColor.a=smoothstep(.07,.66,gl_FragColor.a)*(1.-veil)*smoothstep(2.6,4.8,treeRange);
 
-  gl_FragColor.rgb*=mix(vec3(1.),vec3(.31,.46,.65),polar);
+  float lateral=treeAcross;
+  float height=branchLight.z;
+  float bank=clamp(lateral*(1.+height),-1.,1.);
+  float incidence=branchLight.x*bank+branchLight.y*sqrt(max(0.,1.-bank*bank));
+  float direct=smoothstep(-.46,.77,incidence+height*.37);
+  float rim=smoothstep(.51,.97,abs(bank))*max(0.,-branchLight.y);
+  float tip=smoothstep(.26,.95,height);
+  vec3 sideTone=mix(vec3(.655,.747,.948),vec3(1.21,1.04,.888),direct);
+  sideTone+=vec3(.34,.184,.072)*rim*tip;
+  vec3 nightTone=mix(vec3(.19,.303,.51),vec3(.448,.593,.817),direct+.2*rim);
+  gl_FragColor.rgb*=mix(sideTone,nightTone,polar)*(.85+.18*tip);
+ 
   float depth=treeRange-8.*smoothstep(.4,12.,treeHeight);
   float air=smoothstep(fogNear,fogFar,depth);
   gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,air);

@@ -269,7 +269,7 @@ hairMaterial.onBeforeCompile=shader=>{
  shader.uniforms.fibres={value:weatherNoise}
  shader.uniforms.coatNight=polar
  shader.uniforms.keyDir={value:lightAxis}
- shader.fragmentShader='uniform float coatNight;uniform vec3 keyDir;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>','#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>')
+ shader.fragmentShader='uniform float coatNight;uniform vec3 keyDir;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',softKeyGLSL)
  shader.vertexShader='varying vec3 hidePoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nhidePoint=position;')
  shader.fragmentShader='varying vec3 hidePoint;uniform sampler2D fibres;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec2 comb=vec2(hidePoint.x+hidePoint.y*.7,hidePoint.z-.26*hidePoint.y);
@@ -281,7 +281,7 @@ hairMaterial.onBeforeCompile=shader=>{
    // the key light, with a broader silver response along the grain.
    vec3 nWorld=normal*mat3(viewMatrix);
    vec3 eyeWorld=normalize(vViewPosition)*mat3(viewMatrix);
-   float exposure=getShadowMask();
+   float exposure=winterVisibility();
    float sunSide=dot(nWorld,keyDir);
    float wrap=smoothstep(-.43,.78,sunSide)*exposure;
    float up=smoothstep(-.65,.78,nWorld.y);
@@ -292,8 +292,14 @@ hairMaterial.onBeforeCompile=shader=>{
    float scatter=smoothstep(.08,.98,-dot(eyeWorld,keyDir));
    float lightThrough=sheen*(.37+.63*up)*(.43+.65*fibre.g);
    outgoingLight*=mix(vec3(.68,.756,.91),vec3(1.04,1.015,1.),.32*up+.68*wrap);
-   outgoingLight+=sky*(.17*up+.53*lightThrough);
-   outgoingLight+=tint*exposure*(lightThrough*(.11+.53*scatter+.18*wrap)+.059*silvery*wrap);
+   // Broad bounce from snow below the muzzle, blue skylight overhead.
+   float horizonFill=1.-abs(nWorld.y);
+   vec3 snowBounce=mix(vec3(.206,.176,.163),vec3(.062,.091,.154),coatNight);
+   outgoingLight+=diffuseColor.rgb*snowBounce*(.26+.58*horizonFill)*(1.-.71*wrap);
+   outgoingLight+=sky*(.135*up+.48*lightThrough);
+   outgoingLight+=tint*(.051+.08*scatter)*lightThrough;
+   outgoingLight+=vec3(.028,.121,.107)*coatNight*max(0.,nWorld.y-.21*nWorld.x)*(.26+.74*sheen);
+   outgoingLight+=tint*exposure*(lightThrough*(.15+.64*scatter+.17*wrap)+.059*silvery*wrap);
 
    #include <opaque_fragment>
  `)

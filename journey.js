@@ -405,6 +405,8 @@ function flicker(now){
  flameLight.intensity=(.094+.89*polar.value)*f
  flare.material.opacity=(.33+.53*polar.value)*f
  storm.rotation.z=.075*lean+.023*sin(phase)*Math.min(1,v*.25)
+ flameLight.getWorldPosition(lanternWorld.value)
+ lanternPower.value=flameLight.intensity
 }
 // Drifting surface powder is tied to the ground beneath each eddy.
 const spindrift=Array.from({length:18},(_,i)=>{
