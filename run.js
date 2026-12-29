@@ -441,6 +441,62 @@ function canineLeg(body,a,z,fur){
 }
 
 // Build the muzzle, cheek ruffs and cap as one continuous profile.
+// Sculpt the eye into the face so lids always meet the surrounding fur.
+// Coordinates are in head space. Only the iris follows the gaze.
+function huskyFace(look){
+ const coat=faceCoat.clone()
+ coat.customProgramCacheKey=()=>'huskyPortrait'
+ coat.onBeforeCompile=shader=>{
+  faceCoat.onBeforeCompile(shader)
+  shader.uniforms.look={value:look}
+  shader.fragmentShader='uniform vec4 look;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
+   if(q.z<-.09 && abs(q.y-.055)<.054){
+    vec2 lid=vec2((abs(q.x)-.081)/.0295,(q.y-.054)/.031);
+    lid.y-=lid.x*.112;
+    float edge=max(0.,1.-lid.x*lid.x);
+    float arch=pow(edge,.88);
+    float top=(.514-.059*lid.x)*arch;
+    float bottom=-.39*arch;
+    top=mix(top,-.14*arch,look.x);
+    bottom=mix(bottom,-.14*arch,look.x);
+    float d=max(max(lid.y-top,bottom-lid.y),abs(lid.x)-1.);
+    float aa=.05;
+    #ifdef GL_ES
+    #if __VERSION__ >= 300
+     aa=clamp(.54*fwidth(d),.028,.22);
+    #endif
+    #endif
+    float line=(.055+.059*smoothstep(-.23,.17,lid.y))*(1.-smoothstep(.89,1.09,abs(lid.x)));
+    vec3 border=vec3(.017,.011,.014)*(.64+.5*up);
+    outgoingLight*=1.-.25*exp(-5.*max(0.,d))*edge;
+    outgoingLight=mix(outgoingLight,border,1.-smoothstep(line-aa,line+aa,d));
+    if(d<aa){
+     float side=sign(q.x);
+     vec2 iris=vec2(lid.x*side, lid.y+.112*lid.x)-vec2(look.y-.071*side,look.z);
+     float radius=length(iris);
+     float brown=look.w>.5?1.:look.w<-.5?step(0.,side):0.;
+     vec3 hue=mix(vec3(.20,.413,.55),vec3(.38,.145,.035),brown);
+     float rays=sin(atan(iris.y,iris.x)*37.+radius*7.);
+     vec3 glass=hue*(.88+.09*rays+.15*sin(radius*31.)-.56*iris.y);
+     glass=mix(glass,vec3(.072,.055,.049),smoothstep(.49-aa,.588+aa,radius));
+     glass=mix(vec3(.004,.006,.011),glass,smoothstep(.315+.061*coatNight-aa,.35+.061*coatNight+aa,radius));
+     glass*=.21+.79*smoothstep(.01,.43,top-lid.y);
+     glass+=vec3(.089,.103,.124)*exp(-1100.*pow(abs(bottom+.059-lid.y),2.))*edge;
+     glass*=mix(vec3(.62,.75,.93),vec3(1.08,.99,.88),wrap);
+     glass*=1.-.39*coatNight;
+     // A sky reflection over the pupil and a small glint on the cornea.
+     vec2 h=iris-vec2(.115,.151)-eyeWorld.xy*.095;
+     glass+=vec3(.034,.061,.089)*exp(-19.*dot(h,h));
+     glass+=vec3(1.,.967,.865)*(1.-smoothstep(.067-aa,.091+aa,length(h)))*(.63+.46*exposure);
+     glass+=vec3(.22,.27,.33)*exp(-240.*dot(h+vec2(.208,.056),h+vec2(.208,.056)));
+     outgoingLight=mix(outgoingLight,glass,(1.-smoothstep(-aa,aa,d))*(1.-smoothstep(.81,1.,look.x)));
+    }
+   }
+   #include <opaque_fragment>
+  `)
+ }
+ return coat
+}
 // The cross-section folds back over the lip into the deep ear bowl.
 // Share a single draw call between the shell and the fine inner fringe.
 function huskyEar(ear,side,cap,vary){
@@ -485,19 +541,19 @@ function huskyEar(ear,side,cap,vary){
 }
 function huskyHead(body,index,fur){
  const head=group(body,0,.24,-.525)
- const ears=[],eyes=[]
+ const ears=[],eyes=new T.Vector4(0,0,0,index===1||index===4?1:index===2?-1:0)
  // The brow break divides the distance from nose to occiput in half.
  const profile=[
- [-.387,-.052,.04,.034],[-.366,-.057,.064,.054],[-.331,-.055,.072,.061],
+ [-.396,-.066,.0001,.0001],[-.388,-.064,.031,.027],[-.366,-.057,.059,.05],[-.331,-.055,.069,.059],
  [-.279,-.047,.079,.065],[-.232,-.035,.085,.068],[-.186,-.019,.096,.072],
  [-.16,.003,.121,.087],[-.141,.018,.146,.118],[-.114,.027,.165,.142],
  [-.065,.033,.186,.161],[-.011,.035,.195,.165],[.047,.036,.19,.163],
  [.103,.027,.168,.145],[.149,.021,.123,.114],[.18,.016,.064,.073],[.198,.011,.001,.001]]
  const cap=new T.Color(fur),cream=new T.Color(0xfff6e4)
  const positions=[],colors=[],indices=[],n=72
- const rings=profile.length*3-2
+ const rings=profile.length*5-4
  for(let j=0;j<rings;j++){
-  const section=Math.min(profile.length-2,Math.floor(j/3)),fraction=j/3-section
+  const section=Math.min(profile.length-2,Math.floor(j/5)),fraction=j/5-section
   const [z,y,w,h]=profile[section].map((v,k)=>v+(profile[section+1][k]-v)*fraction)
   for(let k=0;k<n;k++){
    const u=k*2*PI/n,X=cos(u)*w,Y=y+sin(u)*h
@@ -507,15 +563,24 @@ function huskyHead(body,index,fur){
    const brow=Math.exp(-((lateral-.078)**2*450+(Y-.073)**2*580))
    const eyeRing=Math.exp(-((lateral-.079)**2*1120+(Y-.055)**2*2450+(z+.159)**2*360))
    const center=clamp01((Y-.004-stripe)*16)*clamp01(1-lateral/(.015+.28*Math.max(0,Y)))
-   const hood=clamp01((Y-widow+.04)*18+.48-.62*brow+.075*sin(u*32+index))
+   const hood=clamp01((Y-widow+.04)*18+.48-.36*brow+.075*sin(u*32+index))
    const blaze=(1-T.MathUtils.smoothstep(lateral,.002,.012+stripe*.54+.25*Math.max(0,.11-Y)))*(1-T.MathUtils.smoothstep(Y,.094,.168))
    const liner=Math.exp(-((lateral-.088)**2*530+(Y-.059-.25*(lateral-.08))**2*1110+(z+.15)**2*184))
-   const mask=clamp01(Math.max(hood,center*.81,clamp01((z+.113)*6.5)*clamp01((Y+.043)*12),liner*.94)-blaze*.93+.046*sin(u*47+j*.72))
-   const tint=cream.clone().lerp(cap,mask).multiplyScalar(1-.83*eyeRing)
-   const lip=clamp01((-Y-.086)*66)*clamp01((-z-.135)*19)
+   const mask=clamp01(Math.max(hood,center*.81,clamp01((z+.113)*6.5)*clamp01((Y+.043)*12),liner*1.28)-blaze*.93+.046*sin(u*47+j*.72))
+   const browPatch=Math.exp(-((lateral-.076)**2*730+(Y-.101-.13*(lateral-.076))**2*2580+(z+.133)**2*209))
+   const mantle=T.MathUtils.smoothstep(mask,.08,.94)
+   const tint=cream.clone().lerp(cap,mantle*(1-.79*browPatch)).multiplyScalar(1-.78*eyeRing)
+   const cleft=Math.exp(-(X*X*41000+(z+.39)**2*2600))
+   if(Y<-.049)tint.lerp(new T.Color(0x37232a),cleft*.86)
+   const padLift=Math.exp(-((z+.35)**2)*410)
+   const lip=clamp01((-Y-.093-.008*padLift)*90)*clamp01((-z-.135)*19)
    tint.lerp(new T.Color(0x281f25),lip*.95)
    if(Y>.13&&z>-.15)tint.lerp(iceTips,T.MathUtils.smoothstep(Y,.13,.2)*(.04+.28*Number((j*131+k*37+index)%17===1)))
-   positions.push(X,Y,z);colors.push(tint.r,tint.g,tint.b)
+   const cheekBone=Math.exp(-((Y-.004)**2*460+(z+.085)**2*187))
+   const socket=Math.exp(-((lateral-.081)**2*715+(Y-.055)**2*1530+(z+.154)**2*205))
+   const ridge=Math.exp(-((lateral-.081)**2*460+(Y-.089)**2*1720+(z+.142)**2*170))
+   const pad=Math.exp(-((Y+.061)**2*1250+(z+.321)**2*260))
+   positions.push(X*(1+.102*pad+.047*cheekBone),Y+.006*cleft-.003*browPatch,z+.012*socket-.012*ridge-.009*socket**5+.005*cleft-.005*pad);colors.push(tint.r,tint.g,tint.b)
    const a=n*j+k,b=n*j+(k+1)%n
    if(j)indices.push(a-n,b-n,a,b-n,b,a)
   }
@@ -524,7 +589,7 @@ function huskyHead(body,index,fur){
  geo.setIndex(indices)
  geo.setAttribute('position',new T.Float32BufferAttribute(positions,3))
  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.computeVertexNormals()
- head.add(new T.Mesh(geo,faceCoat))
+ head.add(new T.Mesh(geo,huskyFace(eyes)))
  // A soft rim of guard hairs follows the actual jaw, temple and crown.
  const fuzz=[],fibres=[],surfaceNormals=[]
  let tuftSeed=1061+index
@@ -543,6 +608,20 @@ function huskyHead(body,index,fur){
    surfaceNormals.push(nx,ny,nz)
    const frost=ny>.52&&Y>.065&&j%5===0?(k===2?.88:.21):0
    for(let c=0;c<3;c++)fibres.push(colors[id*3+c]*shade*(1-frost)+frost)
+  }
+ }
+ // Fine tapered whiskers in two uneven rows, swept back along the cheek.
+ for(const s of [-1,1])for(let f=0;f<8;f++){
+  const x=s*(.073+.002*(f%4)),y=-.055-.013*(f%2)+.002*f,z=-.331+.009*f
+  const l=.048+.047*vary()
+  for(let j=0;j<4;j++){
+   for(const k of [0,1,2,2,1,3]){
+    const t=(j+(k>=2?1:0))/4
+    const width=.00056*(1-t)
+    fuzz.push(x+s*l*t,y+(.018-.006*f)*t-.016*t*t+(k%2?width:-width),z+l*(.37*t+.53*t*t))
+    surfaceNormals.push(s,.12,-.24)
+    fibres.push(.28+.31*t,.255+.31*t,.23+.31*t)
+   }
   }
  }
  const temples=new T.BufferGeometry()
@@ -587,18 +666,8 @@ function huskyHead(body,index,fur){
 
   for(let k=0;k<8;k++){
    const a=k%4,row=Math.floor(k/4)
-   part(head,0x897872,side*(.069+.003*a-.004*row),-.057-.014*row+.003*a,-.331+.018*a+.009*row,.006,.005,.006,oval)
+   part(head,0x76675f,side*(.076+.0026*a-.003*row),-.057-.014*row+.003*a,-.331+.018*a+.009*row,.004,.004,.004,oval)
   }
-  const eye=group(head,side*.082,.054,-.169)
-  eye.rotation.y=-side*.57;eye.rotation.z=side*.245
-  const almond=oval.clone(),vertices=almond.attributes.position
-  for(let k=0;k<vertices.count;k++)vertices.setY(k,vertices.getY(k)*(1-.89*abs(vertices.getX(k))))
-  almond.computeVertexNormals()
-  part(eye,0x1d1820,0,0,0,.071,.041,.031,almond)
-  part(eye,index===1||index===4||index===2&&side<0?0xb87438:0x7ecde5,-side*.003,0,-.011,.039,.034,.011,oval)
-  part(eye,0x10121a,-side*.003,.001,-.015,.021,.025,.006,oval)
-  part(eye,0xfefeff,-.007,.007,-.018,.007,.007,.003,oval).material.emissive.setHex(0xffffff)
-  batchParts(eye);eyes.push(eye)
   const ear=group(head,side*.1,.139,.019)
   ear.scale.y=.96+.055*sin(index*3.1+side*.25)
   huskyEar(ear,side,cap,vary)
@@ -1443,8 +1512,11 @@ function frame(now){
  dog.tongue.scale.z=.32+.55*stride+.048*pant
  dog.tongue.rotation.x=-stride*(.07+.089*sin(p*2+.42))
  const blink=clamp01(1-abs((clock+i*.91)%(3.73+i*.18)-1.4)*12)
+ const watch=relaxed*(.135*sin(clock*1.39+i)+.053*sin(clock*3.1+i))
+ dog.eyes.x=Math.max(blink,stride*(.056+.039*sin(p-.4)))
+ dog.eyes.y=watch+clamp((angle-ahead.a)*1.8,-.18,.18)*stride
+ dog.eyes.z=.034*rest*relaxed-.029*stride
  for(let j=0;j<2;j++){
-  dog.eyes[j].scale.y=.87-.81*blink
   const twitch=Math.exp(-(((clock+i*1.31+j*.37)%(4.6+.27*i)-.34)**2)*61)
   dog.ears[j].rotation.y=(j?1:-1)*(-.17-.38*twitch-.11*alert+.074*sin(clock*2.4+i+j))-.23*head.rotation.y
   dog.ears[j].rotation.z=(j?1:-1)*(-.112-.17*twitch-.033*rest-.25*alert*(i%2===j?1:.24))
@@ -1578,7 +1650,6 @@ function frame(now){
  const sideAngle=abs(Math.atan2(sin(smooth.yaw),cos(smooth.yaw)))
  for(const dog of dogs){
   const faceVisible=teamView||sideAngle>.38||abs(dog.head.rotation.y)>.41||abs(dog.root.rotation.y+camA)>.43
-  for(const eye of dog.eyes)eye.visible=faceVisible
   dog.jaw.visible=faceVisible
  }
  const skyRoom=1-scene.background.repeat.x
