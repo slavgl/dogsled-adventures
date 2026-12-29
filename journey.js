@@ -254,7 +254,7 @@ const runnerMarks=(()=>{
   let i=12*count++
   for(let delta of [-.447,-.343,.343,.447]){
    const X=x+delta*cos(angle)-.56*sin(angle),Z=-s+delta*sin(angle)+.56*cos(angle)
-   points[i++]=X;points[i++]=.009+snowHeight(X,-Z);points[i++]=Z
+   points[i++]=X;points[i++]=.009+surfaceHeight(X,-Z);points[i++]=Z
   }
   geo.attributes.position.needsUpdate=true;geo.setDrawRange(0,(count-1)*12)
  }
@@ -351,7 +351,7 @@ function wildlife(dt,now){
  const t=Math.max(0,crossing),distance=Math.min(12.1,t*6.55)
  const run=T.MathUtils.smoothstep(t,0,.16)*(1-T.MathUtils.smoothstep(t,1.55,1.84))
  const offset=5.87-distance,phase=distance*2.81
- const bank=snowHeight(foxHome.position.x+offset,294+distance*.19)
+ const bank=surfaceHeight(foxHome.position.x+offset,294+distance*.19)-elevation(294)
  const beat=phase/(2*PI)
  const height=run*(-.027-.058*cos(2*phase-1.49))
  fox.rotation.z=run*.116*cos(phase-.79)
@@ -428,7 +428,7 @@ function weather(dt,now){
   const d=((i*11.413+52-s)%38+38)%38
   const at=s+d
   const X=path(at)+11*(u-.5)
-  mist.position.set(X,snowHeight(X,at)+.07+.14*sin(i*45+u*6)**2+.21*T.MathUtils.smoothstep(abs(u-.5),.31,.5),-at)
+  mist.position.set(X,surfaceHeight(X,at)+.07+.14*sin(i*45+u*6)**2+.21*T.MathUtils.smoothstep(abs(u-.5),.31,.5),-at)
   mist.material.opacity=gust.value*(.24-.11*polar.value)*sin(PI*u)*T.MathUtils.smoothstep(d,3,11)*(1-T.MathUtils.smoothstep(d,28,38))
   mist.visible=mist.material.opacity>.009
  }

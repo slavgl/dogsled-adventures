@@ -590,14 +590,14 @@ function huskyHead(body,index,fur){
    const cleft=Math.exp(-(X*X*41000+(z+.39)**2*2600))
    if(Y<-.049)tint.lerp(new T.Color(0x37232a),cleft*.86)
    const padLift=Math.exp(-((z+.35)**2)*410)
-   const lip=clamp01((-Y-.093-.008*padLift)*90)*clamp01((-z-.135)*19)
+   const lip=clamp01((-Y-.069-.025*padLift)*114)*clamp01((-z-.139)*24)
    tint.lerp(new T.Color(0x281f25),lip*.95)
    if(Y>.13&&z>-.15)tint.lerp(iceTips,T.MathUtils.smoothstep(Y,.13,.2)*(.04+.28*Number((j*131+k*37+index)%17===1)))
    const cheekBone=Math.exp(-((Y-.004)**2*460+(z+.085)**2*187))
    const socket=Math.exp(-((lateral-.081)**2*715+(Y-.055)**2*1530+(z+.154)**2*205))
    const ridge=Math.exp(-((lateral-.081)**2*460+(Y-.089)**2*1720+(z+.142)**2*170))
    const pad=Math.exp(-((Y+.061)**2*1250+(z+.321)**2*260))
-   positions.push(X*(1+.071*pad+.051*cheekBone-.185*T.MathUtils.smoothstep(-Y,.001,.112)),Y+.006*cleft-.003*browPatch,z+.021*socket-.022*ridge-.017*socket**5-.017*cheekBone+.005*cleft-.005*pad);colors.push(tint.r,tint.g,tint.b)
+   positions.push(X*(1+.071*pad+.051*cheekBone-.185*T.MathUtils.smoothstep(-Y,.001,.112)),Y+.006*cleft-.003*browPatch-(.014+.014*Math.exp(-((z+.166)**2)*1040))*T.MathUtils.smoothstep(-Y,.012,.077)*T.MathUtils.smoothstep(z,-.229,-.17)*(1-T.MathUtils.smoothstep(z,-.132,-.06)),z+.021*socket-.022*ridge-.017*socket**5-.017*cheekBone+.005*cleft-.005*pad);colors.push(tint.r,tint.g,tint.b)
    const a=n*j+k,b=n*j+(k+1)%n
    if(j)indices.push(a-n,b-n,a,b-n,b,a)
   }
@@ -615,10 +615,10 @@ function huskyHead(body,index,fur){
  for(let j=0;j<2850;j++){
   const id=Math.floor((.39+.59*vary())*rings)*n+Math.floor(vary()*n)
   const X=positions[id*3],Y=positions[id*3+1],Z=positions[id*3+2]
-  if(Z<-.09&&Y<.092)continue
+  if(Z<-.09&&Y<.092&&!(Z>-.184&&Y<-.046))continue
   const nx=normals.getX(id),ny=normals.getY(id),nz=normals.getZ(id)
   const cheek=T.MathUtils.smoothstep(abs(X),.092,.165)*(1-T.MathUtils.smoothstep(Y,.047,.13))
-  const len=(.01+.022*vary())*(1+.62*cheek),w=.0009+.0014*vary()
+  const len=(.01+.022*vary())*(1+.62*cheek)*(Y<-.046&&Z<-.09?.51:1),w=.0009+.0014*vary()
   fuzz.push(X-ny*w,Y+nx*w,Z,X+ny*w,Y-nx*w,Z,X+nx*len*.51,Y+(ny*.31-.09-.64*cheek)*len,Z+len*.85)
   const shade=.79+.33*vary()
   for(let k=0;k<3;k++){
@@ -682,24 +682,38 @@ function huskyHead(body,index,fur){
   `)
  }
  const jaw=group(head,0,-.061,-.135)
- // Shape the chin and lower lip as a single tapered surface around the hinge.
- const chin=[],tone=[],tri=[]
- for(const [j,ring] of [[0,.078,.055],[-.046,.078,.05],[-.104,.07,.043],[-.158,.064,.037],[-.197,.057,.036],[-.219,.036,.029],[-.229,.001,.001]].entries()){
-  for(let k=0;k<24;k++){
-   const a=k*PI/12,x=cos(a)*ring[1],y=sin(a)*ring[2]
-   chin.push(x,y-.032,ring[0])
-   const c=new T.Color(sin(a)>.37&&j<6?0x291c23:0xf9efe2)
+ // Bury the hinge under the cheek and continue the jaw back into
+ // the throat. Taper the lower lip inside the overhanging whisker pads.
+ const chin=[],tone=[],tri=[],openChin=[]
+ const mandible=[
+  [.116,.016,.022,.044],[.079,.072,.052,.023],[.037,.075,.057,.011],
+  [0,.076,.055,-.001],[-.038,.068,.046,-.014],[-.084,.061,.034,-.023],
+  [-.125,.054,.029,-.028],[-.164,.052,.027,-.031],[-.196,.047,.027,-.032],
+  [-.218,.029,.019,-.031],[-.227,.001,.001,-.025]]
+ for(const [j,ring] of mandible.entries()){
+  for(let k=0;k<32;k++){
+   const a=k*PI/16,x=cos(a)*ring[1],y=sin(a)*ring[2]
+   // Blend to zero rotation at the cheek. The front follows the tongue.
+   const hinge=-.39*T.MathUtils.smoothstep(-ring[0],-.04,.092)
+   const h=y+ring[3],z=ring[0]
+   chin.push(x,h-.061,z-.135)
+   openChin.push(x,h*cos(hinge)-z*sin(hinge)-.061,h*sin(hinge)+z*cos(hinge)-.135)
+   const lip=T.MathUtils.smoothstep(sin(a),-.08,.32)*T.MathUtils.smoothstep(-ring[0],.014,.067)
+   const c=cream.clone().lerp(new T.Color(0x251920),lip)
    tone.push(c.r,c.g,c.b)
-   const i=j*24+k,q=j*24+(k+1)%24
-   if(j)tri.push(i-24,i,q-24,q-24,i,q)
+   const i=j*32+k,q=j*32+(k+1)%32
+   if(j)tri.push(i-32,i,q-32,q-32,i,q)
   }
  }
  const jawGeo=new T.BufferGeometry()
  jawGeo.setAttribute('position',new T.Float32BufferAttribute(chin,3))
  jawGeo.setAttribute('color',new T.Float32BufferAttribute(tone,3))
  jawGeo.setIndex(tri);jawGeo.computeVertexNormals()
- jaw.add(new T.Mesh(jawGeo,hairMaterial))
- part(head,0x321f23,0,-.097,-.233,.131,.038,.19,oval)
+ jawGeo.morphAttributes.position=[new T.Float32BufferAttribute(openChin,3)]
+ const lower=new T.Mesh(jawGeo,faceCoat)
+ head.add(lower)
+ jaw.userData.lower=lower
+ part(head,0x321f23,0,-.089,-.248,.087,.036,.155,oval)
  const tongue=group(jaw,0,.007,-.133)
  part(tongue,0xc86575,0,-.01,-.05,.078,.026,.192,oval)
  part(tongue,0xd77982,0,-.018,-.129,.071,.023,.068,oval).rotation.x=-.31
@@ -891,8 +905,8 @@ let cursor=0
 prints.count=0;prints.frustumCulled=false;scene.add(prints)
 function stamp(foot,angle){
  const position=foot.getWorldPosition(new T.Vector3())
- position.y=.009+snowHeight(position.x,-position.z)
- stampMatrix.makeRotationY(angle)
+ position.y=.009+surfaceHeight(position.x,-position.z)
+ stampMatrix.makeRotationX(Math.atan(gradeAt(-position.z))).multiply(new T.Matrix4().makeRotationY(angle))
  stampMatrix.scale(new T.Vector3(.155,1,.19));stampMatrix.setPosition(position)
  prints.setMatrixAt(cursor,stampMatrix)
  prints.count=Math.min(160,prints.count+1);cursor=(cursor+1)%160
@@ -907,7 +921,7 @@ function kick(origin,angle,amount,force){
   let n=nextParticle*3
   nextParticle=(nextParticle+1)%360
   spray[n]=origin.x+(rand()-.5)*.126
-  spray[n+1]=snowHeight(origin.x,-origin.z)+.022+rand()*.048
+  spray[n+1]=surfaceHeight(origin.x,-origin.z)+.022+rand()*.048
   spray[n+2]=origin.z+(rand()-.5)*.14
   const speed=force*(.41+rand()*1.38)
   velocities[n]=-sin(angle)*speed+(rand()-.5)*1.3
@@ -1009,7 +1023,7 @@ const snowfall=[snowLayer(5900,22,43,.94),snowLayer(980,8.2,23,.96),snowLayer(13
 // Landmarks live in separate groups so only the nearby stretch is drawn.
 const landmarks=[]
 function landmark(d,x,y=0){
- const obj=group(scene,x,y,-d)
+ const obj=group(scene,x,y+elevation(d),-d)
  landmarks.push({d,obj})
  return obj
 }
@@ -1395,7 +1409,7 @@ function advance(dt,steer){
  heading=clamp(heading+turnRate*dt,-1.13,1.13)
  let change=heading-old
  lean+=(change/dt-lean)*Math.min(1,dt*6)
- let step=v*dt
+ let step=v*dt/Math.hypot(1,gradeAt(front.d)*cos(heading))
  let nextOffset=front.x+step*sin(heading)-path(front.d+step*cos(heading))
  if(step<.00001 || (abs(nextOffset)>3.65 && abs(nextOffset)>=abs(offset))){
   // Preserve the last moving tangent while the leaders pivot in deep snow.
@@ -1441,17 +1455,26 @@ function frame(now){
  const leader=trail.at(-1)
  const lateral=sin(heading)-cos(heading)*(path(leader.d+.4)-path(leader.d))/.4
  const towardBank=Math.sign(off)*lateral
- let target=brake?0:keys.ArrowUp?11:driving?(launch?5.9:6.8):0
+ // Average the pull across the wheel dogs, leaders and runner contact.
+ const grade=(elevation(leader.d)-elevation(s))/7.4
+ const gravity=9.81*grade/Math.hypot(1,grade)
+ const cruise=11-(gravity>0?1.93:1.34)*gravity
+ let target=brake?0:keys.ArrowUp?cruise:driving?(launch?5.9:6.8)-1.32*gravity:0
  // A command changes pace, never direction. Runners drag more in loose snow.
  const loose=T.MathUtils.smoothstep(edge,2.14,3.44)
- target=Math.min(target,11-8.65*loose,Math.max(.24,Math.sqrt(6.3*(600-s))))
+ target=Math.min(target,cruise+(2.35-cruise)*loose,Math.max(.24,Math.sqrt(6.3*(600-s))))
  if(towardBank>.015&&edge>1.55){
   const room=Math.max(0,3.64-edge)/towardBank
   target=Math.min(target,Math.sqrt(room*10))
   if(room<.035)target=0
  }
- const decel=brake?5.8:target===0?1.02+.14*v+loose*2.35:5.5
- v+=clamp(target-v,-dt*decel,dt*(3.4+.9*Number(!!keys.ArrowUp)))
+ const coasting=!driving&&!brake&&edge<2.55&&v>.25&&v*v<6.3*(600-s)
+ if(coasting){
+  v=Math.max(0,v-dt*(1.02+.14*v+gravity+loose*2.35))
+ }else{
+  const decel=brake?5.8+gravity:target===0?1.02+.14*v+loose*2.35:5.5
+  v+=clamp(target-v,-dt*decel,dt*(3.4+.9*Number(!!keys.ArrowUp)-gravity))
+ }
  if(target===0&&v<.04)v=0
  for(let t=dt;t>0;t-=.016){
   const step=Math.min(.016,t)
@@ -1468,15 +1491,15 @@ function frame(now){
  $('#fill').style.width=s/6+'%'
 
  $('#pace').textContent=Math.round(v*3.6)
- $('#needle').setAttribute('stroke-dasharray',Math.min(170,v*14.16)+' 227')
+ $('#needle').setAttribute('stroke-dasharray',Math.min(170,v*11.25)+' 227')
  const nose=trail.at(-1)
  const returning=abs(nose.x+sin(heading)-path(nose.d+cos(heading)))<abs(leadOffset())
  $('#cue').textContent=abs(leadOffset())>3.48&&!returning?(leadOffset()>0?'← Haw to return':'Gee to return →'):stopped?'Tap Hike to set off':abs(leadOffset())>2.55?'Deep snow':''
  let base=follow(7.4),stride=Math.min(1,v/1.65)
  const stern=follow(8.16),bow=follow(6.64)
  base.a=Math.atan2(bow.x-stern.x,bow.d-stern.d)
- sled.position.set(x,snowHeight(x,s),-s);sled.rotation.y=-base.a
- let prev=new T.Vector3(x+1.8*sin(base.a),.43,-s-1.8*cos(base.a))
+ sled.position.set(x,surfaceHeight(x,s),-s);alignToSlope(sled,s,base.a)
+ let prev=sled.localToWorld(new T.Vector3(0,.43,-1.8))
  for(let i=0;i<6;i++){
  let {root,body,legs,tail,head}=dogs[i],back=(2-Math.floor(i/2))*2.2,side=i%2?1:-1
  let pos=follow(back),ahead=follow(Math.max(0,back-.8)),angle=back===0?heading:Math.atan2(ahead.x-follow(back+.65).x,ahead.d-follow(back+.65).d)
@@ -1497,7 +1520,7 @@ function frame(now){
  const alert=clamp01(1-abs((clock*(.57+i*.017)+i*2.4)%6-2.2)*2.6)
 
  const hitch=follow(back+1.135)
- let mid=new T.Vector3(hitch.x,.55+.017*sin(phase+i-i%2),-hitch.d)
+ let mid=new T.Vector3(hitch.x,elevation(hitch.d)+.55+.017*sin(phase+i-i%2),-hitch.d)
  const lane=side*(.606+stride*(.035*sin(clock*.98+i)+.022*sin(p)))
  const lead=.07*sin(clock*1.14+i*2.4)*stride
  root.position.set(pos.x+lane*cos(angle)+lead*sin(angle),0,-pos.d+lane*sin(angle)-lead*cos(angle))
@@ -1508,7 +1531,8 @@ function frame(now){
   const aft=snowHeight(root.position.x-.35*sin(angle),-root.position.z-.35*cos(angle))
   root.position.y=(level*.5+.25*(fore+aft))*.9
  }
- root.rotation.y=-angle
+ root.position.y+=elevation(-root.position.z)
+ alignToSlope(root,-root.position.z,angle)
  body.rotation.z=-clamp((ahead.a-angle)*.65+(back===0?lean*.07:0),-.21,.21)*stride
 
  const gallop=T.MathUtils.smoothstep(dog.speed,4.3+dog.shape[4],7.65+dog.shape[4])
@@ -1552,7 +1576,7 @@ function frame(now){
  head.rotation.z=.045*sin(p)*stride+(.14*alert+.14*glance)*side
   dog.breathing+=dt*((2.79+.13*i)*(1-stride)+stride*(3.4+rate*4.47+.31*sin(p))+.26*sin(clock*1.29+i))
   const pant=cos(dog.breathing-.74)
- dog.jaw.rotation.x=-.028-.26*stride-(.018+.054*stride)*pant-.095*relaxed*(.5+.5*rest)
+ dog.jaw.rotation.x=-.009-.265*stride-(.008+.056*stride)*pant-.041*relaxed*(.5+.5*rest)
  dog.tongue.scale.z=.32+.55*stride+.048*pant
  dog.tongue.rotation.x=-stride*(.07+.089*sin(p*2+.42))
  const blink=clamp01(1-abs((clock+i*.91)%(3.73+i*.18)-1.4)*12)
@@ -1630,7 +1654,7 @@ function frame(now){
   const height=body.position.y-.018+socketRoll+body.rotation.z*leg.position.x-body.rotation.x*leg.position.z
   const lx=lateral*root.scale.x,lz=(z-reach-.03)*root.scale.z
   const footSurface=onBank?snowHeight(root.position.x+lx*cos(angle)-lz*sin(angle),-root.position.z-lx*sin(angle)-lz*cos(angle)):0
-  const groundDelta=(footSurface-root.position.y)/root.scale.y
+  const groundDelta=(footSurface-(root.position.y-elevation(-root.position.z)))/root.scale.y
   const drop=height-clamp(groundDelta-Math.min(.032,footSurface*.14),-.13,.19)-.037-stride*lift*(.14+(rear?.071:.108)*gallop+.012*dog.shape[4])
   const across=lateral-leg.position.x-body.position.x-body.rotation.y*(z-reach)-body.rotation.z*drop
   const bank=clamp(Math.atan2(across,drop),-.32,.32)
@@ -1662,14 +1686,14 @@ function frame(now){
  viewYaw+=(aim-viewYaw)*(1-Math.exp(-dt*8.8))
  viewRoll+=(-.026*(focus.a-base.a)-viewRoll)*(1-Math.exp(-dt*5))
  const camA=viewYaw
- camera.position.set(x-3.05*sin(camA),2.66+sin(phase*2)*.008*stride,3.05*cos(camA)-s)
- camera.lookAt(x+4.9*sin(viewYaw), camera.aspect<.85?.62:.34,-4.9*cos(viewYaw)-s)
+ camera.position.set(x-3.05*sin(camA),elevation(s-3.05*cos(camA))+2.66+sin(phase*2)*.008*stride,3.05*cos(camA)-s)
+ camera.lookAt(x+4.9*sin(viewYaw), elevation(s+4.9*cos(viewYaw))+(camera.aspect<.85?.62:.34),-4.9*cos(viewYaw)-s)
  camera.rotateZ(viewRoll)
  if(teamView){
   const front=trail.at(-1),yaw=heading*.63+follow(1.1).a*.37
   const distance=Math.max(2.34,1.02+1.19/camera.aspect)
-  camera.position.set(front.x+distance*sin(yaw)+.32*cos(yaw),1.08,-front.d-distance*cos(yaw)+.32*sin(yaw))
-  camera.lookAt(front.x,.65,-front.d)
+  camera.position.set(front.x+distance*sin(yaw)+.32*cos(yaw),elevation(front.d+distance*cos(yaw))+1.08,-front.d-distance*cos(yaw)+.32*sin(yaw))
+  camera.lookAt(front.x,elevation(front.d)+.65,-front.d)
  }
  const freeLook=teamView||!home.hidden||abs(smooth.yaw)>.002||abs(smooth.pitch)>.002
  if(renderer.isWebGLRenderer){
@@ -1680,14 +1704,14 @@ function frame(now){
   if(abs(camera.fov-targetFov)>.001){camera.fov=targetFov;camera.updateProjectionMatrix()}
   if(freeLook){
    const at=teamView?trail.at(-1):focus
-   const pivot=new T.Vector3(at.x,teamView?.65:camera.aspect<.85?.62:.34,-at.d)
+   const pivot=new T.Vector3(at.x,elevation(at.d)+(teamView?.65:camera.aspect<.85?.62:.34),-at.d)
    const offset=camera.position.clone().sub(pivot)
    const spherical=new T.Spherical().setFromVector3(offset)
    spherical.theta+=smooth.yaw
    if(!teamView)spherical.radius*=1+.33*abs(sin(smooth.yaw))*(camera.aspect<.85?1:.35)
    spherical.phi=clamp(spherical.phi-smooth.pitch,.10,PI*.5-.055)
    camera.position.copy(pivot).add(offset.setFromSpherical(spherical))
-   camera.position.y=Math.max(.97,camera.position.y)
+   camera.position.y=Math.max(elevation(-camera.position.z)+.97,camera.position.y)
    camera.lookAt(pivot)
   }
  }
@@ -1695,6 +1719,7 @@ function frame(now){
  for(const dog of dogs){
   const faceVisible=teamView||sideAngle>.38||abs(dog.head.rotation.y)>.41||abs(dog.root.rotation.y+camA)>.43
   dog.jaw.visible=faceVisible
+  dog.jaw.userData.lower.morphTargetInfluences[0]=clamp01(-dog.jaw.rotation.x/.39)
  }
  const skyRoom=1-scene.background.repeat.x
  scene.background.offset.x=skyRoom*clamp(.46+.39*(camA-.2),0,1)
@@ -1713,7 +1738,7 @@ function frame(now){
    spray[n]+=velocities[n]*dt
    spray[n+1]+=velocities[n+1]*dt
    spray[n+2]+=velocities[n+2]*dt
-   if(spray[n+1]<0)spray[n+1]=-30
+   if(spray[n+1]<elevation(-spray[n+2]))spray[n+1]=-30
   }
  }
  sprayGeo.attributes.position.needsUpdate=true

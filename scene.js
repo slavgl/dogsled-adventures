@@ -45,7 +45,7 @@ if(renderer.isWebGLRenderer){
  sun.shadow.normalBias=.012
 }
 function trackSun(x,d){
- shadowCenter.set(x,0,-d-12)
+ shadowCenter.set(x,elevation(d+9),-d-12)
  for(const axis of [across,vertical]){
   const units=shadowCenter.dot(axis)*2048/36
   shadowCenter.addScaledVector(axis,(Math.round(units)-units)*36/2048)
@@ -95,7 +95,7 @@ function updateLight(dt,x,s,yaw){
  scene.fog.color.copy(dayMist).lerp(nightMist,u)
  sun.color.copy(amberLight).lerp(moonlight,u)
  sun.intensity=2.68-1.61*u
- torchPos.value.set(x,1.5,-s)
+ torchPos.value.set(x,1.5+elevation(s),-s)
  torchAim.value.set(sin(yaw),-cos(yaw))
 }
 
@@ -701,6 +701,28 @@ const pondDistance=(x,d)=>Math.hypot((x-pondX)/10,(d-187)/15)
 function clearTrees(x,d){
  return pondDistance(x,d)<1.16||Math.abs(d-390)<8&&Math.abs(x-path(390)-12)<10||Math.abs(d-493)<3||abs(d-68)<6&&x>path(d)&&x<path(d)+12
 }
+// Distance, crest and vertical rise in metres. Leave the ice, stops,
+// airstrip and bridge level. Each transition has zero slope at both ends.
+const hills=[[5,63,135,6.45],[226,278,316,5.35],[316,338,361,1.73],
+ [408,448,484,4.04],[505,548,596,5.32]]
+function elevation(d){
+ for(const [start,peak,end,rise] of hills){
+  if(d<start)break
+  if(d<end){
+   const t=d<peak?(d-start)/(peak-start):(end-d)/(end-peak)
+   return rise*.5*(1-Math.cos(Math.PI*t))
+  }
+ }
+ return 0
+}
+function gradeAt(d,span=1){
+ return (elevation(d+span)-elevation(d-span))/(2*span)
+}
+function surfaceHeight(X,d){return elevation(d)+snowHeight(X,d)}
+function alignToSlope(obj,d,yaw){
+ const slope=gradeAt(d)
+ obj.rotation.set(Math.atan(slope*cos(yaw)),-yaw,-Math.atan(slope*sin(yaw)),'YXZ')
+}
 const crossSection=[0,.19,.36,.422,.456,.50,.54,.588,.65,.84,1.15,1.52,1.86,2.16,2.46,2.73,3.04,3.36,3.69,4.02,4.38,4.78,5.2,5.7,6.3,7,7.9,9,10.3,12,14,16.5,20,25,32,43,58,80,112,155,192]
 const columns=crossSection.length*2-2,rowIndices=columns*6
 const points=[],uv=[],colors=[],depths=[]
@@ -726,7 +748,7 @@ for(let j=firstSnowRow;j<=lastSnowRow;j++){
   const water=pondDistance(path(d)+r*side,d)
   const clearing=side>0?T.MathUtils.smoothstep(Math.min(abs(d-390)-7,abs(d-68)-3),0,8):1
   const h=.002+grooves+loose*(.016+.009*wind)+(bank*(drift*clearing+.27*(1-clearing))+shoulder*loose+swell*clearing)*falloff*T.MathUtils.smoothstep(water,.9,1.14)
-  points.push(path(d)+side*r,h,-d)
+  points.push(path(d)+side*r,h+elevation(d),-d)
   uv.push(Math.max(.01,Math.min(.99,u)),d*.1)
   depths.push(loose,r)
   const shadow=Math.max(0,.77*sin(d*.43+side*r*.46)+.48*sin(d*1.29+side*r*.94)-.18)
@@ -843,7 +865,7 @@ function snowHeight(X,d){
  const u=a+k*sign,v=b+k*sign
  const lo=pos.getY(u-sign)*(1-w)+pos.getY(u)*w
  const hi=pos.getY(v-sign)*(1-w)+pos.getY(v)*w
- return Math.max(0,lo*(1-t)+hi*t-.002)
+ return Math.max(0,lo*(1-t)+hi*t-.002-elevation(d))
 }
 const snowSurface=new T.Mesh(trailGeo,packedMaterial)
 snowSurface.receiveShadow=true
@@ -984,7 +1006,7 @@ for(let i=0;i<1800;i++){
  let kind=rand()<(grove>.6?.35:.085)?6+Math.floor(rand()*3):Math.floor(rand()*6)
  if(kind===4)h*=.6
  let width=[.46,.52,.55,.44,.36,.43,.72,.91,.84][kind]*(.78+rand()*.51)
- inst(cards,firs[kind],x,snowHeight(x,s)+h*.491-.12,-s,h*width*(rand()<.5?-1:1),h,1)
+ inst(cards,firs[kind],x,surfaceHeight(x,s)+h*.491-.12,-s,h*width*(rand()<.5?-1:1),h,1)
  if(r<24)shadeUnderTree(x,s,h*.65)
 
 }
@@ -992,22 +1014,22 @@ for(let i=0;i<1800;i++){
 for(let j=0;j<320;j++){
  let d=rand()*638,side=rand()<.5?-1:1,h=.65+rand()*2.25,X=path(d)+side*(5.6+rand()*7)
  if(clearTrees(X,d))continue
- inst(cards,firs[j%3===0?2:0],X,snowHeight(X,d)+h*.46-.095,-d,h*.64,h,1)
+ inst(cards,firs[j%3===0?2:0],X,surfaceHeight(X,d)+h*.46-.095,-d,h*.64,h,1)
  shadeUnderTree(X,d,h*1.35)
 }
 for(let s=12;s<600;s+=20)for(let a of [-1,1]){
- let x=path(s)+a*4.85,baseY=snowHeight(x,s)-.12
+ let x=path(s)+a*4.85,baseY=surfaceHeight(x,s)-.12
  inst(cube,0x67423b,x,baseY+.55,-s,.11,1.1,.11)
  inst(cube,0xc44126,x,baseY+.97,-s,.135,.28,.135)
  inst(cube,0xffddac,x,baseY+1,-s,.141,.053,.141)
  inst(drift,0xf9f4f5,x,baseY+1.11,-s,.21,.114,.21)
- inst(shadowPlane,treeShade,x+.13,.05,-s+.3,.47,1,1.18)
+ inst(shadowPlane,treeShade,x+.13,baseY+.14,-s+.3,.47,1,1.18)
 }
 // A second, continuous tree line in the distance.
 for(let i=0;i<850;i++){
  let d=rand()*780-95,side=rand()<.5?-1:1,X=path(d)+side*(8+rand()*31),h=3+rand()*6
  if(clearTrees(X,d)||d<65&&abs(X-path(d))<14)continue
- inst(cards,firs[i%3],X,snowHeight(X,d)+h*.475-.14,-d,h*.53,h,1)
+ inst(cards,firs[i%3],X,surfaceHeight(X,d)+h*.475-.14,-d,h*.53,h,1)
 }
 for(let {geo,color,items} of Object.values(batches)){
  let mesh=new T.InstancedMesh(geo,color.isMaterial?color:new T.MeshLambertMaterial({color,flatShading:false}),items.length)
