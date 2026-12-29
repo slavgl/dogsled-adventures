@@ -484,10 +484,13 @@ const pondDistance=(x,d)=>Math.hypot((x-pondX)/10,(d-187)/15)
 function clearTrees(x,d){
  return pondDistance(x,d)<1.16||Math.abs(d-390)<8&&Math.abs(x-path(390)-12)<10||Math.abs(d-493)<3||abs(d-68)<6&&x>path(d)&&x<path(d)+12
 }
-const crossSection=[0,.19,.36,.422,.456,.50,.54,.588,.65,.84,1.15,1.52,1.86,2.16,2.46,2.73,3.04,3.36,3.69,4.02,4.38,4.78,5.2,5.7,6.3,7,7.9,9,10.3,12,14,16.5,20,25,32,43,58,80]
+const crossSection=[0,.19,.36,.422,.456,.50,.54,.588,.65,.84,1.15,1.52,1.86,2.16,2.46,2.73,3.04,3.36,3.69,4.02,4.38,4.78,5.2,5.7,6.3,7,7.9,9,10.3,12,14,16.5,20,25,32,43,58,80,112,155,192]
 const columns=crossSection.length*2-2,rowIndices=columns*6
 const points=[],uv=[],colors=[],depths=[]
-for(let j=-40;j<=1440;j++){
+// Rows are half a metre apart. Leave a full fog distance at either end
+// so an orbit at the start or finish never reveals the ground plane.
+const firstSnowRow=-320,lastSnowRow=1520,snowRows=lastSnowRow-firstSnowRow
+for(let j=firstSnowRow;j<=lastSnowRow;j++){
  const d=j*.5
  for(let i=0;i<=columns;i++){
   const q=i-columns/2,side=Math.sign(q),r=crossSection[abs(q)]
@@ -510,7 +513,7 @@ for(let j=-40;j<=1440;j++){
   colors.push(value+.17*warm-.045*shadow,value-.025*warm,value+.145-.148*warm)
  }
 }
-const trailGeo=new T.PlaneGeometry(1,1,columns,1480)
+const trailGeo=new T.PlaneGeometry(1,1,columns,snowRows)
 trailGeo.setAttribute('powderDepth',new T.Float32BufferAttribute(depths,2))
 trailGeo.setAttribute('position',new T.Float32BufferAttribute(points,3));trailGeo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
 trailGeo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
@@ -575,7 +578,7 @@ packedMaterial.onBeforeCompile=shader=>{
 // Sample the same cross sections that are drawn. This includes the changing
 // shoulder width, with a flat baseline across the narrow runner grooves.
 function snowHeight(X,d){
- const row=clamp(d*2+40,0,1479.999)
+ const row=clamp(d*2-firstSnowRow,0,snowRows-.001)
  const j=Math.floor(row),t=row-j
  const pos=trailGeo.attributes.position
  const a=j*(columns+1)+columns/2,b=a+columns+1
@@ -702,8 +705,8 @@ function inst(geo,color,x,y,z,w,h,d){
 // Bake diffuse tree shadows into the drifts once, following their height.
 function shadeUnderTree(x,d,h){
  const attrs=trailGeo.attributes,span=Math.min(8,h*.74)
- const start=Math.max(0,Math.floor((d-span)*2)+40)
- const end=Math.min(1480,Math.ceil((d+span)*2)+40)
+ const start=Math.max(0,Math.floor((d-span)*2)-firstSnowRow)
+ const end=Math.min(snowRows,Math.ceil((d+span)*2)-firstSnowRow)
  for(let row=start;row<=end;row++){
   for(let k=0;k<=columns;k++){
    let i=row*(columns+1)+k

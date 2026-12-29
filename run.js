@@ -253,11 +253,15 @@ function pelt(parent,profile,fur,brush=false){
  const dark=new T.Color(fur),light=new T.Color(0xf6f6f2)
  function surface(t,a){
   let u=Math.min(profile.length-1.00001,t*(profile.length-1)),i=Math.floor(u),f=u-i
-  let [z,y,w,h]=profile[i].map((n,k)=>n+(profile[i+1][k]-n)*f)
+  let [z,y,w,h]=profile[i].map((b,k)=>{
+   const a=profile[Math.max(0,i-1)][k],c=profile[i+1][k],d=profile[Math.min(profile.length-1,i+2)][k]
+   return b+.5*f*((c-a)+f*((2*a-5*b+4*c-d)+f*(3*(b-c)+d-a)))
+  })
+  if(!brush)w*=1-.14*Math.max(0,-sin(a))**2
   const mantle=dogs.length*.81
   const mask=sin(a)+.071*sin(12*t+mantle)+.092*cos(a*5+t*9)+.053*sin(29*t+mantle)
-  const shoulder=.43*Math.exp(-((t-.19)**2)*135),breeches=.34*Math.exp(-((t-.84)**2)*96)
-  let m=brush?clamp01((t-.535)*7-.17*sin(a*4)-.22*sin(a)):T.MathUtils.smoothstep(.126-mask+shoulder+breeches,-.19,.43)
+  const shoulder=.16*Math.exp(-((t-.17)**2)*160),breeches=-.23*Math.exp(-((t-.81)**2)*89)
+  let m=brush?clamp01((t-.535)*7-.17*sin(a*4)-.22*sin(a)):T.MathUtils.smoothstep(-.032-mask+shoulder+breeches,-.31,.53)
   const grad=dark.clone()
   const silver=.14*(1-Math.max(0,sin(a)))+.016*(1+sin(a*9+17*t))
   grad.lerp(new T.Color(0x97a2b6),silver).lerp(light,m)
@@ -346,22 +350,26 @@ function coat(parent,color,cx,cy,cz,w,h,d,count,flow){
 
 // A single skinned sleeve per leg, including the pastern and toes. Each ring
 // blends the rotations on both sides of the joint rather than opening a seam.
-const legMaterial=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+const legMaterial=hairMaterial
 function canineLeg(body,a,z,fur){
  const rear=z>0
  const profile=[
-  [-.116,.012,.015,.01],[-.082,.068,.077,.013],
-  [-.027,rear?.11:.092,rear?.152:.111,.019],
-  [.045,rear?.12:.092,rear?.155:.112,.016],
-  [.107,rear?.11:.081,rear?.143:.098,.009],
-  [.18,rear?.085:.066,rear?.103:.076,.001],
-  [.245,.059,.065,-.001],[.278,.054,.058,0],[.31,.051,.053,.003],
-  [.364,.047,.052,rear?.012:-.004],[.419,.041,.043,.009],
-  [.475,.037,.038,.005],[.509,.037,.042,rear?.008:0],
-  [.533,.034,.037,.004],[.568,.035,.037,0],
-  [.59,.043,.05,-.009],[.608,.052,.067,-.022],
-  [.628,.058,.084,-.038],[.649,.055,.083,-.039],
-  [.664,.041,.063,-.038],[.666,.003,.003,-.039]]
+  [-.186,.009,.028,0],[-.155,.046,.096,.003],
+  [-.112,rear?.072:.061,rear?.139:.125,.008],
+  [-.057,rear?.093:.073,rear?.166:.128,.01],
+  [.014,rear?.101:.075,rear?.156:.129,.013],
+  [.084,rear?.09:.071,rear?.142:.115,.021],
+  [.149,rear?.078:.061,rear?.115:.094,.021],
+  [.207,rear?.073:.052,rear?.088:.075,.012],
+  [.247,rear?.059:.048,rear?.07:.062,.002],
+  [.276,.049,.056,0],[.305,.046,.054,.003],
+  [.351,rear?.045:.039,rear?.056:.047,.007],
+  [.407,.036,.042,.006],[.463,.032,.034,.004],
+  [.497,.035,.038,rear?.012:0],[.516,.035,.04,rear?.012:0],
+  [.539,.031,.032,.003],[.574,.03,.034,-.002],
+  [.595,.036,.045,-.009],[.611,.045,.059,-.021],
+  [.631,.05,.074,-.033],[.651,.05,.074,-.035],
+  [.664,.037,.057,-.035],[.666,.003,.003,-.035]]
  const pos=[],idx=[],color=[],joints=[],weights=[],sides=24
  const base=new T.Color(fur),ivory=new T.Color(0xf3eee6)
  for(let j=0;j<profile.length;j++){
@@ -373,14 +381,39 @@ function canineLeg(body,a,z,fur){
    // Fan the toes out from the wrist and furrow the front of the paw.
    const pad=T.MathUtils.smoothstep(h,.584,.634)
    const split=pad*clamp01(-sin(t)*2)*Math.pow(.5+.5*cos(12*(t-1.5*PI)),4)
-   pos.push(a*.148+dist*(1+.12*pad),-.018-h-.004*split,z+depth+offset-.009*pad+.012*split)
-   joints.push(0,1,2,3);weights.push(1-b1,b1-b2,b2-b3,b3)
-   const whiteEdge=(rear?.188:.14)+.041*cos(t*2+.4)+.023*sin(t*3)+.011*a
-   const col=base.clone().lerp(ivory,T.MathUtils.smoothstep(h,whiteEdge-.09,whiteEdge+.068))
+   const upper=1-T.MathUtils.smoothstep(h,-.082,.24)
+   const inset=upper*(rear?.043:.038)+.04*(1-T.MathUtils.smoothstep(h,-.18,-.075))
+   pos.push(a*(.148-inset)+dist*(1+.105*pad),-.018-h-.004*split,z+depth+offset-.009*pad+.012*split)
+   // The upper rings share the rib cage frame. Rotation transfers down
+   // the muscle into the moving humerus or femur before the elbow or knee.
+   const fixed=1-T.MathUtils.smoothstep(h,-.084,.163)
+   if(fixed>0){joints.push(4,0,1,2);weights.push(fixed,1-fixed,0,0)}
+   else{joints.push(0,1,2,3);weights.push(1-b1,b1-b2,b2-b3,b3)}
+   const whiteEdge=(rear?.092:.049)+.05*sin(t+.6)+.017*cos(4*t)+.008*a
+   const col=base.clone().lerp(new T.Color(0x97a2b6),.156).lerp(ivory,T.MathUtils.smoothstep(h,whiteEdge-.136,whiteEdge+.154))
    col.multiplyScalar(h>.65?.47:.96+.04*cos(t)-.35*split)
    color.push(col.r,col.g,col.b)
    const u=j*sides+k,v=j*sides+(k+1)%sides
    if(j)idx.push(u-sides,v-sides,u,u,v-sides,v)
+  }
+ }
+ // Short feathering grows from the moving skin. Each triangle inherits
+ // its root's bone weights so the fur follows the forearm and hock.
+ const coatStart=pos.length/3
+ for(let i=0;i<410;i++){
+  const j=2+(i*13%12),k=(17*i+Math.floor(i/12))%sides
+  const t=2*PI*k/sides,u=j*sides+k,v=j*sides+(k+1)%sides
+  const amount=(i*.61803399)%1
+  const len=(.014+.025*((i*.379)%1))*(j>8?.52:1)
+  const x=pos[3*u]+(pos[3*v]-pos[3*u])*amount
+  const y=pos[3*u+1],depth=pos[3*u+2]+(pos[3*v+2]-pos[3*u+2])*amount
+  const id=pos.length/3
+  pos.push(x-.003*sin(t),y,depth+.003*cos(t),x+.003*sin(t),y,depth-.003*cos(t),
+   x+len*.29*cos(t),y-len,depth+len*(.35+.4*sin(t)))
+  idx.push(id,id+1,id+2)
+  for(let l=0;l<3;l++){
+   for(let b=0;b<4;b++){joints.push(joints[4*u+b]);weights.push(weights[4*u+b])}
+   for(let c=0;c<3;c++)color.push(color[3*u+c]*(l===2?1.08:.95))
   }
  }
  const geo=new T.BufferGeometry()
@@ -390,16 +423,21 @@ function canineLeg(body,a,z,fur){
  geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(joints,4))
  geo.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4))
  geo.computeVertexNormals()
+ const normals=geo.attributes.normal
+ for(let i=0;i<410;i++){
+  const u=(2+i*13%12)*sides+(17*i+Math.floor(i/12))%sides
+  for(let l=0;l<3;l++)normals.copyAt(coatStart+i*3+l,normals,u)
+ }
  const skin=new T.SkinnedMesh(geo,legMaterial)
  skin.frustumCulled=false
- const bones=[0,1,2,3].map(()=>new T.Bone())
+ const bones=[0,1,2,3,4].map(()=>new T.Bone())
  const [leg,shin,paw,foot]=bones
  leg.position.set(a*.148,-.018,z)
  shin.position.y=-.275;paw.position.y=-.235;foot.position.y=-.116
- skin.add(leg);leg.add(shin);shin.add(paw);paw.add(foot)
+ skin.add(leg,bones[4]);leg.add(shin);shin.add(paw);paw.add(foot)
  body.add(skin);skin.updateWorldMatrix(true,true)
  skin.bind(new T.Skeleton(bones))
- coat(leg,fur,0,-.062,.016,rear?.238:.18,.315,rear?.305:.225,420,-.49)
+
  return {leg,shin,paw,foot}
 }
 
@@ -499,8 +537,8 @@ function huskyHead(body,index,fur){
    const a=k%4,row=Math.floor(k/4)
    part(head,0x897872,side*(.069+.003*a-.004*row),-.057-.014*row+.003*a,-.331+.018*a+.009*row,.006,.005,.006,oval)
   }
-  const eye=group(head,side*.08,.052,-.157)
-  eye.rotation.y=-side*.55;eye.rotation.z=side*.3
+  const eye=group(head,side*.083,.052,-.164)
+  eye.rotation.y=-side*.69;eye.rotation.z=side*.3
   const almond=oval.clone(),vertices=almond.attributes.position
   for(let k=0;k<vertices.count;k++)vertices.setY(k,vertices.getY(k)*(1-.89*abs(vertices.getX(k))))
   almond.computeVertexNormals()
@@ -559,7 +597,7 @@ function rigBack(body,brush=false){
    }
    const hips=T.MathUtils.smoothstep(z,-.24,.34)
    const arch=Math.exp(-((z-.058)**2)*25)
-   bend[k+1]=.059*arch-.014*hips
+   bend[k+1]=.041*arch-.014*hips
    bend[k+2]=.012-.083*hips+.042*y*arch
    twist[k]=(.084-y)*(.9-1.9*hips)
    twist[k+1]=x*(1-2*hips)
@@ -576,22 +614,35 @@ for(let i=0;i<6;i++){
  let root=group(scene),body=group(root,0,.61,0),legs=[],fur=[0x242a35,0x747f8e,0x566374,0x181c25,0x353b49,0x8996a4][i]
  shadow(root,.71,1.36,.17)
 
- pelt(body,[[-.61,.12,.03,.045],[-.49,.14,.19,.205],[-.38,.103,.228,.254],[-.27,.042,.225,.267],[-.12,.012,.209,.233],[.08,.046,.164,.17],[.22,.046,.177,.182],[.32,.021,.207,.206],[.414,.018,.165,.17],[.489,.02,.055,.069],[.495,.024,.008,.01]],fur)
-
+ // Cross sections from breastbone to tail. Keep the topline almost
+ // level behind the withers and draw the flank up behind the last rib.
+ const stock=[1.035,1.01,.98,1.025,.955,.975][i]
+ const rib=[
+  [-.566,.036,.016,.051],[-.529,.048,.109,.134],
+  [-.46,.067,.166,.212],[-.37,.059,.193,.249],
+  [-.29,.023,.199,.252],[-.202,.004,.194,.247],
+  [-.105,.001,.183,.23],[.001,.021,.165,.201],
+  [.10,.047,.143,.173],[.172,.059,.142,.162],
+  [.245,.05,.165,.171],[.306,.038,.18,.175],
+  [.373,.021,.176,.164],[.438,.006,.145,.136],
+  [.485,-.006,.089,.093],[.507,-.012,.009,.019]
+ ].map(([z,y,w,h])=>[z,y,w*stock,h*(.5+.5*stock)])
+ pelt(body,rib,fur)
  const {head,eyes,ears,jaw,tongue}=huskyHead(body,i,fur)
+ head.scale.set(.853,.88,.844)
  const shape=[
   [.98,.98,1.01,1.039,.28],[1.02,.96,.97,.979,.56],
   [.99,1.04,1.03,.957,.4],[.96,.98,1,1.027,.35],
   [1.05,1.02,1.045,.966,.52],[.98,.985,1,1.018,.23]
  ][i]
- root.scale.set(shape[0],shape[1],shape[2])
+ root.scale.set(shape[0],shape[1],shape[2]*1.045)
  for(let a of [-1,1]){
  // Padded X-back webs converge at the tug loop above the base of the tail.
 
- ribbon(body,[[a*.216,.131,-.343],[a*.201,.097,-.443],[a*.155,.011,-.49],[a*.085,-.037,-.518],[0,-.061,-.519]],i<2?0xaa381e:0x34495b)
- const web=[[a*.215,.003,-.35],[a*.215,.139,-.27],[a*.163,.202,-.19],[a*.083,.239,-.113],[0,.229,-.026],[-a*.092,.193,.077],[-a*.168,.127,.193],[-a*.186,.119,.304],[-a*.134,.134,.389],[0,.128,.477]]
- ribbon(body,web,i<2?0xbb4228:i<4?0x285765:0xc55731)
- ribbon(body,[[a*.214,.064,-.282],[a*.187,.205,-.3],[a*.108,.315,-.338],[0,.355,-.36]],0x572829)
+ ribbon(body,[[a*.195,.081,-.35],[a*.175,.055,-.435],[a*.138,.004,-.49],[a*.081,-.021,-.532],[0,-.037,-.551]],i<2?0xaa381e:0x34495b)
+ const web=[[a*.196,-.012,-.355],[a*.196,.103,-.278],[a*.153,.163,-.192],[a*.087,.209,-.105],[0,.224,-.025],[-a*.083,.193,.077],[-a*.145,.119,.193],[-a*.16,.115,.30],[-a*.117,.122,.403],[0,.104,.47]]
+ ribbon(body,web.map(([x,y,z])=>[x*stock,y,z]),i<2?0xbb4228:i<4?0x285765:0xc55731)
+ ribbon(body,[[a*.194,.046,-.272],[a*.174,.19,-.321],[a*.105,.274,-.34],[0,.309,-.365]],0x572829)
  for(let z of [-.31,.31]){
  const {leg,shin,paw,foot}=canineLeg(body,a,z,fur)
  let contact=new T.Mesh(shadowPlane,new T.MeshBasicMaterial({map:soft,color:0x364461,transparent:true,depthWrite:false,opacity:.64}))
@@ -600,8 +651,8 @@ for(let i=0;i<6;i++){
  }}
 
  const throat=group(body,0,.117,-.34)
- pelt(throat,[[-.38,0,.065,.073],[-.286,0,.157,.164],[-.186,0,.182,.194],[-.103,0,.201,.207],[.006,0,.163,.197]],fur)
- const tug=group(body,0,.126,.485)
+ pelt(throat,[[-.37,0,.043,.06],[-.28,.008,.127,.137],[-.193,.012,.147,.162],[-.113,.008,.164,.18],[-.054,-.009,.179,.183],[.034,-.027,.134,.145]],fur)
+ const tug=group(body,0,.104,.47)
  part(tug,brass,0,0,0,1,1,1,new T.TorusGeometry(.023,.005,6,12)).rotation.x=PI/2
  let tail=group(body,0,.063,.409)
  pelt(tail,[[0,0,.048,.047],[.066,.054,.074,.079],[.15,.116,.081,.09],[.236,.15,.098,.097],[.34,.157,.086,.089],[.446,.133,.062,.066],[.523,.096,.026,.035],[.564,.071,.002,.002]],fur,true)
@@ -1220,14 +1271,14 @@ function frame(now){
  for(const mesh of dog.backMeshes){
   mesh.morphTargetInfluences[0]=flex;mesh.morphTargetInfluences[1]=twist
  }
- body.position.y=.62+.008*rest*relaxed-.026*stride-.025*trot*cos(2*p-1.28)+drive*periodic(runPose.height,lap)
+ body.position.y=.648+.008*rest*relaxed-.054*stride-.025*trot*cos(2*p-1.28)+drive*periodic(runPose.height,lap)
  body.position.z=.013*flex
  body.rotation.x=.029*trot*sin(p-.7)+drive*periodic(runPose.pitch,lap)
  body.position.x=side*(.021*trot*sin(p-.67)+.012*run*sin(p+.4))
  body.rotation.y=.036*sin(p-.36)*stride*side
  body.rotation.z+=.028*sin(p+.46)*stride*side
  tail.position.set(-.02*twist,.063-.012*flex,.409-.071*flex)
- dog.tug.position.set(.043*twist,.126-.014*flex,.485-.071*flex)
+ dog.tug.position.set(.043*twist,.104-.014*flex,.47-.071*flex)
  tail.rotation.y=(.19+relaxed*.24+glance*.28)*sin(clock*(2.1+.24*i)+i)+.21*sin(p-1.34)*stride*side+side*.26
  tail.rotation.x=-.04+dog.shape[4]*.47+.21*stride+.18*sin(p-1.47)*stride+.115*cos(clock*2.5+i)-.31*body.rotation.x
  // The plume trails pelvic roll and follows through as the dog turns.
@@ -1235,8 +1286,8 @@ function frame(now){
   mesh.morphTargetInfluences[0]=stride*.62*cos(p-1.49)+.24*rest
   mesh.morphTargetInfluences[1]=stride*.55*side*sin(p-2.4)+.26*sin(clock*2+i)-clamp(lean*.52,-.5,.5)*stride
  }
- const neckReach=.21+.097*stride+.068*sniff-.037*flex
- const rise=.192-.139*stride-.143*sniff+.009*rest*relaxed+.014*sin(2*p-.86)*trot+run*periodic(runPose.nod,lap)-body.rotation.x*.28
+ const neckReach=.226+.093*stride+.068*sniff-.037*flex
+ const rise=.184-.158*stride-.143*sniff+.009*rest*relaxed+.014*sin(2*p-.86)*trot+run*periodic(runPose.nod,lap)-body.rotation.x*.28
  dog.throat.position.z=-.34+.012*flex
  head.position.set(.022*stride*sin(p-.93)*side,.117+rise,dog.throat.position.z-neckReach)
  dog.throat.rotation.x=Math.atan2(rise,neckReach)
@@ -1280,7 +1331,7 @@ function frame(now){
   // reach past the landing point so the foot is sweeping back on contact.
   const recovery=-span*.5*cos(PI*swing)-(.079+.077*gallop)*sin(2*PI*swing)
     +gallop*lift*(rear?-.054:.055)
-  let reach=(cycle<=duty?planted:recovery)*stride+relaxed*(.042*sin(i*2+a+z*5))
+  let reach=(cycle<=duty?planted:recovery)*stride+relaxed*((rear?-.048:.015)+.035*sin(i*2+a+z*5))
   const track=foot.userData
   // Hind paws pass outside the forelegs as the spine gathers.
   const width=a*(.148+run*(rear?.024:-.021)*Math.max(0,flex))
@@ -1308,8 +1359,10 @@ function frame(now){
   // In extension the pastern lines up with the reaching leg. During
   // recovery the carpus folds first and the toes trail the wrist.
   const stretch=clamp(reach*2.25,-.92,.92)
-  const ankle=(rear?.29:-.015)*(1-.74*stride)+stretch*(rear?.83:.98)+stride*fold*(rear?.44:-.72)
+  const ankle=(rear?.14:-.055)*(1-.74*stride)+stretch*(rear?.83:.98)+stride*fold*(rear?.44:-.72)
   const sweep=(rear?-.071*flex:.012*flex)-reach*(rear?.122:.167)
+  const anchor=leg.parent.skeleton.bones[4]
+  anchor.position.set(-.014*twist,rear?-.01*flex:0,rear?-.068*flex:.012*flex)
   leg.position.z=z+sweep
   const height=body.position.y-.018+body.rotation.z*a*.148-body.rotation.x*leg.position.z
   const lx=lateral*root.scale.x,lz=(z-reach-.03)*root.scale.z
@@ -1428,8 +1481,12 @@ function frame(now){
   o.scale.setScalar(.62+u*2.7)
   o.material.opacity=.49*(1-u)
  })
- const start=Math.max(0,Math.floor((s+(freeLook?-90:5))*2))
- trailGeo.setDrawRange(start*rowIndices,264*rowIndices)
+ // Anchor both limits independently to the camera. In orbit the far
+ // edge in either direction is past 99.9% atmospheric extinction.
+ const cameraRow=-2*camera.position.z-firstSnowRow
+ const start=Math.max(0,Math.floor(cameraRow-(freeLook?308:38)))
+ const end=Math.min(snowRows,Math.ceil(cameraRow+308))
+ trailGeo.setDrawRange(start*rowIndices,(end-start)*rowIndices)
 
  for(let {center,mesh} of scenery)mesh.visible=center>s-(freeLook?160:85)&&center<s+154
  managePixels(cameraDt)
@@ -1444,4 +1501,5 @@ if(renderer.isWebGLRenderer)hint.innerHTML='Haw left · Gee right · Hold Hike t
 go.textContent='Start run →'
 go.disabled=false
 window.onerror=null
+
 
