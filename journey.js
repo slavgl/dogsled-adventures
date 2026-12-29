@@ -110,21 +110,28 @@ for(let side of [-1,1])beam(letter,0xb29978,[0,0,.009],[side*.21,.13,.009],.007)
 letter.visible=false
 let lastPost=null,sentTime=0,activePost
 function resetJourney(){
+ runnerMarks.reset()
  lastPost=activePost=null
  letter.visible=false
  for(const p of posts){p.sent=false;p.tick.classList.remove('sent');p.flag.rotation.z=-p.side*1.47}
 }
 function finishJourney(){
  const count=1+posts.filter(p=>p.sent).length
- let result=count+' of 3 delivered · '+Math.floor(time/60)+'m '+Math.floor(time%60)+'s'
+ const format=secs=>Math.floor(secs/60)+'m '+String(Math.floor(secs%60)).padStart(2,'0')+'s'
+ let result=count+' of 3 delivered · '+format(time)
+ Array.from($('#postmarks').children).forEach((el,i)=>{
+  const success=i===2||posts[i].sent
+  el.classList.toggle('inked',success)
+  el.setAttribute('aria-label',el.textContent+(success?' delivered':' missed'))
+ })
  try{
   const best=Number(localStorage.getItem('yukon-time-'+count))||Infinity
   if(time<best){
    localStorage.setItem('yukon-time-'+count,String(time))
    if(best!==Infinity)result+=' · New best'
-  }
+  }else result+=' · Best '+format(best)
  }catch{}
- hint.innerHTML=(count===3?'All mail delivered':'Welcome to Birch Lodge')+'<br>'+result
+ hint.innerHTML='<strong>'+(count===3?'All mail delivered':'Welcome to Birch Lodge')+'</strong>'+result
 }
 function deliver(){
  if(!activePost||activePost.sent||mode!=='running'||v!==0)return
@@ -135,7 +142,9 @@ function deliver(){
 deliveryBtn.onclick=deliver
 function updateJourney(dt){
  const now=weatherTime.value
+ flicker(now)
  animateOutposts(now,dt)
+ wildlife(dt,now)
  lake.material.color.setRGB(1-.87*polar.value,1-.78*polar.value,1-.6*polar.value)
  dogName.hidden=now>=petUntil||mode==='paused'||v>0
  lanterns.forEach((o,i)=>o.material.opacity=(.27+.42*polar.value)*(.92+.08*sin(now*5.7+i)))
@@ -206,5 +215,123 @@ function animateOutposts(now,dt){
  if(plane.visible)propeller.rotation.x+=dt*(4.1+1.8*sin(now*.74))
  for(let glow of signalLights)glow.material.opacity=.38+.41*polar.value
  rotatingLight.parent.visible=(now%1.62)<.16
+}
+// Twin compressions under the runners, following the sled through turns.
+const runnerMarks=(()=>{
+ const max=176,geo=new T.BufferGeometry(),points=new Float32Array(max*12),uv=[],indices=[]
+ const map=texture(64,(ctx,n)=>{
+  const edge=ctx.createLinearGradient(0,0,n,0)
+  for(let [at,color] of [[0,'#344f7e00'],[.25,'#2a385ea0'],[.55,'#5972a180'],[.72,'#aabde5aa'],[1,'#ffffff00']])edge.addColorStop(at,color)
+  ctx.fillStyle=edge;ctx.fillRect(0,0,n,n)
+ })
+ for(let i=0;i<max;i++){
+  for(let k of [0,2]){
+   const j=i*4+k
+   uv.push(0,0,1,0)
+   if(i)indices.push(j-4,j,j-3,j-3,j,j+1)
+  }
+ }
+ geo.setAttribute('position',new T.BufferAttribute(points,3).setUsage(T.DynamicDrawUsage))
+ geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(indices)
+ const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({map,transparent:true,opacity:.56,side:T.DoubleSide,depthWrite:false}))
+ mesh.frustumCulled=false;mesh.material.forceSinglePass=true;scene.add(mesh)
+ let count=0,px=0,pz=0
+ function reset(){count=0;geo.setDrawRange(0,0)}
+ reset()
+ function add(angle){
+  if(!renderer.isWebGLRenderer||count&&Math.hypot(x-px,s-pz)<.23)return
+  px=x;pz=s
+  if(count===max){points.copyWithin(0,12);count--}
+  let i=12*count++
+  for(let delta of [-.447,-.343,.343,.447]){
+   const X=x+delta*cos(angle)-.56*sin(angle),Z=-s+delta*sin(angle)+.56*cos(angle)
+   const edge=abs(X-path(-Z))
+   points[i++]=X;points[i++]=.009+.024*T.MathUtils.smoothstep(edge,2.31,3.8);points[i++]=Z
+  }
+  geo.attributes.position.needsUpdate=true;geo.setDrawRange(0,(count-1)*12)
+ }
+ return {add,reset}
+})()
+// The fox keeps its own clock once the leaders come into view.
+const foxHome=landmark(294,path(294)),fox=group(foxHome)
+const rustCoat=0xc84e16,soot=0x30202a
+part(fox,rustCoat,0,.46,0,.82,.35,.31,ball)
+part(fox,white,-.12,.407,0,.576,.295,.278,ball)
+part(fox,rustCoat,-.3,.561,0,.36,.47,.31,ball).rotation.z=.55
+const vixen=group(fox,-.423,.699,0)
+part(vixen,rustCoat,0,0,0,.34,.31,.323,ball)
+part(vixen,white,-.07,-.055,0,.31,.19,.315,ball)
+part(vixen,rustCoat,-.142,-.028,0,.32,.127,.166,ball)
+part(vixen,soot,-.285,-.027,0,.062,.057,.074,ball)
+const plume=group(fox,.31,.493,0)
+part(plume,rustCoat,.35,-.058,0,.84,.29,.284,ball).rotation.z=-.16
+part(plume,white,.696,-.124,0,.34,.17,.174,ball).rotation.z=-.26
+const foxFeet=[]
+for(let side of [-1,1]){
+ part(vixen,soot,.008,.141,side*.093,.115,.22,.136,cone).rotation.x=side*.25
+ part(vixen,rustCoat,-.014,.134,side*.083,.107,.206,.135,cone).rotation.x=side*.25
+ part(vixen,soot,-.099,.025,side*.109,.051,.037,.046,ball)
+ for(let a of [-1,1]){
+  const leg=group(fox,.263*a,.469,.089*side)
+  const ankle=group(leg,-.039*a,-.21,0)
+  part(leg,rustCoat,-.02*a,-.08,0,.17,.317,.133,ball).rotation.z=-.2*a
+  part(ankle,soot,0,-.113,0,.075,.249,.061,ball)
+  part(ankle,soot,-.022,-.225,0,.128,.061,.073,ball)
+  foxFeet.push({leg,ankle,a,side})
+ }
+}
+fox.scale.setScalar(1.15)
+batchParts(fox);batchParts(vixen);casts(fox)
+const foxShadow=group(foxHome);shadow(foxShadow,1.62,.61,.54)
+let crossing=-1
+function wildlife(dt,now){
+ if(s<240)crossing=-1
+ if(!foxHome.visible)return
+ if(s>265&&crossing<0)crossing=0
+ if(crossing>=0)crossing+=dt
+ const t=Math.max(0,crossing),distance=Math.min(13.1,t*6)
+ const run=T.MathUtils.smoothstep(t,0,.2)*(1-T.MathUtils.smoothstep(t,1.84,2.18))
+ const offset=5.87-distance
+ const phase=distance*2.87
+ const bank=.27*T.MathUtils.smoothstep(abs(offset),3.66,5.83)
+ const lift=run*.136*(.5+.5*sin(phase))
+ fox.position.set(offset,bank+lift,-distance*.14)
+ foxShadow.position.set(offset,bank+.018,-distance*.14)
+ fox.rotation.z=run*.147*cos(phase)
+ fox.rotation.y=-.14
+ vixen.rotation.y=(1-run)*(1.03+.21*sin(now*2))
+ vixen.rotation.z=-.08+.049*sin(now*2.8)
+ plume.rotation.z=.18*cos(phase-.7)*run-.18+.08*sin(now*1.54)
+ plume.rotation.y=.19*sin(now*2)
+ for(const {leg,ankle,a,side} of foxFeet){
+  const angle=phase+.34*side+PI*(a>0?1:0)
+  leg.rotation.z=run*.91*sin(angle)-a*.05
+  ankle.rotation.z=a*run*.81*(.5+.5*cos(angle))
+ }
+}
+// Brass storm lantern lashed to the front bow.
+const storm=group(sled,-.39,.478,-1.03)
+const flameLight=new T.PointLight(0xffb35a,0,3.7,1.45)
+flameLight.position.set(.04,.27,.02);storm.add(flameLight)
+const roundBase=new T.CylinderGeometry(.5,.5,1,16)
+part(storm,hide,0,.031,0,.169,.068,.164,roundBase)
+part(storm,brass,0,.072,0,.18,.023,.18,roundBase)
+part(storm,brass,0,.224,0,.18,.029,.18,roundBase)
+part(storm,0x452d24,0,.261,0,.154,.061,.15,cone)
+const burner=part(storm,0xffc355,0,.152,0,.117,.154,.117,roundBase)
+burner.material=new T.MeshBasicMaterial({color:0xffdc88})
+const flare=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xff963a,transparent:true,blending:T.AdditiveBlending,depthWrite:false}))
+flare.position.set(0,.155,.024);flare.scale.setScalar(.56);storm.add(flare)
+for(const k of [-1,1]){
+ part(storm,brass,k*.069,.161,0,.014,.191,.019)
+ for(const q of [-1,1])beam(storm,hide,[k*.05,.081,q*.05],[-k*.05,.219,q*.05],.006)
+}
+part(storm,brass,0,.269,0,1,1,1,new T.TorusGeometry(.038,.007,6,14))
+batchParts(storm)
+function flicker(now){
+ const f=.94+.036*sin(now*8.2)+.024*sin(now*13.1)
+ flameLight.intensity=(.094+.89*polar.value)*f
+ flare.material.opacity=(.33+.53*polar.value)*f
+ storm.rotation.z=.075*lean+.023*sin(phase)*Math.min(1,v*.25)
 }
 requestAnimationFrame(frame)
