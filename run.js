@@ -453,22 +453,44 @@ function huskyFace(look){
    // Soft occlusion at the stop, under each brow and beneath the muzzle.
    vec2 socketOffset=vec2(abs(q.x)-.081,q.y-.059);
    float browShade=exp(-dot(socketOffset*vec2(560.,1080.),socketOffset));
-   float bridge=exp(-abs(abs(q.x)-.069)*64.)*smoothstep(.115,.2,-q.z);
+   float bridge=exp(-abs(abs(q.x)-.069)*77.)*smoothstep(.145,.225,-q.z);
    float chin=1.-smoothstep(-.108,-.008,q.y);
    float form=clamp(.54*up+.46*wrap,0.,1.);
    outgoingLight*=mix(vec3(.53,.615,.75),vec3(1.09,1.032,.983),form);
-   outgoingLight*=1.-.34*browShade-.18*bridge-.25*chin;
+   outgoingLight*=1.-.22*browShade-.135*bridge-.25*chin;
    if(q.z<-.09 && abs(q.y-.055)<.054){
     vec2 lid=vec2((abs(q.x)-.081)/.0295,(q.y-.054)/.031);
-    lid.y-=lid.x*.112;
+    lid.y-=lid.x*.141;
+    // Short hairs fan out from the lid toward the temple. Feather the
+    // pigments along the growth direction instead of a round eye patch.
+    vec2 combAxis=vec2(lid.x,lid.y*1.44);
+    float arc=atan(combAxis.y,combAxis.x);
+    float orbitR=length(combAxis);
+    float thread=texture2D(fibres,vec2(arc*.159155+.018*orbitR,orbitR*.032)).g-.5;
+    float orbitMask=(1.-smoothstep(.72,1.73,orbitR))*(1.-smoothstep(-.123,-.09,q.z));
+    float sweep=lid.y-.23*lid.x+.23;
+    float templeMark=exp(-10.*sweep*sweep-4.*(lid.x-1.)*(lid.x-1.));
+    float inner=exp(-6.*(lid.x+.93)*(lid.x+.93)-12.*(lid.y+.18)*(lid.y+.18));
+    outgoingLight*=1.+orbitMask*(.29*thread-.43*templeMark-.31*inner);
+    float brow=exp(-6.*(lid.y-.93)*(lid.y-.93)-1.36*lid.x*lid.x);
+    outgoingLight+=vec3(.077,.064,.05)*brow*(1.-.65*coatNight)*(.75+thread);
+
     float edge=max(0.,1.-lid.x*lid.x);
     // The upper lid drapes across the iris and travels farther in a blink.
     float arch=pow(edge,.97);
-    float closed=-.107*arch;
-    float top=mix((.417-.096*lid.x)*arch,closed,look.x);
-    float bottom=mix(-(.355+.046*lid.x)*pow(edge,.81),closed,look.x);
+    float closed=-.087*arch;
+    float top=mix((.405-.079*lid.x)*arch,closed,look.x);
+    float bottom=mix(-(.34+.079*lid.x)*pow(edge,.94),closed,look.x);
     float fold=lid.y-top;
-    outgoingLight*=1.-.195*edge*exp(-41.*(fold-.146)*(fold-.146));
+    // A narrow lit lower rim, shaded lid crease and fine outer canthus.
+    float roll=bottom-lid.y;
+    float crease=fold-.233+.041*lid.x;
+    outgoingLight*=1.-edge*(.4*exp(-55.*crease*crease)+.25*exp(-36.*roll*roll));
+    outgoingLight+=vec3(.079,.062,.058)*edge*exp(-89.*(roll-.19)*(roll-.19))*(1.-.71*coatNight);
+    float tail=lid.y-.183*(lid.x-.96);
+    float corner=smoothstep(.71,.99,lid.x)*(1.-smoothstep(.96,1.34,lid.x+.079*thread));
+    outgoingLight*=1.-.82*corner*exp(-92.*tail*tail);
+    
     float d=max(max(lid.y-top,bottom-lid.y),abs(lid.x)-1.);
     float aa=.05;
     #ifdef GL_ES
@@ -476,20 +498,23 @@ function huskyFace(look){
      aa=clamp(.54*fwidth(d),.028,.22);
     #endif
     #endif
-    float line=(.042+.046*smoothstep(-.23,.17,lid.y))*(1.-smoothstep(.89,1.09,abs(lid.x)));
-    vec3 border=vec3(.017,.011,.014)*(.64+.5*up);
+    float line=(.058+.055*smoothstep(-.23,.17,lid.y))*(1.-smoothstep(.89,1.09,abs(lid.x)));
+    vec3 border=mix(vec3(.013,.009,.012),vec3(.065,.028,.021),inner)*(.64+.5*up);
+    border+=vec3(.04,.044,.056)*edge*exp(-470.*(roll-.025)*(roll-.025));
     outgoingLight*=1.-.25*exp(-5.*max(0.,d))*edge;
     outgoingLight=mix(outgoingLight,border,1.-smoothstep(line-aa,line+aa,d));
     if(d<aa){
      float side=sign(q.x);
-     vec2 iris=vec2(lid.x*side, lid.y+.112*lid.x)-vec2(look.y-.038*side,look.z);
+     vec2 iris=vec2(lid.x*side, lid.y+.141*lid.x)-vec2(look.y-.038*side,look.z);
      float radius=length(iris);
      float brown=look.w>.5?1.:look.w<-.5?step(0.,side):0.;
      if(look.w< -1.5)brown=1.-brown;
-     vec3 hue=mix(vec3(.339,.59,.858),vec3(.419,.132,.022),brown);
-     float rays=sin(atan(iris.y,iris.x)*37.+radius*7.);
+     vec3 hue=mix(vec3(.339,.59,.858),vec3(.457,.158,.032),brown);
+     float theta=atan(iris.y,iris.x);
+     float rays=.55*sin(theta*37.+radius*7.)+.45*sin(theta*61.-radius*5.);
+     rays*=1.-smoothstep(.05,.18,aa);
      vec3 glass=hue*(1.13+.14*rays+.16*sin(radius*31.)-.68*iris.y);
-     glass=mix(glass,vec3(.022,.017,.02),smoothstep(.452-aa,.548+aa,radius));
+     glass=mix(glass,mix(vec3(.036,.027,.025),vec3(.012,.01,.015),smoothstep(.78,1.,abs(lid.x))),smoothstep(.458-aa,.542+aa,radius));
      glass=mix(vec3(.004,.006,.011),glass,smoothstep(.278+.043*brown+.08*coatNight-aa,.303+.043*brown+.08*coatNight+aa,radius));
      glass*=.26+.74*smoothstep(.01,.294,top-lid.y);
      glass+=vec3(.089,.103,.124)*exp(-1100.*pow(abs(bottom+.059-lid.y),2.))*edge;
@@ -497,8 +522,10 @@ function huskyFace(look){
      glass*=1.-.39*coatNight;
      // A sky reflection over the pupil and a small glint on the cornea.
      vec2 h=iris-vec2(.122,.092)-eyeWorld.xy*.095;
-     glass+=vec3(.034,.061,.089)*exp(-19.*dot(h,h));
-     glass+=vec3(1.,.967,.865)*(1.-smoothstep(.067-aa,.091+aa,length(h)))*(.63+.46*exposure);
+     float reflection=smoothstep(.015,.21,iris.y+.23*iris.x*iris.x-.07*eyeWorld.y);
+     glass+=mix(vec3(.051,.075,.107),vec3(.033,.058,.104),coatNight)*reflection*exp(-3.*radius*radius);
+     glass+=vec3(.024,.041,.059)*exp(-24.*dot(h,h));
+     glass+=vec3(1.,.967,.865)*(1.-smoothstep(.067-aa,.091+aa,length(h)))*(.44+.38*exposure-.27*coatNight);
      glass+=vec3(.22,.27,.33)*exp(-240.*dot(h+vec2(.208,.056),h+vec2(.208,.056)));
      outgoingLight=mix(outgoingLight,glass,(1.-smoothstep(-aa,aa,d))*(1.-smoothstep(.81,1.,look.x)));
     }
@@ -561,7 +588,7 @@ function huskyHead(body,index,fur){
  [-.065,.033,.186,.161],[-.011,.035,.195,.165],[.047,.036,.19,.163],
  [.103,.027,.168,.145],[.149,.021,.123,.114],[.18,.016,.064,.073],[.198,.011,.001,.001]]
  const cap=new T.Color(fur),cream=new T.Color(0xfff6e4)
- const positions=[],colors=[],indices=[],n=72
+ const positions=[],colors=[],indices=[],n=96
  const rings=profile.length*5-4
  for(let j=0;j<rings;j++){
   const section=Math.min(profile.length-2,Math.floor(j/5)),fraction=j/5-section
@@ -586,9 +613,9 @@ function huskyHead(body,index,fur){
    const mask=Math.max(hood,blaze,temple,eyeRing*[.87,.26,.72,.98,.6,.36][index])
    const tint=cream.clone().lerp(cap,mask)
    const graphite=new T.Color(0x151c28)
-   tint.lerp(graphite,Math.max(eyeRing*.98,blaze*.74,mask*.38))
+   tint.lerp(graphite,Math.max(eyeRing*.77,blaze*.74,mask*.38))
    tint.lerp(cream,browPatch*.49)
-   tint.multiplyScalar(1-.32*eyeRing)
+   tint.multiplyScalar(1-.19*eyeRing)
    const cleft=Math.exp(-(X*X*41000+(z+.39)**2*2600))
    if(Y<-.049)tint.lerp(new T.Color(0x37232a),cleft*.86)
    const padLift=Math.exp(-((z+.35)**2)*410)
@@ -599,7 +626,10 @@ function huskyHead(body,index,fur){
    const socket=Math.exp(-((lateral-.081)**2*715+(Y-.055)**2*1530+(z+.154)**2*205))
    const ridge=Math.exp(-((lateral-.081)**2*460+(Y-.089)**2*1720+(z+.142)**2*170))
    const pad=Math.exp(-((Y+.061)**2*1250+(z+.321)**2*260))
-   positions.push(X*(1+.071*pad+.051*cheekBone-.185*T.MathUtils.smoothstep(-Y,.001,.112)),Y+.006*cleft-.003*browPatch-(.014+.014*Math.exp(-((z+.166)**2)*1040))*T.MathUtils.smoothstep(-Y,.012,.077)*T.MathUtils.smoothstep(z,-.229,-.17)*(1-T.MathUtils.smoothstep(z,-.132,-.06)),z+.021*socket-.022*ridge-.017*socket**5-.017*cheekBone+.005*cleft-.005*pad);colors.push(tint.r,tint.g,tint.b)
+   const ex=(lateral-.081)/.03,ey=(Y-.054-.141*(lateral-.081))/.031
+   const rim=ey-.4*(1-ex*ex)
+   const eyelid=z<-.09&&abs(ex)<1?.004*(1-ex*ex)*Math.exp(-18*rim*rim):0
+   positions.push(X*(1+.071*pad+.051*cheekBone-.185*T.MathUtils.smoothstep(-Y,.001,.112)),Y+.006*cleft-.003*browPatch-(.014+.014*Math.exp(-((z+.166)**2)*1040))*T.MathUtils.smoothstep(-Y,.012,.077)*T.MathUtils.smoothstep(z,-.229,-.17)*(1-T.MathUtils.smoothstep(z,-.132,-.06)),z+.018*socket-.016*ridge-.015*socket**5-eyelid-.017*cheekBone+.005*cleft-.005*pad);colors.push(tint.r,tint.g,tint.b)
    const a=n*j+k,b=n*j+(k+1)%n
    if(j)indices.push(a-n,b-n,a,b-n,b,a)
   }
@@ -627,6 +657,41 @@ function huskyHead(body,index,fur){
    surfaceNormals.push(nx,ny,nz)
    const frost=ny>.52&&Y>.065&&j%5===0?(k===2?.88:.21):0
    for(let c=0;c<3;c++)fibres.push(colors[id*3+c]*shade*(1-frost)+frost)
+  }
+ }
+ // Scatter fine tapered guard hairs on the mesh itself, keeping the
+ // opening clear throughout the blink. Comb outward along the orbital rim.
+ const facePos=geo.attributes.position,faceColor=geo.attributes.color
+ const root=new T.Vector3(),normalAt=new T.Vector3(),tangent=new T.Vector3()
+ const acrossHair=new T.Vector3(),sample=new T.Vector3(),tip=new T.Vector3()
+ for(let j=0;j<indices.length;j+=3){
+  const id=indices[j]
+  if(facePos.getZ(id)>-.095||facePos.getZ(id)<-.21||facePos.getY(id)<-.008||facePos.getY(id)>.14)continue
+  normalAt.fromBufferAttribute(normals,id)
+  for(let k=0;k<3;k++){
+   let a=vary(),b=vary()
+   if(a+b>1){a=1-a;b=1-b}
+   root.fromBufferAttribute(facePos,id).multiplyScalar(1-a-b)
+   root.addScaledVector(sample.fromBufferAttribute(facePos,indices[j+1]),a)
+   root.addScaledVector(sample.fromBufferAttribute(facePos,indices[j+2]),b)
+   const dx=(abs(root.x)-.081)/.031,dy=(root.y-.054)/.031-.141*dx
+   const r=Math.hypot(dx,1.73*dy)
+   if(r<1.015||r>2.25-.39*vary())continue
+   const side=Math.sign(root.x),dust=vary()
+   tangent.set(side*(.46+.54*dx/r),dy*1.41/r+.23*(vary()-.5),.26)
+   tangent.addScaledVector(normalAt,-tangent.dot(normalAt)).normalize()
+   acrossHair.crossVectors(normalAt,tangent).normalize().multiplyScalar(.00034+.00042*vary())
+   tip.copy(root).addScaledVector(tangent,.002+.0055*vary()).addScaledVector(normalAt,.0008+.0011*vary())
+   root.addScaledVector(normalAt,.00035)
+   const tint=new T.Color().fromBufferAttribute(faceColor,id)
+   tint.multiplyScalar(.69+.44*dust).lerp(cap,.28*T.MathUtils.smoothstep(1.75-r,0,.62))
+   for(const dir of [-1,1,0]){
+    if(!dir){sample.copy(tip);tint.lerp(cream,.089)}
+    else sample.copy(root).addScaledVector(acrossHair,dir)
+    fuzz.push(sample.x,sample.y,sample.z)
+    fibres.push(tint.r,tint.g,tint.b)
+    surfaceNormals.push(normalAt.x,normalAt.y,normalAt.z)
+   }
   }
  }
  // Fine tapered whiskers in two uneven rows, swept back along the cheek.
@@ -1591,7 +1656,7 @@ function frame(now){
  const watch=relaxed*(.08*Math.tanh(4*sin(clock*1.39+i))+.026*sin(clock*3.1+i))
  dog.eyes.x=tension+(1-tension)*blink
  dog.eyes.y=watch+clamp((angle-ahead.a)*1.8,-.18,.18)*stride
- dog.eyes.z=.022*rest*relaxed-.038*stride-.02
+ dog.eyes.z=.019*rest*relaxed-.021*stride+.014
  for(let j=0;j<2;j++){
   const twitch=Math.exp(-(((clock+i*1.31+j*.37)%(4.6+.27*i)-.34)**2)*61)
   dog.ears[j].rotation.y=(j?1:-1)*(-.17-.38*twitch-.11*alert+.074*sin(clock*2.4+i+j))-.23*head.rotation.y
