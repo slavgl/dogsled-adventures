@@ -1,0 +1,1195 @@
+const white=0xfff8eb,red=0xf34521,wood=0x95472b
+const sled=group(scene)
+
+// Laminated runners and bow, rawhide bindings, slatted cargo bed.
+const ash=0xcf8343,hide=0x542c20,brass=0xe6af51,canvasGreen=0x265158
+function tube(color,radius,...coords){
+ const curve=new T.CatmullRomCurve3(coords.map(v=>new T.Vector3(...v)))
+ return part(sled,color,0,0,0,1,1,1,new T.TubeGeometry(curve,20,radius,7,false))
+}
+shadow(sled,1.42,2.9,.23)
+for(let a of [-1,1]){
+ let X=a*.395
+ tube(ash,.038,[X,.06,1.68],[X,.06,-.73],[X,.09,-1.14],[X*.95,.22,-1.41],[X*.9,.47,-1.55])
+ tube(wood,.026,[X,.51,.75],[X,.47,-.55],[X,.45,-1.25],[X*.78,.48,-1.52],[0,.49,-1.59])
+ tube(ash,.023,[X,.08,.78],[X,.52,.72],[X,.87,.54],[X*.9,.94,.52])
+ for(let z of [-.92,-.1,.66]){
+  part(sled,wood,X,.28,z,.047,.42,.045)
+  for(let y of [.21,.46])part(sled,0xf7cd94,X,y,z,.066,.068,.073)
+ }
+ for(let z of [-.91,-.09]){
+  tube(hide,.01,[X,.24,z],[X,.45,z+.39],[X,.24,z+.75])
+ }
+}
+for(let i=-3;i<=3;i++)part(sled,ash,i*.098,.222,-.21,.085,.037,1.92)
+for(let z of [-.92,-.1,.66])part(sled,hide,0,.19,z,.91,.066,.07)
+tube(wood,.038,[-.37,.94,.52],[0,.966,.525],[.37,.94,.52])
+tube(hide,.046,[-.27,.95,.52],[0,.968,.525],[.27,.95,.52])
+for(let a of [-1,1]){
+ tube(brass,.046,[a*.27,.95,.52],[a*.285,.95,.52],[a*.30,.95,.52])
+ tube(hide,.013,[a*.34,.48,-1.47],[0,.43,-1.8])
+}
+// Shaped canvas mail pack and rolled wool blanket.
+const pack=new T.SphereGeometry(.5,32,20),verts=pack.attributes.position
+for(let i=0;i<verts.count;i++){
+ let shape=n=>.5*Math.sign(n)*Math.abs(2*n)**.42
+ verts.setXYZ(i,shape(verts.getX(i)),shape(verts.getY(i)),shape(verts.getZ(i)))
+}
+pack.computeVertexNormals()
+part(sled,canvasGreen,0,.408,-.49,.68,.345,1.12,pack)
+for(let z of [-.82,-.18]){
+ part(sled,hide,0,.41,z,.694,.368,.064,pack)
+ part(sled,brass,.14,.60,z,.079,.012,.08)
+ part(sled,hide,.14,.609,z,.052,.01,.05)
+}
+const roll=new T.CylinderGeometry(.143,.143,.67,24).rotateZ(PI/2)
+part(sled,0x9e3828,0,.398,.291,1,1,1,roll)
+for(let a of [-1,1]){
+ for(let [tint,d,w] of [[hide,.205,.049],[0xffcb8a,.278,.02],[0xffcb8a,.311,.009]]){
+ part(sled,tint,a*d,.398,.291,w/.67,1.035,1.035,roll)
+ }}
+const grain=texture(256,(ctx,n)=>{
+ ctx.fillStyle='#fff1dd';ctx.fillRect(0,0,n,n)
+ for(let i=0;i<360;i++){
+ ctx.fillStyle=rand()<.5?'#49180a55':'#ffc07960'
+ ctx.fillRect(rand()*n,rand()*n,rand()*110,rand()*2)
+ }
+})
+mats[wood].map=grain
+const leather=texture(256,(ctx,n)=>{
+ ctx.fillStyle='#ffe7bd';ctx.fillRect(0,0,n,n)
+ for(let i=0;i<21000;i++){
+ ctx.fillStyle=rand()<.5?'#35140144':'#fff9df42'
+ ctx.fillRect(rand()*n,rand()*n,1.4,1.4)
+ }
+})
+mats[canvasGreen].map=leather
+
+
+// The dispatch bag carries the same mountain mark as the post office.
+const badge=texture(384,(ctx,n)=>{
+ ctx.fillStyle='#edd5a4';ctx.fillRect(0,0,n,n)
+ ctx.strokeStyle='#382f2b';ctx.lineWidth=7;ctx.strokeRect(17,17,350,350)
+ ctx.lineWidth=3;ctx.setLineDash([10,6]);ctx.strokeRect(30,30,324,324)
+ ctx.setLineDash([]);ctx.lineWidth=10
+ ctx.beginPath();ctx.moveTo(64,169);ctx.lineTo(144,81);ctx.lineTo(182,131);ctx.lineTo(226,57);ctx.lineTo(319,169);ctx.closePath();ctx.stroke()
+ ctx.fillStyle='#322d27';ctx.textAlign='center';ctx.font='bold 66px Georgia';ctx.fillText('YUKON',192,248)
+ ctx.font='bold 40px Georgia';ctx.fillStyle='#913a2d';ctx.fillText('P O S T',192,308)
+})
+badge.anisotropy=8
+const patch=new T.Mesh(new T.PlaneGeometry(.245,.245),new T.MeshLambertMaterial({map:badge}))
+patch.rotation.x=-PI/2;patch.position.set(0,.588,-.5);sled.add(patch)
+const wool=texture(512,(c,n)=>{
+ c.fillStyle='#c04431';c.fillRect(0,0,n,n)
+ for(let i=0;i<2;i++){
+  for(let j=0;j<=512;j+=128){
+   c.fillStyle='#310e27a6';c.fillRect(j-17,0,34,n)
+   c.fillStyle='#132637bb';c.fillRect(j-27,0,5,n);c.fillRect(j+23,0,5,n)
+   c.fillStyle='#efb369bb';c.fillRect(j+59,0,4,n)
+   c.fillStyle='#ffe6b366';c.fillRect(j-1,0,3,n)
+  }
+  c.translate(n,0);c.rotate(PI/2)
+ }
+ for(let j=-n;j<n;j+=4){
+  c.strokeStyle='#f9dcc632';c.beginPath();c.moveTo(j,0);c.lineTo(j+n,n);c.stroke()
+ }
+})
+mats[0x9e3828].map=wool;mats[0x9e3828].color.setHex(0xffffff)
+mats[ash].map=grain
+mats[hide].map=leather
+mats[brass].emissive.setHex(0x512909)
+for(let a of [-1,1]){
+ for(let i=0;i<9;i++){
+  const x=a*(.036+i*.026)
+  part(sled,0x2a1615,x,.968-.016*(x/.27)**2,.524,1,1,1,new T.TorusGeometry(.046,.0025,5,12)).rotation.y=PI/2+.12
+ }
+ for(let j=0;j<3;j++){
+  const X=a*.397,Z=-.92+.79*j
+  for(let k=0;k<3;k++)part(sled,0xeacb9e,X,.457+k*.014,Z,1,1,1,new T.TorusGeometry(.047,.008,4,9)).rotation.x=PI/2
+ }
+ tube(0xb9925d,.009,[a*.28,.54,-.84],[a*.284,.563,-.5],[a*.27,.562,-.15])
+}
+// Batch rigid pieces once, leaving the shoulders, hocks and rope ends independent.
+function batchParts(root){
+ const buckets=new Map()
+ for(const piece of root.children){
+  if(piece.isSkinnedMesh||!piece.isMesh||piece.material.transparent||piece.children.length||piece.material.vertexColors)continue
+  let set=buckets.get(piece.material)||[]
+  set.push(piece);buckets.set(piece.material,set)
+ }
+ for(let [mat,parts] of buckets){
+  if(parts.length<2)continue
+  const geo=new T.BufferGeometry(),data={position:[],normal:[],uv:[]},indices=[]
+  for(let piece of parts){
+   piece.updateMatrix()
+   let temp=piece.geometry.clone().applyMatrix4(piece.matrix),offset=data.position.length/3
+   for(let name in data)data[name].push(...temp.attributes[name].array)
+   for(let n of temp.index.array)indices.push(offset+n)
+   root.remove(piece);temp.dispose()
+  }
+  for(let name in data)geo.setAttribute(name,new T.Float32BufferAttribute(data[name],name==='uv'?2:3))
+  geo.setIndex(indices);root.add(new T.Mesh(geo,mat))
+ }
+}
+batchParts(sled)
+batchParts(hut)
+
+// A crouched driver holds the bow handle. Feet and mitts remain on their
+// anchors while the torso leans into the bend.
+const musher=group(sled),jacket=0xbf4527,indigo=0x203044,leatherBoot=0x352c2e
+const torso=group(musher,0,.91,1.03),hood=group(torso,0,.595,-.143)
+const sleeves=[]
+for(const side of [-1,1]){
+ part(musher,leatherBoot,side*.382,.172,1.133,.157,.173,.326,pack)
+ part(musher,0x151a25,side*.382,.109,1.13,.167,.055,.347,pack)
+ part(musher,indigo,side*.32,.405,1.083,.192,.53,.215,ball).rotation.z=side*.3
+ part(musher,indigo,side*.218,.715,1.011,.223,.59,.267,ball).rotation.z=side*.39
+ part(musher,leatherBoot,side*.242,.995,.526,.139,.145,.176,pack)
+ const upper=part(musher,jacket,0,0,0,.187,.39,.186,ball)
+ const lower=part(musher,jacket,0,0,0,.16,.356,.17,ball)
+ sleeves.push({upper,lower,side})
+}
+part(torso,jacket,0,.215,-.06,.565,.684,.39,pack).rotation.x=-.24
+part(torso,indigo,0,.22,-.254,.028,.53,.024).rotation.x=-.24
+part(torso,0x302a2b,0,.015,-.025,.587,.074,.415,pack)
+part(torso,indigo,0,.463,-.117,.54,.182,.43,ball)
+part(hood,jacket,0,.056,.04,.454,.477,.438,ball)
+part(hood,0xf2c696,0,.045,-.071,.349,.355,.299,ball)
+part(hood,indigo,0,.038,-.206,.329,.106,.085,pack)
+part(hood,0x4e7686,0,.041,-.234,.291,.072,.056,pack)
+part(hood,indigo,0,-.064,-.15,.344,.147,.194,ball)
+for(let j=0;j<24;j++){
+ const t=PI*2*j/24
+ part(hood,j%2?0xb9885e:0xd3a977,.201*cos(t),.065+.21*sin(t),-.115,.119,.108,.135,ball)
+}
+batchParts(hood);batchParts(torso)
+function poseDriver(dt,turn){
+ const load=clamp(turn,-.73,.73)
+ torso.rotation.z+=(-load*.38-torso.rotation.z)*(1-Math.exp(-dt*5))
+ torso.rotation.x=(keys.ArrowDown?.11:-.018)+.019*sin(phase)
+ hood.rotation.y=-load*.7
+ for(const {side,upper,lower} of sleeves){
+  const top=new T.Vector3(side*.218,.418,-.102).applyEuler(torso.rotation).add(torso.position)
+  const wrist=new T.Vector3(side*.242,1,.52)
+  const elbow=top.clone().lerp(wrist,.51).add(new T.Vector3(side*.111,-.066,.075))
+  for(const [piece,a,b] of [[upper,top,elbow],[lower,elbow,wrist]]){
+   piece.position.copy(a).lerp(b,.5)
+   piece.scale.y=a.distanceTo(b)+.126
+   piece.quaternion.setFromUnitVectors(T.Object3D.DEFAULT_UP,b.clone().sub(a).normalize())
+  }
+ }
+}
+const dogs=[],ropes=[]
+// Anchor a flexible line to both ends. A damped midpoint carries inertia
+// in sled-relative space, so global forward motion cannot stretch the lines.
+function line(i,a,b,dt){
+ let cord=ropes[i]
+ if(!cord){
+  const geo=new T.BufferGeometry(),positions=new Float32Array(13*4*3),indices=[]
+  for(let j=0;j<12;j++)for(let k=0;k<4;k++){
+   const u=4*j+k,w=4*j+(k+1)%4
+   indices.push(u,w,w+4,u,w+4,u+4)
+  }
+  geo.setIndex(indices);geo.setAttribute('position',new T.BufferAttribute(positions,3))
+  const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({color:i<6?0x6d3427:0x332d32,side:T.DoubleSide}))
+  mesh.frustumCulled=false;scene.add(mesh)
+  cord=ropes[i]={mesh,positions,y:0,vy:0,x:0,vx:0}
+ }
+ const slack=1-Math.min(1,v*.31),brake=keys.ArrowDown?.11:0
+ const sag=-.022-slack*(i<6?.142:.196)-brake+.012*sin(phase*2+i)
+ const sway=clamp((heading-follow(7.4).a)*.063,-.08,.08)+.016*sin(phase+i)*Math.min(1,v/4)
+ for(let t=dt;t>0;t-=.012){
+  const h=Math.min(t,.012)
+  cord.vy+=((sag-cord.y)*125-13*cord.vy)*h;cord.y+=cord.vy*h
+  cord.vx+=((sway-cord.x)*88-10*cord.vx)*h;cord.x+=cord.vx*h
+ }
+ let radius=i<6?.009:.014,dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz)||1
+ for(let j=0;j<=12;j++){
+  let u=j/12,f=4*u*(1-u),X=a.x+u*dx+f*cord.x,Y=a.y+u*(b.y-a.y)+f*cord.y,Z=a.z+u*dz
+  for(let k=0;k<4;k++){
+   let n=(j*4+k)*3,side=radius*cos(k*PI/2)
+   cord.positions[n]=X+dz/len*side;cord.positions[n+1]=Y+radius*sin(k*PI/2);cord.positions[n+2]=Z-dx/len*side
+  }
+ }
+ cord.mesh.geometry.attributes.position.needsUpdate=true
+}
+// Fur follows the contours of the rib cage, loin, haunches and brush.
+function pelt(parent,profile,fur,brush=false){
+ const points=[],colors=[],idx=[],hairs=[],shades=[],norms=[],rows=30,cols=26
+ const dark=new T.Color(fur),light=new T.Color(0xf6f6f2)
+ function surface(t,a){
+  let u=Math.min(profile.length-1.00001,t*(profile.length-1)),i=Math.floor(u),f=u-i
+  let [z,y,w,h]=profile[i].map((n,k)=>n+(profile[i+1][k]-n)*f)
+  const mantle=dogs.length*.81
+  const mask=sin(a)+.071*sin(12*t+mantle)+.092*cos(a*5+t*9)+.053*sin(29*t+mantle)
+  const shoulder=.43*Math.exp(-((t-.19)**2)*135),breeches=.34*Math.exp(-((t-.84)**2)*96)
+  let m=brush?clamp01((t-.535)*7-.17*sin(a*4)-.22*sin(a)):T.MathUtils.smoothstep(.126-mask+shoulder+breeches,-.19,.43)
+  const grad=dark.clone()
+  const silver=.14*(1-Math.max(0,sin(a)))+.016*(1+sin(a*9+17*t))
+  grad.lerp(new T.Color(0x97a2b6),silver).lerp(light,m)
+  return [cos(a)*w,y+sin(a)*h,z,grad]
+ }
+ for(let j=0;j<=rows;j++)for(let k=0;k<cols;k++){
+  let [x,y,z,col]=surface(j/rows,2*PI*k/cols)
+  points.push(x,y,z);colors.push(col.r,col.g,col.b)
+  let a=j*cols+k,b=j*cols+(k+1)%cols
+  if(j<rows)idx.push(a,b,a+cols,b,b+cols,a+cols)
+ }
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.Float32BufferAttribute(points,3));geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ geo.setIndex(idx);geo.computeVertexNormals()
+ parent.add(new T.Mesh(geo,hairMaterial))
+ for(let j=0;j<(brush?1100:3200);j++){
+  let a=rand()*PI*2,t=rand(),[x,y,z,col]=surface(t,a)
+  const ruff=Math.exp(-((t-.23)**2)*65)
+  let l=(brush?.048:.025+ruff*.031+.021*t)*(.67+rand()*.78)
+  let w=.004+rand()*.006,U=cos(a),V=sin(a)
+  const lay=brush?.62:.35+.26*ruff
+  const twist=.13*sin(a*13+t*25)+.15*(rand()-.5)
+  hairs.push(x-w*V,y+w*U,z,x+w*V,y-w*U,z,x+(U*lay+twist*V)*l,y+(V*lay-.29-twist*U)*l,z+l)
+  col.multiplyScalar(.81+.36*rand())
+  for(let k=0;k<3;k++){const tip=k===2?1.17:.88
+   shades.push(col.r*tip,col.g*tip,col.b*tip);norms.push(U,V,.11)}
+ }
+ const tufts=new T.BufferGeometry()
+ for(let [name,data] of Object.entries({position:hairs,color:shades,normal:norms}))tufts.setAttribute(name,new T.Float32BufferAttribute(data,3))
+ parent.add(new T.Mesh(tufts,hairMaterial))
+}
+
+function ribbon(parent,points,color){
+ const curve=new T.CatmullRomCurve3(points.map(q=>new T.Vector3(...q)))
+ const pos=[],uv=[],indices=[]
+ for(let j=0;j<=26;j++){
+  const u=j/26,center=curve.getPoint(u),axis=curve.getTangent(u)
+  const normal=new T.Vector3(center.x,center.y-.04,Math.max(0,center.z-.32)).normalize()
+  const width=new T.Vector3().crossVectors(axis,normal).normalize()
+  for(const side of [-1,1]){
+   let v=center.clone().addScaledVector(width,side*.022).addScaledVector(normal,.009)
+   pos.push(v.x,v.y,v.z);uv.push((side+1)/2,u)
+  }
+  let a=j*2
+  if(j<26)indices.push(a,a+1,a+2,a+1,a+3,a+2)
+ }
+ const geo=new T.BufferGeometry()
+ geo.setIndex(indices);geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+ geo.computeVertexNormals()
+ parent.add(new T.Mesh(geo,new T.MeshLambertMaterial({color,side:T.DoubleSide,emissive:new T.Color(color).multiplyScalar(.19)})))
+}
+// Layer short tapered guard hairs over the saddle, ruff, haunches and brush.
+const hairMaterial=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+// Tufts use the outward normal of the underlying coat on either side.
+hairMaterial.onBeforeCompile=shader=>{
+ shader.uniforms.fibres={value:weatherNoise}
+ shader.vertexShader='varying vec3 hidePoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nhidePoint=position;')
+ shader.fragmentShader='varying vec3 hidePoint;uniform sampler2D fibres;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+   vec2 comb=vec2(hidePoint.x+hidePoint.y*.7,hidePoint.z-.26*hidePoint.y);
+   vec3 fibre=texture2D(fibres,comb*vec2(.91,.19)).rgb;
+   float sheen=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),3.);
+   outgoingLight*=.84+.32*fibre.r;
+   outgoingLight+=vec3(.13,.092,.071)*sheen*(.67+.4*fibre.b);
+   #include <opaque_fragment>
+ `)
+
+ shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',T.ShaderChunk.normal_fragment_begin.replace(/normal \*= faceDirection;/g,''))
+}
+function coat(parent,color,cx,cy,cz,w,h,d,count,flow){
+ const positions=[],colors=[],normals=[]
+ let dark=new T.Color(color),cream=new T.Color(0xfff4e6)
+ for(let i=0;i<count;i++){
+ let a=rand()*PI*2,b=rand()*2-1,t=Math.sqrt(1-b*b),u=cos(a)*t,q=sin(a)*t
+ let x=cx+w*u*.49,y=cy+h*b*.49,z=cz+d*q*.49
+ let size=.013+rand()*.041,shade=dark.clone().lerp(cream,clamp01((-b-.12+rand()*.12)*2.6)).multiplyScalar(.65+rand()*.7)
+ positions.push(x-.013*q,y-.008,z+.013*u,x+.013*q,y+.008,z-.013*u,x+u*size*.44,y+size*(b*.46+flow),z+size*(q*.36+.61))
+ for(let j=0;j<3;j++){colors.push(shade.r,shade.g,shade.b);normals.push(u,b,q)}
+ }
+ let geo=new T.BufferGeometry()
+ for(let [key,arr] of Object.entries({position:positions,color:colors,normal:normals}))geo.setAttribute(key,new T.Float32BufferAttribute(arr,3))
+ parent.add(new T.Mesh(geo,hairMaterial))
+}
+
+// A single skinned sleeve per leg, including the pastern and toes. Each ring
+// blends the rotations on both sides of the joint rather than opening a seam.
+const legMaterial=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+function canineLeg(body,a,z,fur){
+ const rear=z>0
+ const profile=[
+  [-.116,.012,.015,.01],[-.082,.068,.077,.013],
+  [-.027,rear?.11:.092,rear?.152:.111,.019],
+  [.045,rear?.12:.092,rear?.155:.112,.016],
+  [.107,rear?.11:.081,rear?.143:.098,.009],
+  [.18,rear?.085:.066,rear?.103:.076,.001],
+  [.245,.059,.065,-.001],[.278,.054,.058,0],[.31,.051,.053,.003],
+  [.364,.047,.052,rear?.012:-.004],[.419,.041,.043,.009],
+  [.475,.037,.038,.005],[.509,.037,.042,rear?.008:0],
+  [.533,.034,.037,.004],[.568,.035,.037,0],
+  [.59,.043,.05,-.009],[.608,.052,.067,-.022],
+  [.628,.058,.084,-.038],[.649,.055,.083,-.039],
+  [.664,.041,.063,-.038],[.666,.003,.003,-.039]]
+ const pos=[],idx=[],color=[],joints=[],weights=[],sides=14
+ const base=new T.Color(fur),ivory=new T.Color(0xf3eee6)
+ for(let j=0;j<profile.length;j++){
+  const [h,w,d,offset]=profile[j]
+  const b1=T.MathUtils.smoothstep(h,.165,.361),b2=T.MathUtils.smoothstep(h,.446,.563),b3=T.MathUtils.smoothstep(h,.56,.644)
+  for(let k=0;k<sides;k++){
+   const t=k*PI*2/sides
+   let dist=w*cos(t),depth=d*sin(t)
+   pos.push(a*.148+dist,-.018-h,z+depth+offset)
+   joints.push(0,1,2,3);weights.push(1-b1,b1-b2,b2-b3,b3)
+   const whiteEdge=(rear?.188:.14)+.041*cos(t*2+.4)+.023*sin(t*3)+.011*a
+   const col=base.clone().lerp(ivory,T.MathUtils.smoothstep(h,whiteEdge-.09,whiteEdge+.068))
+   col.multiplyScalar(h>.65?.47:.96+.04*cos(t))
+   color.push(col.r,col.g,col.b)
+   const u=j*sides+k,v=j*sides+(k+1)%sides
+   if(j)idx.push(u-sides,v-sides,u,u,v-sides,v)
+  }
+ }
+ const geo=new T.BufferGeometry()
+ geo.setIndex(idx)
+ geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+ geo.setAttribute('color',new T.Float32BufferAttribute(color,3))
+ geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(joints,4))
+ geo.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4))
+ geo.computeVertexNormals()
+ const skin=new T.SkinnedMesh(geo,legMaterial)
+ skin.frustumCulled=false
+ const bones=[0,1,2,3].map(()=>new T.Bone())
+ const [leg,shin,paw,foot]=bones
+ leg.position.set(a*.148,-.018,z)
+ shin.position.y=-.275;paw.position.y=-.235;foot.position.y=-.116
+ skin.add(leg);leg.add(shin);shin.add(paw);paw.add(foot)
+ body.add(skin);skin.updateWorldMatrix(true,true)
+ skin.bind(new T.Skeleton(bones))
+ coat(leg,fur,0,-.062,.016,rear?.238:.18,.315,rear?.305:.225,420,-.49)
+ return {leg,shin,paw,foot}
+}
+
+// Build the muzzle, cheek ruffs and cap as one continuous profile.
+function huskyHead(body,index,fur){
+ const head=group(body,0,.24,-.525)
+ const ears=[],eyes=[]
+ const profile=[
+ [-.337,-.023,.052,.044],[-.309,-.032,.078,.063],
+ [-.253,-.03,.089,.078],[-.201,-.008,.112,.105],
+ [-.165,.012,.145,.135],[-.115,.025,.177,.169],
+ [-.048,.035,.194,.18],[.03,.042,.197,.177],
+ [.091,.033,.185,.168],[.143,.016,.151,.13],[.185,0,.075,.068],[.199,.005,.008,.007]]
+ const cap=new T.Color(fur),cream=new T.Color(0xfff6e4)
+ const positions=[],colors=[],indices=[],n=42
+ for(let j=0;j<profile.length;j++){
+  let [z,y,w,h]=profile[j]
+  for(let k=0;k<n;k++){
+   let u=k*2*PI/n,X=cos(u)*w,Y=y+sin(u)*h
+   const blaze=[.034,.051,.025,.022,.059,.038][index]
+   const bridge=(blaze+.028*cos(Y*17))*Math.max(0,1-(z+.16)*5)
+   const cheek=.018+.017*sin(X*13+index)*.25+.28*abs(X)
+   const mask=clamp01((Y-cheek+.041)*17)*clamp01((abs(X)-bridge+.012)*55)
+   const dark=Math.max(mask,clamp01((z+.135)*6.1)*clamp01((Y+.065)*9))
+   const tint=cream.clone().lerp(cap,dark)
+   positions.push(X,Y,z);colors.push(tint.r,tint.g,tint.b)
+   const a=n*j+k,b=n*j+(k+1)%n
+   if(j)indices.push(a-n,b-n,a,b-n,b,a)
+  }
+ }
+ const geo=new T.BufferGeometry()
+ geo.setIndex(indices)
+ geo.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+ geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.computeVertexNormals()
+ head.add(new T.Mesh(geo,hairMaterial))
+ const oval=new T.SphereGeometry(.5,16,10)
+ part(head,0x22202a,0,-.014,-.336,.134,.092,.083,oval)
+ part(head,0x3a2427,0,-.094,-.238,.16,.048,.18,oval)
+ const jaw=group(head,0,-.087,-.15)
+ part(jaw,0x32222a,0,-.01,-.069,.159,.055,.196,oval)
+ part(jaw,white,0,-.03,-.062,.155,.057,.19,oval)
+ part(jaw,0xd67880,0,-.005,-.159,.093,.027,.121,oval)
+ for(let side of [-1,1]){
+  part(head,0x100f18,.036*side,-.017,-.368,.032,.029,.017,oval)
+  const eye=group(head,side*.102,.056,-.186)
+  eye.rotation.y=-side*.49;eye.rotation.z=side*.19
+  part(eye,0x151823,0,0,0,.082,.05,.038,oval)
+  part(eye,index===1||index===4?0xd8974d:0x84c9e8,0,0,-.018,.041,.039,.014,oval)
+  part(eye,0x151825,0,.002,-.025,.022,.031,.011,oval)
+  part(eye,white,-.006,.009,-.031,.009,.009,.005,oval)
+  eyes.push(eye)
+  const ear=group(head,side*.116,.146,.018)
+  ear.scale.y=1.15+.09*sin(index)
+  const outer=new T.LatheGeometry([[.006,-.057],[.073,-.026],[.084,.015],[.063,.075],[.031,.143],[.01,.175],[.001,.179]].map(([x,y])=>new T.Vector2(x,y)),12)
+  part(ear,fur,0,0,0,1,1,.68,outer)
+  part(ear,0xf7e6cb,0,.02,-.022,.79,.78,.69,outer)
+  part(ear,0x925e60,0,.039,-.045,.52,.53,.38,outer)
+  ears.push(ear)
+  part(head,cream.getHex(),side*.148,-.002,.012,.109,.149,.219,oval).rotation.z=side*.45
+  coat(head,0xf6f2ec,side*.151,-.006,.04,.12,.18,.223,230,-.6)
+ }
+ batchParts(head)
+ return {head,eyes,ears,jaw}
+}
+function clamp01(n){return Math.min(1,Math.max(0,n))}
+for(let i=0;i<6;i++){
+ let root=group(scene),body=group(root,0,.61,0),legs=[],fur=[0x242a35,0x747f8e,0x566374,0x181c25,0x353b49,0x8996a4][i]
+ shadow(root,.71,1.36,.17)
+
+ pelt(body,[[-.61,.12,.03,.045],[-.49,.14,.19,.205],[-.38,.103,.228,.254],[-.27,.042,.225,.267],[-.12,.012,.209,.233],[.08,.046,.164,.17],[.22,.046,.177,.182],[.32,.021,.207,.206],[.414,.018,.165,.17],[.489,.02,.055,.069],[.495,.024,.008,.01]],fur)
+
+ const {head,eyes,ears,jaw}=huskyHead(body,i,fur)
+ const shape=[
+  [.98,.98,1.01,1.039,.28],[1.02,.96,.97,.979,.56],
+  [.99,1.04,1.03,.957,.4],[.96,.98,1,1.027,.35],
+  [1.05,1.02,1.045,.966,.52],[.98,.985,1,1.018,.23]
+ ][i]
+ root.scale.set(shape[0],shape[1],shape[2])
+ for(let a of [-1,1]){
+ // Padded X-back webs converge at the tug loop above the base of the tail.
+
+ ribbon(body,[[a*.216,.131,-.343],[a*.201,.097,-.443],[a*.155,.011,-.49],[a*.085,-.037,-.518],[0,-.061,-.519]],i<2?0xaa381e:0x34495b)
+ const web=[[a*.215,.003,-.35],[a*.215,.139,-.27],[a*.163,.202,-.19],[a*.083,.239,-.113],[0,.229,-.026],[-a*.092,.193,.077],[-a*.168,.127,.193],[-a*.186,.119,.304],[-a*.134,.134,.389],[0,.128,.477]]
+ ribbon(body,web,i<2?0xbb4228:i<4?0x285765:0xc55731)
+ ribbon(body,[[a*.214,.064,-.282],[a*.187,.205,-.3],[a*.108,.315,-.338],[0,.355,-.36]],0x572829)
+ for(let z of [-.31,.31]){
+ const {leg,shin,paw,foot}=canineLeg(body,a,z,fur)
+ let contact=new T.Mesh(shadowPlane,new T.MeshBasicMaterial({map:soft,color:0x364461,transparent:true,depthWrite:false,opacity:.64}))
+ contact.scale.set(.25,1,.36);root.add(contact)
+ legs.push({leg,shin,paw,foot,contact,a,z})
+ }}
+
+ const tug=group(body,0,.126,.485)
+ part(tug,brass,0,0,0,1,1,1,new T.TorusGeometry(.023,.005,6,12)).rotation.x=PI/2
+ let tail=group(body,0,.063,.409)
+ pelt(tail,[[0,0,.048,.047],[.066,.054,.074,.079],[.15,.116,.081,.09],[.236,.15,.098,.097],[.34,.157,.086,.089],[.446,.133,.062,.066],[.523,.096,.026,.035],[.564,.071,.002,.002]],fur,true)
+ batchParts(body);batchParts(head)
+ 
+ dogs.push({root,body,head,legs,tail,tug,eyes,ears,jaw,shape,steps:i*1.71,breathing:i*.83,speed:0})
+}
+const tempBreath=new T.Vector3()
+const breaths=dogs.map(()=>{
+ const sprite=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xfff4e7,transparent:true,depthWrite:false}))
+ scene.add(sprite);return sprite
+})
+// Pool a short-lived trail of prints. Each impression is made on contact.
+const printMap=texture(128,(c,n)=>{
+ for(let [x,y,w,h] of [[64,81,34,27],[30,53,10,15],[50,32,10,16],[77,31,10,17],[98,53,10,16]]){
+ c.fillStyle='#fff';c.beginPath();c.ellipse(x,y,w,h,0,0,7);c.fill()
+ }
+})
+const prints=new T.InstancedMesh(shadowPlane,new T.MeshBasicMaterial({map:printMap,color:0x6a799a,transparent:true,opacity:.32,depthWrite:false}),160)
+const stampMatrix=new T.Matrix4()
+let cursor=0
+prints.count=0;prints.frustumCulled=false;scene.add(prints)
+function stamp(foot,angle){
+ const position=foot.getWorldPosition(new T.Vector3())
+ position.y=.009
+ stampMatrix.makeRotationY(angle)
+ stampMatrix.scale(new T.Vector3(.155,1,.19));stampMatrix.setPosition(position)
+ prints.setMatrixAt(cursor,stampMatrix)
+ prints.count=Math.min(160,prints.count+1);cursor=(cursor+1)%160
+ prints.instanceMatrix.needsUpdate=true
+}
+// Throw powder at toe-off. Particles have independent trajectories in
+// world space and land behind the team instead of following the dogs.
+const spray=new Float32Array(3*360).fill(-30),velocities=new Float32Array(spray.length)
+let nextParticle=0
+function kick(origin,angle,amount,force){
+ for(let k=0;k<amount;k++){
+  let n=nextParticle*3
+  nextParticle=(nextParticle+1)%360
+  spray[n]=origin.x+(rand()-.5)*.126
+  spray[n+1]=.035+rand()*.045
+  spray[n+2]=origin.z+(rand()-.5)*.14
+  const speed=force*(.35+rand()*.95)
+  velocities[n]=-sin(angle)*speed+(rand()-.5)*1.3
+  velocities[n+1]=(.32+rand()*1.5)*force
+  velocities[n+2]=cos(angle)*speed
+ }
+}
+const sprayGeo=new T.BufferGeometry()
+sprayGeo.setAttribute('position',new T.BufferAttribute(spray,3))
+const powder=new T.Points(sprayGeo,new T.PointsMaterial({color:0xffffff,size:.071,map:soft,transparent:true,depthWrite:false,opacity:.84}))
+powder.frustumCulled=false;scene.add(powder)
+
+// Stable world-space particles. Each layer wraps behind the camera with
+// a boundary fade. Near flakes soften as they pass the lens.
+const flakes=new Float32Array(3600)
+for(let i=0;i<flakes.length;i++)flakes[i]=rand()*44-22
+function snowLayer(count,radius,size,opacity){
+ const data=new Float32Array(count*3),detail=new Float32Array(count*3)
+ for(let i=0;i<data.length;i++){
+  data[i]=(rand()-.5)*radius*2
+  detail[i]=rand()
+ }
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.BufferAttribute(data,3))
+ geo.setAttribute('variation',new T.BufferAttribute(detail,3))
+ const mat=new T.ShaderMaterial({
+  uniforms:{clock:weatherTime,R:{value:radius},width:{value:size},density:{value:opacity},pixelScale:{value:1}},
+  transparent:true,depthWrite:false,
+  vertexShader:`
+   uniform float clock,R,width,pixelScale,density;
+   attribute vec3 variation;
+   varying float alpha,softness;
+   void main(){
+    vec3 p=position;
+    float t=clock*(.43+.62*variation.x)+variation.y*31.;
+    p.y-=clock*(.48+variation.z*.88);
+    p.x+=clock*.32+sin(t)*.52+.18*cos(t*1.61);
+    p.z+=sin(t*1.17)*.39;
+    p=mod(p-cameraPosition+R,2.*R)-R;
+    vec4 mv=viewMatrix*vec4(p+cameraPosition,1.);
+    float z=max(.001,-mv.z);
+    float extent=max(max(abs(p.x),abs(p.y)),abs(p.z));
+    float diameter=width*(.45+variation.x*.95)*pixelScale/z;
+    softness=1.-smoothstep(.55,2.5,z);
+    gl_PointSize=clamp(diameter*(1.+softness),1.,17.*pixelScale);
+    alpha=density*(.53+variation.y*.47)*(1.-smoothstep(R*.73,R,extent))*smoothstep(.22,1.08,z)*smoothstep(.35,1.35,diameter);
+    gl_Position=projectionMatrix*mv;
+   }`,
+  fragmentShader:`
+   varying float alpha,softness;
+   void main(){
+    vec2 uv=gl_PointCoord-.5;
+    float r=length(uv*vec2(1.05,.9));
+    float core=1.-smoothstep(.16-.13*softness,.49,r);
+    gl_FragColor=vec4(1.,.986,.966,core*alpha*(1.-.52*softness));
+   }`
+ })
+ const cloud=new T.Points(geo,mat)
+ cloud.frustumCulled=false;cloud.renderOrder=9;scene.add(cloud)
+ return mat
+}
+const snowfall=[snowLayer(3800,22,33,.77),snowLayer(530,6.6,14,.89),snowLayer(58,3.8,14.5,.76)]
+
+// Landmarks live in separate groups so only the nearby stretch is drawn.
+const landmarks=[]
+function landmark(d,x,y=0){
+ const obj=group(scene,x,y,-d)
+ landmarks.push({d,obj})
+ return obj
+}
+function beam(parent,color,from,to,width,depth=width){
+ const start=new T.Vector3(...from),end=new T.Vector3(...to),dir=end.clone().sub(start)
+ const obj=part(parent,color,0,0,0,width,dir.length(),depth)
+ obj.position.copy(start).lerp(end,.5)
+ obj.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),dir.normalize())
+ return obj
+}
+const bark=0x503330,antler=0xb59871,snowWhite=0xf2f5ff,lakeRed=0xb72d1b
+const bull=landmark(68,path(68)+6,.22)
+bull.rotation.y=.35
+part(bull,bark,0,1.45,0,2.04,1.09,.79,ball)
+part(bull,0x36272a,-.45,1.83,0,1.14,.62,.77,ball)
+part(bull,0x392925,-.79,1.63,0,.87,.97,.71,ball)
+for(let a of [-1,1])for(let b of [-1,1]){
+ let hip=a*.61,knee=hip+a*.14,foot=hip+a*.11+b*.095
+ part(bull,bark,hip,1.16,b*.215,.47,.85,.355,ball)
+ beam(bull,0x463032,[hip,1.21,b*.23],[knee,.59,b*.26],.15)
+ beam(bull,0x766051,[knee,.63,b*.26],[foot,-.17,b*.31],.117)
+}
+const neck=group(bull,-.64,1.76,0)
+beam(neck,bark,[0,0,0],[-.69,.38,0],.49,.48)
+part(neck,bark,-.64,.35,.01,.63,.66,.53,ball)
+part(neck,0x69463b,-.96,.16,.035,.67,.48,.41,ball).rotation.z=.39
+part(neck,0x302326,-1.23,.066,.045,.28,.31,.355,ball)
+part(neck,0x301e21,-.79,-.007,0,.19,.52,.17,ball)
+for(let side of [-1,1]){
+ part(neck,0x15151b,-.811,.379,side*.23,.094,.075,.067,ball)
+ part(neck,bark,-.51,.636,side*.244,.19,.385,.135,ball).rotation.x=side*.72
+ beam(neck,antler,[-.71,.51,side*.13],[-.52,.68,side*.74],.079)
+ part(neck,antler,-.47,.807,side*.744,.63,.13,.42,ball).rotation.x=-side*.59
+ for(let j=0;j<5;j++){
+  let x=-.79+j*.146
+  beam(neck,antler,[x,.77,side*.78],[x+.036,.973+.136*sin(j*1.93),side*(.978+.04*j)],.046)
+ }
+}
+batchParts(neck);batchParts(bull)
+const pond=landmark(187,pondX,.087)
+const iceMap=texture(512,(c,n)=>{
+ c.fillStyle='#8eb6cc';c.fillRect(0,0,n,n)
+ for(let k=0;k<1500;k++){
+  c.fillStyle=rand()<.5?'#4881a926':'#ecf5ff3d';c.fillRect(rand()*n,rand()*n,rand()*66,rand()*2.5)
+ }
+ for(let i=0;i<15;i++){
+  c.beginPath();let x=rand()*n,y=rand()*n
+  c.moveTo(x,y)
+  for(let j=0;j<12;j++){x+=rand()*15-5;y+=rand()*9;c.lineTo(x,y)}
+  c.strokeStyle='#f8ffff66';c.stroke()
+ }
+})
+const lake=new T.Mesh(new T.CircleGeometry(1,72).rotateX(-PI/2),new T.MeshBasicMaterial({map:iceMap}))
+lake.scale.set(10,1,15);pond.add(lake)
+const hut2=group(pond,5.9,0,-1.5)
+hut2.rotation.y=.65
+part(hut2,lakeRed,0,1.04,0,2.85,2.08,2.6)
+part(hut2,trim,0,1.05,1.329,.95,2,.1)
+part(hut2,0xffb641,0,1.49,1.39,.62,.59,.08).material.emissive.setHex(0xff9236)
+for(let a of [-1,1]){
+ part(hut2,snowWhite,a*.84,2.35,0,1.92,.2,3.2).rotation.z=-a*.39
+ part(hut2,white,a*1.375,1.05,1.33,.13,2.14,.13)
+ part(hut2,0xfee690,a*1.435,1.23,0,.057,.75,1.12)
+ part(hut2,lakeRed,0,2.16,0,1.74,.64,2.58)
+}
+part(hut2,trim,.85,2.63,-.47,.18,1.18,.18)
+beam(hut2,trim,[-1.23,0,1.65],[-1.33,4.48,1.65],.052)
+const pennant=part(hut2,0xff692a,-.81,4.1,1.65,.98,.53,1,new T.PlaneGeometry(1,1,12,4))
+pennant.material.side=T.DoubleSide
+for(let j=0;j<3;j++){
+ let X=4+j*1.35,Z=3+j*.44
+ part(pond,0x324e5d,X,.012,Z,.48,.012,.53,ball)
+ beam(pond,wood,[X+.3,0,Z],[X+.12,.71,Z],.045)
+ part(pond,0xff4022,X+.21,.68,Z,.25,.154,.034)
+}
+batchParts(hut2);batchParts(pond)
+const iceShade=new T.Mesh(shadowPlane,new T.MeshBasicMaterial({color:0x304765,map:soft,transparent:true,opacity:.52,depthWrite:false}))
+iceShade.scale.set(6,1,5);iceShade.position.set(6,.034,-.87);pond.add(iceShade)
+const plane=landmark(390,path(390)+10.4,.298)
+plane.rotation.y=.53
+const enamel=0xca2818,glass=0x273b4c
+part(plane,enamel,0,1.4,0,6.78,1.31,1.38,ball)
+part(plane,enamel,2.68,1.49,0,3.8,.58,.68,ball)
+part(plane,glass,-.83,2.01,0,2.25,.78,1.35,pack)
+part(plane,enamel,-.62,2.456,0,1.68,.211,10.9,pack)
+part(plane,snowWhite,-.62,2.541,0,1.52,.118,10.21,pack)
+part(plane,enamel,3.87,1.94,0,1.31,1.52,.17,ball).rotation.z=.28
+part(plane,white,3.87,2.15,0,1,.18,.19)
+part(plane,enamel,3.67,1.48,0,1.24,.11,3.59,pack)
+part(plane,trim,-3.21,1.5,0,.56,1.04,1.08,ball)
+part(plane,0xe8b43c,-3.59,1.5,0,.32,.32,.32,ball)
+const propeller=part(plane,0x26232a,-3.48,1.51,0,.12,2.64,.23,ball)
+for(let side of [-1,1]){
+ part(plane,white,-.24,1.44,side*.666,3.49,.12,.045)
+ part(plane,enamel,-.66,2.01,side*.68,.109,.79,.08)
+ beam(plane,glass,[-1.01,1,side*.52],[-.35,2.44,side*3.72],.065)
+ for(let k of [-1,1])beam(plane,glass,[k-.69,1,side*.46],[-.61,.08,side*.98],.098)
+ part(plane,glass,-.74,.063,side*.98,2.69,.155,.31,pack)
+ part(plane,glass,-1.99,.161,side*.98,.46,.12,.31).rotation.z=-.46
+}
+batchParts(plane)
+// A short passenger train crosses the trail as the team approaches.
+const bridge=landmark(493,path(493)),locomotive=group(bridge,0,6.93,0)
+const timber=0x643e2e,steel=0x303440
+for(let side of [-1,1]){
+ part(bridge,timber,0,6.21,side*1.38,175,.69,.34)
+ part(bridge,white,0,6.63,side*1.38,175,.16,.46)
+ part(bridge,steel,0,6.72,side*.88,175,.16,.12)
+ for(let k=0;k<10;k++){
+  const X=side*(6.05+k*8)
+  for(let z of [-1.2,1.2]){
+   beam(bridge,timber,[X+side*.6,-.35,z],[X,6.13,z],.39)
+   if(k<9){
+    beam(bridge,timber,[X,.57,z],[X+side*8,5.98,z],.215)
+    beam(bridge,timber,[X,5.98,z],[X+side*8,.57,z],.215)
+   }
+  }
+  part(bridge,steel,X,5.92,0,.69,.28,3.51)
+ }
+}
+part(bridge,timber,0,6.35,0,175,.32,3.16)
+for(let j=0;j<5;j++){
+ const X=-j*10.2
+ const paint=j===0?0xb8301b:0x234d4a
+ part(locomotive,steel,X,.55,0,10,.49,2.44)
+ part(locomotive,paint,X,1.95,0,9.78,2.52,2.65)
+ part(locomotive,white,X,3.27,0,9.92,.23,2.72)
+ part(locomotive,0xe4a552,X,1.4,0,9.82,.14,2.69)
+ for(let face of [-1,1]){
+  for(let k=0;k<7;k++){
+   let X2=X-3.89+1.29*k
+   part(locomotive,j===0&&k<5?steel:0xffdf89,X2,2.32,face*1.33,.94,.96,.08)
+  }
+  for(let k of [-4,-2.8,2.8,4])part(locomotive,steel,X+k,.29,face*1.08,.95,.94,.29,ball)
+ }
+}
+mats[0xffdf89].emissive.setHex(0xff9b33)
+batchParts(locomotive);batchParts(bridge)
+let trainX=-91,trainDeparted=false
+function animateTrain(dt){
+ if(s<402){trainX=-91;trainDeparted=false}
+ if(!trainDeparted&&s>=459-Math.max(5.6,v)*5.9)trainDeparted=true
+ if(trainDeparted&&mode==='running'){
+  trainX+=dt*13.6
+ }
+ locomotive.position.x=trainX
+ locomotive.visible=trainX<117
+}
+// Leave hair cards and facial details out of the depth pass.
+function casts(group){
+ group.traverse(o=>{
+  if(o.isMesh&&!o.material.transparent&&!o.isSprite){
+   const size=o.geometry.attributes.position.count
+   o.castShadow=size<3000||o.isSkinnedMesh||o.parent===sled||o.parent===hut
+   if(o.material===hairMaterial&&!o.geometry.index)o.castShadow=false
+   if(o.material.isMeshLambertMaterial)o.receiveShadow=true
+  }
+ })
+}
+for(const obj of [sled,hut,...landmarks.map(item=>item.obj)])casts(obj)
+for(const dog of dogs){
+ dog.body.traverse(m=>{
+  if(m.isMesh&&m.material.isMeshLambertMaterial){
+   m.castShadow=m.isSkinnedMesh||(m.material===hairMaterial&&!!m.geometry.index)||m.parent===dog.head
+   m.receiveShadow=true
+  }
+ })
+}
+let pushTime=0,launch=false,stopped=false, mode='ready',s=0,x=0,v=0,dx=0,time=0,phase=0,keys={},audio
+const hint=$('#hint'),go=$('#go'),pause=$('#pause'),instructions=hint.textContent
+
+// Procedural foley. Short grains follow actual contacts; the continuous
+// scrape and wind have separate filters and respond to the snow and speed.
+let master,wind,rail,rumble,impact,muted=false,lastImpact=-1
+const muteButton=$('#mute')
+muteButton.onclick=()=>{
+ muted=!muted
+ muteButton.setAttribute('aria-pressed',String(muted))
+ muteButton.textContent=muted?'Sound off':'Sound on'
+ if(master)master.gain.setTargetAtTime(muted||mode!=='running'?0:1,audio.currentTime,.04)
+}
+function sound(){
+ if(!window.AudioContext)return
+ if(audio){
+  audio.resume().catch(()=>{})
+  master.gain.setTargetAtTime(muted?0:1,audio.currentTime,.06);return
+ }
+ audio=new AudioContext()
+ master=audio.createGain();master.connect(audio.destination);master.gain.value=muted?0:1
+ const buffer=audio.createBuffer(1,audio.sampleRate*4,audio.sampleRate),data=buffer.getChannelData(0)
+ for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1
+ function stream(hz,type){
+  const src=audio.createBufferSource(),filter=audio.createBiquadFilter(),level=audio.createGain()
+  level.gain.value=0;filter.type=type;filter.frequency.value=hz;filter.Q.value=.65
+  src.buffer=buffer;src.loop=true;src.connect(filter).connect(level).connect(master);src.start(0,hz%3)
+  return {filter,level:level.gain}
+ }
+ wind=stream(310,'lowpass');rail=stream(175,'lowpass');rumble=stream(1180,'bandpass')
+ const bank=audio.createBuffer(1,Math.floor(.15*audio.sampleRate),audio.sampleRate)
+ const wave=bank.getChannelData(0)
+ let low=0
+ for(let i=0;i<wave.length;i++){
+  const t=i/audio.sampleRate
+  low=.946*low+.054*data[i]
+  wave[i]=(low*2.8+.31*data[i]*(.5+.5*cos(i*.006)))*Math.exp(-29*t)*Math.min(1,t*540)
+ }
+ impact=bank
+}
+function crunch(side){
+ if(!master||muted||mode!=='running'||audio.currentTime-lastImpact<.036)return
+ lastImpact=audio.currentTime
+ const node=audio.createBufferSource(),volume=audio.createGain()
+ node.buffer=impact;node.playbackRate.value=.86+Math.random()*.36
+ volume.gain.value=.056+.032*Math.random()
+ node.connect(volume)
+ if(audio.createStereoPanner){
+  const pan=audio.createStereoPanner();pan.pan.value=side*.39;volume.connect(pan).connect(master)
+ }else volume.connect(master)
+ node.start()
+}
+function soundFrame(){
+ if(!master||muted)return
+ const t=audio.currentTime,deep=abs(leadOffset())>2.5,braking=!!keys.ArrowDown
+ wind.level.setTargetAtTime(.036+.003*v+.013*sin(time*.69),t,.18)
+ wind.filter.frequency.setTargetAtTime(225+v*16+40*sin(time*.38),t,.17)
+ rail.level.setTargetAtTime(v*.0045*(deep?.74:1),t,.06)
+ rumble.level.setTargetAtTime(v*(braking?.007:.0025)*(1+.2*sin(phase)),t,.075)
+ rumble.filter.frequency.setTargetAtTime((deep?445:920)+v*47,t,.08)
+}
+function setMode(m){
+ document.body.classList.toggle('running',m==='running')
+ for(let b of document.querySelectorAll('[data-k]'))b.classList.remove('on')
+ mode=m;keys={};pause.hidden=$('footer').hidden=m!=='running'
+ $('section').hidden=m==='running'
+ hint.innerHTML=m==='done'?'Mail delivered to Birch Lodge<br>'+Math.floor(time/60)+' min '+String(Math.floor(time%60)).padStart(2,'0')+' sec · 600 m':m==='paused'?'Run paused · '+Math.ceil(600-s)+' m to Birch Lodge<br>Drag to orbit · Pinch to zoom':instructions
+ go.textContent=m==='done'?'Run again ↻':'Resume →'
+ if(master)master.gain.setTargetAtTime(0,audio.currentTime,.05)
+ muteButton.hidden=m==='running'
+ $('#restart').hidden=m!=='paused'
+}
+function callTeam(){
+ if(mode==='running'){pushTime=v<.3?1.14:.54;launch=false;stopped=false}
+}
+go.onclick=()=>{
+ if(mode!=='paused'){resetJourney();pushTime=2.5;launch=true}
+
+ if(mode==='done'){centerView();s=x=v=dx=time=phase=0;stopped=false;prints.count=cursor=0;resetTrail()
+ for(const dog of dogs){dog.lastAngle=undefined;dog.speed=0}
+ spray.fill(-30);velocities.fill(0)}
+ setMode('running')
+ try{sound()}catch(e){master=null;audio=null;console.warn('Sound unavailable',e)}
+}
+$('#restart').onclick=()=>{mode='done';go.onclick()}
+pause.onclick=()=>setMode('paused')
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='running')pause.onclick()})
+onblur=()=>{pointers.clear();if(mode==='running')pause.onclick()}
+const map={KeyW:'ArrowUp',KeyA:'ArrowLeft',KeyS:'ArrowDown',KeyD:'ArrowRight'}
+onkeydown=e=>{
+ if(framing){if(e.code==='Escape')closePhoto();return}
+ if(e.code==='KeyE'&&!e.repeat)deliver()
+ if(e.code==='Space'||e.code==='Escape'){
+ e.preventDefault();if(!e.repeat)mode==='running'?pause.onclick():go.onclick()
+ }else{
+  const key=map[e.code]||e.code
+  if(key==='ArrowUp'&&!e.repeat)callTeam()
+  keys[key]=true
+ }
+}
+onkeyup=e=>keys[map[e.code]||e.code]=false
+for(let b of document.querySelectorAll('[data-k]')){
+ b.onpointerdown=e=>{if(b.dataset.k==="ArrowUp")callTeam();b.setPointerCapture(e.pointerId);keys[b.dataset.k]=true;b.classList.add('on')}
+ b.onpointercancel=b.onpointerup=b.onlostpointercapture=()=>{keys[b.dataset.k]=false;b.classList.remove('on')}
+}
+const clamp=(a,l,h)=>Math.min(h,Math.max(l,a))
+
+// The leaders lay a trail sampled by distance, so the sled follows even at changing speeds.
+let teamView=false
+const cameraButton=$('#camera')
+cameraButton.hidden=!renderer.isWebGLRenderer
+const home=$('#home'),viewport=renderer.domElement,pointers=new Map()
+const orbit={yaw:0,pitch:0,zoom:1},smooth={...orbit}
+function updateCameraButtons(){
+ home.hidden=!teamView&&abs(orbit.yaw)<.001&&abs(orbit.pitch)<.001&&abs(orbit.zoom-1)<.001
+ cameraButton.setAttribute('aria-pressed',String(teamView))
+ cameraButton.title=teamView?'Return to sled':'See the team'
+}
+function centerView(){
+ pointers.clear();teamView=false
+ Object.assign(orbit,{yaw:0,pitch:0,zoom:1})
+ smooth.yaw=Math.atan2(sin(smooth.yaw),cos(smooth.yaw))
+ updateCameraButtons()
+}
+home.onclick=centerView
+function zoomBy(factor){
+ orbit.zoom=clamp(orbit.zoom*factor,.74,2.65)
+ updateCameraButtons()
+}
+function gap(){
+ const [a,b]=pointers.values()
+ return Math.max(4,Math.hypot(a.x-b.x,a.y-b.y))
+}
+if(renderer.isWebGLRenderer){
+ viewport.onpointerdown=e=>{
+  if(e.button!==0||pointers.size>=2)return
+  viewport.setPointerCapture(e.pointerId)
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY})
+ }
+ viewport.onpointermove=e=>{
+  const p=pointers.get(e.pointerId)
+  if(!p)return
+  const dx=e.clientX-p.x,dy=e.clientY-p.y
+  const span=pointers.size===2?gap():0
+  p.x=e.clientX;p.y=e.clientY
+  if(span)zoomBy(gap()/span)
+  else{
+   orbit.yaw-=dx*PI*1.4/Math.min(innerWidth,innerHeight*1.35)/Math.sqrt(orbit.zoom)
+   orbit.pitch=clamp(orbit.pitch+dy*2.65/innerHeight,-.38,1.31)
+   updateCameraButtons()
+  }
+ }
+ viewport.onpointerup=viewport.onpointercancel=viewport.onlostpointercapture=e=>pointers.delete(e.pointerId)
+ viewport.onwheel=e=>{e.preventDefault();zoomBy(Math.exp(-clamp(e.deltaY,-240,240)*.0014))}
+ viewport.ondblclick=centerView
+ addEventListener('keydown',e=>{
+  if(e.code==='Equal'||e.code==='NumpadAdd')zoomBy(1.13)
+  if(e.code==='Minus'||e.code==='NumpadSubtract')zoomBy(1/1.13)
+  if(e.code==='KeyR'||e.code==='Digit0')centerView()
+ })
+}
+cameraButton.onclick=()=>{
+ const toFront=!teamView
+ centerView();teamView=toFront
+ Object.assign(smooth,orbit);updateCameraButtons()
+ cameraButton.setAttribute('aria-pressed',String(teamView))
+ cameraButton.title=teamView?'Return to sled':'See the team'
+}
+let trail,heading,lean=0,turnRate=0,viewYaw=0,viewRoll=0
+function resetTrail(){
+ trail=[]
+ for(let i=-30;i<=74;i++){
+  let d=i/10
+  trail.push({d,x:path(d),a:Math.atan(path(d+.5)-path(d-.5)),length:d})
+ }
+ heading=trail.at(-1).a
+ lean=turnRate=viewRoll=0;viewYaw=trail[30].a
+}
+resetTrail()
+function follow(back){
+ let length=trail.at(-1).length-back
+ for(let j=trail.length-1;j>0;j--){
+  let a=trail[j-1],b=trail[j]
+  if(a.length>length)continue
+  let u=(length-a.length)/(b.length-a.length)
+  return {x:a.x+(b.x-a.x)*u,d:a.d+(b.d-a.d)*u,a:a.a+(b.a-a.a)*u}
+ }
+ return trail[0]
+}
+function advance(dt,steer){
+ let front=trail.at(-1),offset=front.x-path(front.d)
+ let old=heading
+ // Smooth a press, but release holds the new heading immediately.
+ if(!steer)turnRate=0
+ else turnRate+=(steer*(.96+.14*clamp((v-6)/6,0,1))-turnRate)*(1-Math.exp(-dt*15))
+ heading=clamp(heading+turnRate*dt,-1.13,1.13)
+ let change=heading-old
+ lean+=(change/dt-lean)*Math.min(1,dt*6)
+ let step=v*dt
+ let nextOffset=front.x+step*sin(heading)-path(front.d+step*cos(heading))
+ if(step<.00001 || (abs(nextOffset)>3.65 && abs(nextOffset)>=abs(offset))){
+  // Preserve the last moving tangent while the leaders pivot in deep snow.
+  if(step>.00001)v=0
+  dx=0
+  return
+ }
+ trail.push({x:front.x+step*sin(heading),d:front.d+step*cos(heading),a:heading,length:front.length+step})
+ while(trail[1].length<front.length-10)trail.shift()
+ let base=follow(7.4)
+ dx=(base.x-x)/dt;x=base.x;s=Math.min(600,base.d)
+}
+function leadOffset(){
+ let lead=trail.at(-1)
+ return lead.x-path(lead.d)
+}
+// Adjust only render resolution if sustained frame times miss the budget.
+let last=performance.now(),sampleSeconds=0,sampleFrames=0
+function managePixels(dt){
+ if(!renderer.isWebGLRenderer||mode!=='running'||dt<=0)return
+ sampleFrames++;sampleSeconds+=dt
+ if(sampleSeconds<3)return
+ const fps=sampleFrames/sampleSeconds,current=renderer.getPixelRatio()
+ const ceiling=Math.min(1.6,devicePixelRatio,Math.sqrt(1600000/(innerWidth*innerHeight)))
+ if(fps<29&&current>Math.min(ceiling,.95)){
+  renderer.setPixelRatio(Math.max(current*.83,.95))
+ }else if(fps>55&&current<ceiling-.04)renderer.setPixelRatio(Math.min(ceiling,current+.08))
+ sampleSeconds=sampleFrames=0
+}
+function frame(now){
+ const cameraDt=clamp((now-last)/1000,0,.08);last=now
+ const dt=mode==='paused'?0:cameraDt
+ if(mode==='running'){
+ time+=dt
+ let off=leadOffset(), steer=Number(!!keys.ArrowRight)-Number(!!keys.ArrowLeft)
+
+ pushTime=Math.max(0,pushTime-dt)
+ if(keys.ArrowDown)pushTime=0
+ const driving=keys.ArrowUp||pushTime>0
+ const brake=!!keys.ArrowDown
+ const edge=abs(off)
+ const leader=trail.at(-1)
+ const lateral=sin(heading)-cos(heading)*(path(leader.d+.4)-path(leader.d))/.4
+ const towardBank=Math.sign(off)*lateral
+ let target=brake?0:keys.ArrowUp?11:driving?(launch?5.9:6.8):0
+ // A command changes pace, never direction. Runners drag more in loose snow.
+ const loose=T.MathUtils.smoothstep(edge,2.14,3.44)
+ target=Math.min(target,11-8.65*loose,Math.max(.24,Math.sqrt(6.3*(600-s))))
+ if(towardBank>.015&&edge>1.55){
+  const room=Math.max(0,3.64-edge)/towardBank
+  target=Math.min(target,Math.sqrt(room*10))
+  if(room<.035)target=0
+ }
+ const decel=brake?5.8:target===0?1.02+.14*v+loose*2.35:5.5
+ v+=clamp(target-v,-dt*decel,dt*(3.4+.9*Number(!!keys.ArrowUp)))
+ if(target===0&&v<.04)v=0
+ for(let t=dt;t>0;t-=.016)advance(Math.min(.016,t),steer)
+ stopped=v===0
+ phase+=dt*2*PI*Math.min(v/1.64,1.36+v*.092)
+ soundFrame()
+ if(s===600){v=dx=0;centerView();setMode('done');finishJourney()}
+ }
+ $('#meters').textContent=Math.ceil(600-s)+' m'
+ $('#fill').style.width=s/6+'%'
+
+ $('#pace').textContent=Math.round(v*3.6)
+ $('#needle').setAttribute('stroke-dasharray',Math.min(170,v*14.16)+' 227')
+ $('#cue').textContent=abs(leadOffset())>3.48?(leadOffset()>0?'← Haw to return':'Gee to return →'):stopped?'Tap Hike to set off':abs(leadOffset())>2.55?'Deep snow':''
+ let base=follow(7.4),stride=Math.min(1,v/1.65)
+ const stern=follow(8.16),bow=follow(6.64)
+ base.a=Math.atan2(bow.x-stern.x,bow.d-stern.d)
+ sled.position.set(x,0,-s);sled.rotation.y=-base.a
+ let prev=new T.Vector3(x+1.8*sin(base.a),.43,-s-1.8*cos(base.a))
+ for(let i=0;i<6;i++){
+ let {root,body,legs,tail,head}=dogs[i],back=(2-Math.floor(i/2))*2.2,side=i%2?1:-1
+ let pos=follow(back),ahead=follow(Math.max(0,back-.8)),angle=back===0?heading:Math.atan2(ahead.x-follow(back+.65).x,ahead.d-follow(back+.65).d)
+ const dog=dogs[i],clock=weatherTime.value
+ const turnDelta=dog.lastAngle===undefined?0:angle-dog.lastAngle
+ dog.lastAngle=angle
+ const dogSpeed=mode==='running'&&v>.3&&dt>.0001?clamp(v-side*.615*turnDelta/dt,v*.74,v*1.29):v
+ const pace=v*.52+dogSpeed*.48
+ dog.speed+=(pace-dog.speed)*(1-Math.exp(-dt*8))
+ const walkRate=Math.min(pace/1.52,1.55+pace*.084)
+ const rate=walkRate*dog.shape[3]*(1+.026*sin(clock*1.6+i*.93))
+ if(mode==='running')dog.steps+=dt*2*PI*rate
+ const p=dog.steps
+ const relaxed=1-stride,rest=sin(clock*(1.55+.083*i)+i)
+ const restTime=(clock+i*1.68)%(8.6+.34*i)
+ const sniff=relaxed*T.MathUtils.smoothstep(restTime,1.15,1.83)*(1-T.MathUtils.smoothstep(restTime,2.21,2.78))
+ const glance=relaxed*T.MathUtils.smoothstep(restTime,4.6,5.05)*(1-T.MathUtils.smoothstep(restTime,5.86,6.44))
+ const alert=clamp01(1-abs((clock*(.57+i*.017)+i*2.4)%6-2.2)*2.6)
+
+ const hitch=follow(back+1.135)
+ let mid=new T.Vector3(hitch.x,.55+.017*sin(phase+i-i%2),-hitch.d)
+ const lane=side*(.606+stride*(.035*sin(clock*.98+i)+.022*sin(p)))
+ const lead=.07*sin(clock*1.14+i*2.4)*stride
+ root.position.set(pos.x+lane*cos(angle)+lead*sin(angle),0,-pos.d+lane*sin(angle)-lead*cos(angle))
+ root.rotation.y=-angle
+ body.rotation.z=-clamp((ahead.a-angle)*.65+(back===0?lean*.07:0),-.21,.21)*stride
+
+ const gallop=T.MathUtils.smoothstep(dog.speed,4.3+dog.shape[4],7.65+dog.shape[4])
+ body.position.y=.62+.008*rest*relaxed+stride*(-.021-(.015+.008*dog.shape[4])*cos(2*p-1.32)+.027*gallop*sin(p-.1))
+ body.rotation.x=stride*(.026+.065*gallop)*sin(p-.7)
+ body.position.x=.017*stride*sin(p)
+ body.rotation.y=.054*sin(p-.36)*stride
+ body.rotation.z+=.036*sin(p+.46)*stride
+ tail.rotation.y=(.22+relaxed*.24+glance*.28)*sin(clock*(2.1+.24*i)+i)+.15*sin(p-.92)*stride+side*.26
+ tail.rotation.x=-.04+dog.shape[4]*.47+.25*stride+.15*sin(p-1.1)*stride+.115*cos(clock*2.5+i)
+ head.position.y=.24-.071*sniff+.006*rest
+ head.rotation.x=-sniff*.49+.07*glance-body.rotation.x*.76+.033*sin(p+.7)*stride+relaxed*.058*rest
+ head.rotation.z=.045*sin(p)*stride+(.14*alert+.14*glance)*side
+ dog.jaw.rotation.x=-.05-.24*stride-(.04+.055*stride)*sin(clock*7.4+i)
+ const blink=clamp01(1-abs((clock+i*.91)%(3.73+i*.18)-1.4)*12)
+ for(let j=0;j<2;j++){
+  dog.eyes[j].scale.y=.87-.81*blink
+  dog.ears[j].rotation.z=(j?1:-1)*(-.19-.085*rest-.25*alert*(i%2===j?1:.24))
+  dog.ears[j].rotation.x=.09+.16*stride+.082*sin(p+.3*j)+.22*alert
+ }
+ head.rotation.y=-side*.73*glance+clamp(angle-ahead.a-(back===0?lean*.25:0),-.55,.55)+.26*sin(clock+i*4)*(1-stride)+side*alert*(.35-.24*stride)-.048*sin(p)*stride
+ const greet=(1-stride)*Math.max(0,(dog.greeting||0)-clock)/2.3
+ if(greet>0){
+  const weight=sin(PI*greet)
+  head.rotation.y=head.rotation.y*(1-weight)-side*1.32*weight
+  head.rotation.z+=side*.28*weight
+  head.rotation.x+=.19*weight
+  tail.rotation.y+=.85*weight*sin(clock*12.5)
+  dog.jaw.rotation.x-=.21*weight
+ }
+ // Diagonal trot becomes a staggered lope. Stance travels at ground speed.
+ for(let {leg,shin,paw,foot,contact,a,z} of legs){
+  const rear=z>0
+  const duty=pace<.01?.43:Math.min(.44,.535*rate/Math.max(.01,pace))
+  const cycle=(p/(2*PI)+(rear?.5-.076*gallop:0)+(a*side>0?.5-.35*gallop:0)+10)%1
+  const swing=clamp((cycle-duty)/(1-duty),0,1),lift=sin(PI*swing)**2
+  const travel=pace/Math.max(rate,.01)
+  // Paws touch down ahead of the shoulder and recede while planted.
+  const planted=travel*(duty*.5-cycle)
+  const recovery=-travel*duty*.5*cos(PI*swing)-.085*sin(2*PI*swing)
+  const reach=(cycle<=duty?planted:recovery)*stride+relaxed*(.042*sin(i*2+a+z*5))
+  const ankle=(rear?.29:-.015)+stride*lift*(rear?.42:-.45)
+  const height=body.position.y-.018+body.rotation.z*a*.148-body.rotation.x*z
+  const down=height-.037-.116*cos(ankle)-stride*lift*(.113+.028*gallop+.012*dog.shape[4])
+  const forward=reach-.116*sin(ankle)
+  const knee=(rear?-1:1)*Math.acos(clamp((down*down+forward*forward-.275**2-.235**2)/(2*.275*.235),-1,1))
+  const thigh=Math.atan2(forward,down)-Math.atan2(.235*sin(knee),.275+.235*cos(knee))
+  leg.rotation.x=thigh-body.rotation.x
+  shin.rotation.x=knee
+  paw.rotation.x=ankle-thigh-knee
+  foot.rotation.x=-ankle+lift*stride*.37
+  leg.position.y=-.018-Math.max(0,Math.hypot(down,forward)-.507)
+  contact.position.set(a*.148,.012,z-reach-.03)
+  contact.material.opacity=.45*(1-lift*stride)
+  if(cycle<duty&&foot.userData.swing&&v>.5){stamp(foot,-angle);if(i<2)crunch(side)}
+  if(cycle>=duty&&!foot.userData.swing&&v>1&&z>0){
+   kick(foot.getWorldPosition(new T.Vector3()),angle,abs(leadOffset())>2.55?18:10,Math.min(1.32,.42+v*.08))
+  }
+  foot.userData.swing=cycle>=duty
+ }
+ if(i%2===0){line(6+i/2,prev,mid,dt);prev=mid}
+ line(i,mid,dogs[i].tug.getWorldPosition(new T.Vector3()),dt)
+ }
+ // Soft breath puffs grow and fade just beyond each muzzle.
+ for(let j=0;j<breaths.length;j++){
+  let dog=dogs[j],puff=breaths[j],u=(weatherTime.value*(.47+j*.013)+phase*.033+j*.34)%1
+  puff.position.copy(dog.head.localToWorld(tempBreath.set(0,-.045,-.366)))
+  puff.position.x+=.23*u
+  puff.position.z+=u*clamp(v*.15-.24,-.24,.87);puff.position.y+=u*.35
+  puff.scale.setScalar(.11+u*.5)
+  puff.material.opacity=.44*sin(u*PI)
+ }
+ const focus=follow(2.5)
+ const aim=Math.atan2(focus.x-x,focus.d-s)
+ viewYaw+=(aim-viewYaw)*(1-Math.exp(-dt*8.8))
+ viewRoll+=(-.026*(focus.a-base.a)-viewRoll)*(1-Math.exp(-dt*5))
+ const camA=viewYaw
+ camera.position.set(x-3.05*sin(camA),2.66+sin(phase*2)*.008*stride,3.05*cos(camA)-s)
+ camera.lookAt(x+4.9*sin(viewYaw), camera.aspect<.85?.62:.34,-4.9*cos(viewYaw)-s)
+ camera.rotateZ(viewRoll)
+ if(teamView){
+  const front=trail.at(-1),yaw=heading*.63+follow(1.1).a*.37
+  const distance=camera.aspect<.85?3.45:2.45
+  camera.position.set(front.x+distance*sin(yaw)+.43*cos(yaw),.98,-front.d-distance*cos(yaw)+.43*sin(yaw))
+  camera.lookAt(front.x,.61,-front.d)
+ }
+ const freeLook=teamView||!home.hidden||abs(smooth.yaw)>.002||abs(smooth.pitch)>.002
+ if(renderer.isWebGLRenderer){
+  const ease=1-Math.exp(-cameraDt*17)
+  for(const k of ['yaw','pitch','zoom'])smooth[k]+=(orbit[k]-smooth[k])*ease
+  const fov=camera.aspect<.85?74:56
+  const targetFov=2*Math.atan(Math.tan(fov*PI/360)/smooth.zoom)*180/PI
+  if(abs(camera.fov-targetFov)>.001){camera.fov=targetFov;camera.updateProjectionMatrix()}
+  if(freeLook){
+   const at=teamView?trail.at(-1):focus
+   const pivot=new T.Vector3(at.x,teamView?.61:camera.aspect<.85?.62:.34,-at.d)
+   const offset=camera.position.clone().sub(pivot)
+   const spherical=new T.Spherical().setFromVector3(offset)
+   spherical.theta+=smooth.yaw
+   if(!teamView)spherical.radius*=1+.33*abs(sin(smooth.yaw))*(camera.aspect<.85?1:.35)
+   spherical.phi=clamp(spherical.phi-smooth.pitch,.10,PI*.5-.055)
+   camera.position.copy(pivot).add(offset.setFromSpherical(spherical))
+   camera.position.y=Math.max(.97,camera.position.y)
+   camera.lookAt(pivot)
+  }
+ }
+ const sideAngle=abs(Math.atan2(sin(smooth.yaw),cos(smooth.yaw)))
+ musher.visible=teamView||sideAngle>.22||smooth.pitch>.21
+ if(musher.visible)poseDriver(dt,focus.a-base.a)
+ const skyRoom=1-scene.background.repeat.x
+ scene.background.offset.x=skyRoom*clamp(.46+.39*(camA-.2),0,1)
+ if(mode!=='paused')weatherTime.value+=dt
+ powder.visible=v>1
+
+ if(mode==='running'&&v>.1){
+  for(let side of [-1,1]){
+   const point=new T.Vector3(side*.401,0,-.95).applyAxisAngle(T.Object3D.DEFAULT_UP,-base.a).add(sled.position)
+   kick(point,base.a,1+Number(keys.ArrowDown===true)*3,.38)
+  }
+  for(let n=0;n<spray.length;n+=3){
+   if(spray[n+1]<0)continue
+   velocities[n+1]-=dt*7.7
+   spray[n]+=velocities[n]*dt
+   spray[n+1]+=velocities[n+1]*dt
+   spray[n+2]+=velocities[n+2]*dt
+   if(spray[n+1]<0)spray[n+1]=-30
+  }
+ }
+ sprayGeo.attributes.position.needsUpdate=true
+ for(const layer of snowfall)layer.uniforms.pixelScale.value=renderer.isWebGLRenderer?renderer.getPixelRatio():1
+ if(!renderer.isWebGLRenderer&&mode!=='paused')for(let i=0;i<flakes.length;i+=3){
+ flakes[i+1]-=dt*(.74+.33*sin(i*2)+.16*cos(i+time))
+ flakes[i+2]+=dt*v*cos(base.a)
+ flakes[i]+=dt*(.39+.33*cos(.55*time+flakes[i+1])+.2*sin(i+time*1.3)-dx)
+ if(flakes[i+1]<-3)flakes[i+1]+=25
+ if(flakes[i+2]>4)flakes[i+2]-=26
+ if(abs(flakes[i])>22)flakes[i]*=-.985
+ }
+
+ for(let {obj,d} of landmarks)obj.visible=d>s-(freeLook?120:24)&&d<s+116
+ animateTrain(dt)
+ neck.rotation.z=.28+.37*sin(weatherTime.value*.79)+.22*cos(weatherTime.value*.56)
+ neck.rotation.y=.24+.37*sin(weatherTime.value*.63)
+ hut.visible=s>505
+ if(hut.visible)smoke.forEach((o,j)=>{
+  const u=(weatherTime.value*.18+j/9)%1
+  o.position.set(3.71+u*u*4,6.91+u*5,0)
+  o.scale.setScalar(.62+u*2.7)
+  o.material.opacity=.49*(1-u)
+ })
+ const start=Math.max(0,Math.floor((s+(freeLook?-90:5))*2))
+ trailGeo.setDrawRange(start*rowIndices,264*rowIndices)
+
+ for(let {center,mesh} of scenery)mesh.visible=center>s-(freeLook?160:85)&&center<s+154
+ managePixels(cameraDt)
+ updateLight(cameraDt,x,s,viewYaw)
+ updateJourney(dt)
+ trackSun(x,s)
+ renderer.render(scene,camera);requestAnimationFrame(frame)
+}
+
+
+if(renderer.isWebGLRenderer)hint.innerHTML='Haw left · Gee right · Hold Hike to run<br>Brake at the two posts to deliver mail'
+go.textContent='Start run →'
+go.disabled=false
+window.onerror=null
+

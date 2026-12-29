@@ -1,0 +1,779 @@
+const T=THREE,scene=new T.Scene(),camera=new T.PerspectiveCamera(57,1,.06,3500)
+let renderer
+try{
+ const canvas=document.createElement('canvas')
+ const context=canvas.getContext('webgl2',{antialias:true})||canvas.getContext('webgl2')||canvas.getContext('webgl')
+ if(context)renderer=new T.WebGLRenderer({canvas,context})
+}catch(error){console.warn(error)}
+if(!renderer)renderer=softwareView()
+document.body.append(renderer.domElement)
+const $=s=>document.querySelector(s),{sin,cos,abs,PI}=Math
+let seed=341
+function rand(){seed=seed*16807%2147483647;return seed/2147483647}
+function resize(){
+ renderer.setPixelRatio(Math.min(devicePixelRatio,1.6,Math.sqrt(1600000/(innerWidth*innerHeight))))
+ renderer.setSize(innerWidth,innerHeight)
+ camera.aspect=innerWidth/innerHeight
+ camera.fov=camera.aspect<.85?74:56
+ camera.updateProjectionMatrix()
+ if(scene.background){
+ const ratio=Math.min(1,camera.aspect/(sky.width/sky.height))
+ scene.background.repeat.y=ratio*sky.width/sky.height/camera.aspect
+ scene.background.offset.y=(1-scene.background.repeat.y)*.80
+ scene.background.repeat.x=ratio;scene.background.offset.x=(1-ratio)*.5
+ }
+}
+onresize=resize;resize()
+scene.fog=new T.FogExp2(0xf1c2b4,.0175)
+const skyFill=new T.HemisphereLight(0xffeced,0x8da3d8,1.94);scene.add(skyFill)
+const sun=new T.DirectionalLight(0xffc486,2.68);sun.position.set(4,15,-49);scene.add(sun,sun.target)
+// Anchor the light frustum to texels in sun space. This keeps branch
+// silhouettes from swimming on the ground as the camera yaws.
+const lightAxis=sun.position.clone().normalize()
+const across=new T.Vector3().crossVectors(T.Object3D.DEFAULT_UP,lightAxis).normalize()
+const vertical=new T.Vector3().crossVectors(lightAxis,across)
+const shadowCenter=new T.Vector3()
+if(renderer.isWebGLRenderer){
+ renderer.shadowMap.enabled=true
+ renderer.shadowMap.type=T.PCFSoftShadowMap
+ sun.castShadow=true
+ const cam=sun.shadow.camera
+ Object.assign(cam,{left:-18,right:18,top:9,bottom:-9,near:.5,far:112})
+ cam.updateProjectionMatrix()
+ sun.shadow.mapSize.set(2048,1024)
+ sun.shadow.bias=-.00012
+ sun.shadow.normalBias=.012
+}
+function trackSun(x,d){
+ shadowCenter.set(x,0,-d-12)
+ for(const axis of [across,vertical]){
+  const units=shadowCenter.dot(axis)*2048/36
+  shadowCenter.addScaledVector(axis,(Math.round(units)-units)*36/2048)
+ }
+ sun.target.position.copy(shadowCenter)
+ sun.position.copy(shadowCenter).addScaledVector(lightAxis,64)
+}
+const sky=document.createElement('canvas');sky.width=2048;sky.height=1024
+const c=sky.getContext('2d'),g=c.createLinearGradient(0,0,0,410)
+;['#365887','#868fc0','#ffafa1','#ffdda7'].forEach((color,i)=>g.addColorStop([0,.47,.77,1][i],color))
+c.fillStyle=g;c.fillRect(0,0,2048,1024)
+const glow=c.createRadialGradient(951,228,8,951,228,205)
+glow.addColorStop(0,'#fff4c5');glow.addColorStop(.34,'#ffb97c85');glow.addColorStop(1,'#ffc68a00')
+c.fillStyle=glow;c.fillRect(0,0,2048,1024)
+c.shadowColor='#fff4bd';c.shadowBlur=90;c.fillStyle='#fffad9';c.beginPath();c.arc(951,228,24,0,7);c.fill();c.shadowBlur=0
+for(let j=0;j<3;j++){
+ let y=350
+ for(let x=0;x<2048;x+=5){
+ let n=286+j*60+60*sin(x*.018+j)+27*sin(x*.049)+rand()*9
+ c.fillStyle=['#bb94ac','#9188aa','#747da0'][j];c.beginPath();c.moveTo(x,y);c.lineTo(x+6,n);c.lineTo(x+6,1024);c.lineTo(x,1024);c.fill()
+ c.fillStyle=n<y?'#f8c8bf':'#ffffff33';c.beginPath();c.moveTo(x,y);c.lineTo(x+5,n);c.lineTo(x+rand()*25,Math.max(n,y)+rand()*50);c.fill();y=n
+ }}
+scene.background=new T.CanvasTexture(sky);scene.background.colorSpace=T.SRGBColorSpace;resize()
+
+// Winter version of Island Passage's sunset. The sky is oriented by the
+// view matrix, independent of camera position. All clouds share one noise map.
+const skyPixels=new Uint8Array(256*256*4)
+let weatherSeed=283
+for(let i=0;i<skyPixels.length;i++){
+ weatherSeed=weatherSeed*16807%2147483647
+ skyPixels[i]=weatherSeed%256
+}
+const weatherNoise=new T.DataTexture(skyPixels,256,256)
+weatherNoise.wrapS=weatherNoise.wrapT=T.RepeatWrapping
+weatherNoise.magFilter=T.LinearFilter;weatherNoise.minFilter=T.LinearMipmapLinearFilter
+weatherNoise.generateMipmaps=weatherNoise.needsUpdate=true
+const daylight=new T.Vector3(.082,.194,-1).normalize()
+const weatherTime={value:0},polar={value:0},torchPos={value:new T.Vector3()},torchAim={value:new T.Vector2(0,-1)}
+let skyMode='sunset'
+const dayMist=new T.Color(0xf1c2b4),nightMist=new T.Color(0x253d5d)
+const daySky=new T.Color(0xffeced),nightSky=new T.Color(0xa3c5ff)
+const amberLight=new T.Color(0xffc486),moonlight=new T.Color(0xd0ebff)
+function updateLight(dt,x,s,yaw){
+ const u=polar.value+=(Number(skyMode==='aurora')-polar.value)*(1-Math.exp(-dt*4.8))
+ skyFill.color.copy(daySky).lerp(nightSky,u)
+ skyFill.intensity=1.94-.75*u
+ scene.fog.color.copy(dayMist).lerp(nightMist,u)
+ sun.color.copy(amberLight).lerp(moonlight,u)
+ sun.intensity=2.68-1.61*u
+ torchPos.value.set(x,1.5,-s)
+ torchAim.value.set(sin(yaw),-cos(yaw))
+}
+
+const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
+ uniforms:{grain:{value:weatherNoise},polar,weatherTime,lightDir:{value:daylight},sunsetStyle:{value:new T.Vector4(-.039,.01,.53,.95)}},
+ side:T.BackSide,depthWrite:false,
+ vertexShader:`varying vec3 skyDir;
+ void main(){
+  skyDir=position;
+  vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
+  gl_Position=p.xyww;
+ }`,
+ fragmentShader:`varying vec3 skyDir;
+ uniform sampler2D grain;uniform vec4 sunsetStyle;uniform vec3 lightDir;uniform float weatherTime,polar;
+ float hashSky(vec2 cell){
+  vec3 p=fract(cell.xyx*vec3(.1031,.1030,.0973));
+  p+=dot(p,p.yzx+33.33);
+  return fract((p.x+p.y)*p.z);
+ }
+ float stars(vec2 p,float scale){
+  vec2 st=p*scale;
+  vec2 cell=floor(st);
+  float chance=hashSky(cell);
+  vec2 ctr=.2+.6*vec2(hashSky(cell+27.),hashSky(cell+14.));
+  float rad=length(fract(st)-ctr);
+  float aa=clamp(fwidth(st.y),.035,.21);
+  float sparkle=.74+.26*sin(weatherTime*(.8+chance)+cell.x*12.+cell.y);
+  return (1.-smoothstep(.019,.06+aa,rad))*smoothstep(.906,.99,chance)*sparkle;
+ }
+ vec3 borealis(vec3 ray){
+  // Curtains at different heights, with drifting pleats and a luminous lower edge.
+  float a=asin(clamp(ray.y,-1.,1.));
+  float b=atan(ray.x,-ray.z);
+  vec2 sphere=vec2(b*cos(a*.35),a);
+  vec3 col=mix(vec3(.058,.108,.184),vec3(.003,.007,.037),smoothstep(.02,.54,a));
+  col+=vec3(.47,.65,1.)*(stars(sphere,53.)+.32*stars(sphere,101.))*smoothstep(.026,.235,a);
+  float t=weatherTime*.065;
+  vec2 u=vec2(b,a);
+  for(int j=0;j<3;j++){
+   float k=float(j);
+   float arc=.205+.078*k+.074*sin(3.7*b+.83*t+k*1.3)+.04*sin(7.6*b-t+.6*k);
+   float x=b+.21*a+.055*sin(t+b*5.8+a*3.+k);
+   float waves=texture2D(grain,vec2(x*.054+t*.006,.34+.14*k+t*.004)).r;
+   float beam=texture2D(grain,vec2(x*.42+t*.009,.17*k+t*.002)).g;
+   float y=a-arc-.036*(waves-.5);
+   float drift=.5+.5*sin(4.*b+t*1.35+k*3.);
+   float base=smoothstep(-.018,.022,y)*exp(-max(0.,y)*(9.+k*2.));
+   float glow=exp(-abs(y)*16.);
+   float fold=.32+.63*waves+.23*beam;
+   vec3 edge=mix(vec3(.024,.84,.47),vec3(.028,.42,.77),k*.42);
+   vec3 rayTint=mix(edge,vec3(.39,.095,.69),smoothstep(.01,.17,y));
+   col+=rayTint*(.54*base+.22*glow)*fold*(.44+.56*drift);
+  }
+  float distanceMoon=length(ray-normalize(vec3(-.034,.243,-1.)));
+  col+=vec3(.39,.63,.96)*(.36*exp(-distanceMoon*19.)+.14*exp(-distanceMoon*5.));
+  float disc=1.-smoothstep(.019,.021,distanceMoon);
+  col=mix(col,vec3(.8,.91,1.),disc);
+  return mix(vec3(.024,.052,.115),col,smoothstep(-.03,.13,a));
+ }
+ void main(){
+  vec3 dir=normalize(skyDir);
+  float alt=max(0.,dir.y);
+  float facing=max(0.,dot(dir,lightDir));
+  const float night=0.,rainfall=0.,lens=0.;
+  const vec4 skyPlan=vec4(.12,.5,.37,.1);
+  vec2 sky=dir.xz/(alt+.195);
+  vec2 drift=vec2(.00048,.00018)*weatherTime+vec2(.083,.071)*skyPlan.z;
+  vec2 uv=sky*.009+cameraPosition.xz*.000003-drift;
+  mat2 spin=mat2(.8,.6,-.6,.8);
+  vec2 warp=texture2D(grain,spin*uv*.64+weatherTime*vec2(.000061,-.000085)).gb-.5;
+  uv+=warp*.0024;
+  vec2 mid=spin*uv*2.13;
+  float bank=texture2D(grain,uv).r*.58+texture2D(grain,mid).g*.42;
+  float curls=texture2D(grain,spin*mid*2.12).b*.67+texture2D(grain,mid*4.72).r*.23+texture2D(grain,spin*mid*10.1).g*.10;
+  // Taller, slower towers behind a wind-sheared lower deck. Sample
+  // along the sun vector to shadow hollows without marching a volume.
+  vec2 sunUV=normalize(lightDir.xz);
+  vec2 highUV=spin*uv*.73+drift*.39+.0016*warp;
+  vec2 curlUV=spin*mid*2.12;
+  float tower=texture2D(grain,highUV).r;
+  float billows=texture2D(grain,curlUV*2.8+.003*warp+weatherTime*vec2(-.00041,.00032)).g;
+  // Resolve wispy edges gradually with focal length, including reflections.
+  float lace=0.;
+  if(lens>.001){
+   vec2 detail=spin*curlUV*13.+warp*.023;
+   lace=lens*(.68*texture2D(grain,detail).b+.32*texture2D(grain,spin*detail*3.17).r-.5);
+   billows+=.55*lace;
+  }
+  // Project the moving shadow field back onto a low cloud deck.
+  vec2 deck=cameraPosition.xz+sky*max(130.,780.-cameraPosition.y);
+  float front=.5;
+  float mass=bank*.58+curls*.19+tower*.16+billows*.07;
+  float upSun=texture2D(grain,uv+.0016*sunUV).r*.58+
+     texture2D(grain,mid+spin*sunUV*.0034).g*.42;
+  float relief=clamp(.48+2.4*(bank-upSun)+.62*(billows-.5),0.,1.);
+  float shadow=smoothstep(.42,.76,texture2D(grain,highUV+spin*sunUV*.003).r);
+  float cotton=smoothstep(.525,.70,tower*.65+bank*.20+billows*.15);
+  mass+=.075*cotton*smoothstep(.07,.32,alt);
+  // Sample three heights along the sightline. Wind shear separates
+  // the top of a billow from its darker, flatter base.
+  float towerDepth=0.,sunDepth=0.;
+  if(alt>.015&&night<.999){
+   for(int j=0;j<3;j++){
+    float h=float(j)*.5;
+    vec2 level=uv+sky*(.00091*h)+h*vec2(.00052,-.00026)+.0017*warp;
+    float lump=texture2D(grain,level).r;
+    float edgeDetail=texture2D(grain,spin*level*4.34+.002*warp).g;
+    float field=.54*lump+.18*edgeDetail+.28*tower-.13*(h-.34)*(h-.34)+.026*lace;
+    float filled=smoothstep(.51,.66,field+.058*rainfall);
+    towerDepth+=filled*(1.-towerDepth)*.68;
+    sunDepth+=filled*smoothstep(.38,.73,texture2D(grain,level+sunUV*.0024).r)*.33;
+   }
+  }
+  towerDepth*=smoothstep(.015,.17,alt);
+  mass+=towerDepth*.108+(.083+.052*rainfall)*(front-.5)+.035*lace;
+  // Thin, wind-combed ice cloud with broken ends and crosswind shear.
+  vec2 high=spin*sky*vec2(.006,.018+.004*skyPlan.y)-drift*vec2(.24,-.46);
+  high+=.0032*warp.yx+.0021*(texture2D(grain,high*.61).gr-.5);
+  float veil=.61*texture2D(grain,high).g+.39*texture2D(grain,spin*high*2.07+.004*warp).r;
+  float cirrus=smoothstep(.4,.85,veil*.64+.36*curls+.12*lace);
+  vec2 edge=vec2(.0006,-.0011);
+  float lit=texture2D(grain,uv+edge).r*.58+texture2D(grain,mid+spin*edge*2.13).g*.42;
+  float contour=clamp(.53+1.85*(bank-lit)+.46*(curls-.5),0.,1.);
+   float distanceSun=length(dir-lightDir);
+   // Wind-sheared scattering breaks up the colour above a backlit ridge.
+   float amber=exp(-6.6*length((dir-lightDir)*vec3(.84,1.28,.84)));
+   // Distort the scatter with the same moving cloud field as the sky.
+   float scatter=clamp(.55*bank+.31*curls+.14*billows,0.,1.);
+   float aureole=exp(-(22.+18.*scatter)*distanceSun);
+   float low=smoothstep(.0,.16,alt);
+   vec3 horizon=mix(vec3(.53,.324,.313),vec3(.99,.468,.189),facing*facing);
+   vec3 twilight=mix(horizon,vec3(.22,.213,.326),smoothstep(.04,.37,alt));
+   twilight=mix(twilight,vec3(.042,.092,.214),smoothstep(.18,.69,alt));
+   twilight+=vec3(1.,.40,.085)*(amber*.52+aureole*.49);
+   // The antisolar side keeps a cool band below the pink afterglow.
+   float eastGlow=smoothstep(.03,.15,alt)*(1.-smoothstep(.16,.35,alt))*(1.-facing);
+   twilight+=vec3(.086,.019,.034)*eastGlow;
+   twilight=mix(twilight,vec3(.137,.142,.242),.25*(1.-facing)*(1.-smoothstep(.036,.15,alt)));
+   vec3 grade=vec3(.075,-.008,-.103)*sunsetStyle.y+vec3(.026,-.049,.086)*sunsetStyle.z;
+   twilight+=grade*(.36+.64*exp(-4.2*alt));
+   vec2 band=mat2(.96,.28,-.28,.96)*sky*vec2(.006,.012)+vec2(alt*.007,.017*alt)-drift*.29;
+   band+=vec2(.006,.007)*warp+.0032*(texture2D(grain,spin*uv*1.79).gr-.5);
+   vec2 stratus=texture2D(grain,band).rg;
+   vec2 ribbons=spin*band*vec2(2.7,3.8)+.004*warp;
+   float silk=mix(texture2D(grain,ribbons).b,texture2D(grain,ribbons*2.16+curlUV*.24).r,.32);
+   float streak=smoothstep(.46,.74,.55*stratus.x+.21*silk+.24*curls);
+   float flame=smoothstep(.39,.77,.64*veil+.36*silk+.11*lace);
+   float back=exp(-4.2*alt);
+   twilight=mix(twilight,mix(vec3(.88,.237,.188),vec3(1.,.563,.23),amber)+grade,(.17*flame+.14*streak)*(.36+.64*back)*sunsetStyle.w);
+   float billow=.47*mass+.25*stratus.y+.19*bank+.09*silk;
+   vec2 scud=texture2D(grain,band*vec2(5.6,8.9)+.004*warp).rb-.5;
+   billow+=.067*scud.x+.028*scud.y+.041*(curls-.5);
+   float massed=smoothstep(.494,.611,billow+.065*towerDepth-.13*aureole+sunsetStyle.x+.024*lace);
+   float edgeLight=4.*massed*(1.-massed);
+   vec3 bankShade=mix(vec3(.172,.118,.16),vec3(.071,.082,.148),low);
+   vec3 underside=mix(vec3(.56,.273,.207),vec3(1.,.46,.142),facing*facing);
+   float warmth=clamp(.46*contour*contour+.42*back+.23*amber+.14*scud.y,0.,1.);
+   bankShade+=vec3(.024,.007,.069)*sunsetStyle.z;
+   underside+=grade*.85;
+   float hollow=towerDepth*sunDepth;
+   vec3 bankLight=mix(bankShade,underside,clamp(warmth+.13*towerDepth-.38*hollow+.12*lace,0.,1.));
+   bankLight+=vec3(.91,.37,.132)*edgeLight*(.105+.29*amber+.15*contour);
+   bankLight*=.79+.47*relief-.14*shadow;
+   bankLight+=towerDepth*(underside*.19*(1.-sunDepth)-bankLight*.27*sunDepth);
+   bankLight+=underside*(.16+.21*amber)*edgeLight*relief;
+   bankLight+=vec3(1.,.61,.24)*edgeLight*pow(facing,8.)*(.12+.26*relief)*(1.-sunDepth);
+   twilight=mix(twilight,mix(bankShade,underside,.24+.39*relief),cotton*.32*sunsetStyle.w);
+   twilight=mix(twilight,bankLight,massed*.66);
+   float wisps=smoothstep(.29,.69,silk*.39+stratus.x*.37+veil*.24);
+   twilight+=vec3(.96,.57,.21)*aureole*(.68+.32*wisps)*(1.-.77*massed);
+   twilight+=vec3(.22,.093,.038)*(wisps-.46)*exp(-3.8*distanceSun)*(1.-massed);
+   float radius=length((dir-lightDir)*vec3(1.,1.08,1.));
+   float sunFace=1.-smoothstep(.0205,.0235,radius);
+   twilight+=vec3(.16,.092,.033)*exp(-62.*abs(radius-.021))*(1.-massed);
+   twilight=mix(twilight,vec3(1.,.96,.68),sunFace*(1.-.76*massed));
+   // Enrich the sky and its reflection before the horizon haze blends in.
+   float luminance=dot(twilight,vec3(.2126,.7152,.0722));
+   twilight=max(vec3(0.),mix(vec3(luminance),twilight,1.10));
+
+  vec3 winter=mix(vec3(.69,.56,.59),twilight,smoothstep(0.,.116,alt));
+  winter*=mix(vec3(1.),vec3(.66,.78,1.12),smoothstep(.16,.58,alt));
+  if(polar>.001)winter=mix(winter,borealis(dir),polar);
+  gl_FragColor=vec4(winter,1.);
+  #include <colorspace_fragment>
+ }`
+}))
+horizon.frustumCulled=false;horizon.renderOrder=4;scene.add(horizon)
+
+// Three fixed mountain chains. Their silhouettes are sampled in world space,
+// so a bend reveals a different flank and the foothills pass the peaks.
+
+function mountainRange(layer){
+ const vertices=[],shades=[],indices=[],N=1280,M=22
+ const radius=1100+layer*510
+ // A continuous two-dimensional relief field. Varying the sample spacing and
+ // the fall line across the face prevents the summit from extruding into ribs.
+ const hash=(x,y)=>{
+  let h=Math.imul(x,1597334677)^Math.imul(y,3812015801)
+  h=Math.imul(h^(h>>>16),2246822507)
+  return ((h^(h>>>13))>>>0)/2147483648-1
+ }
+ function noise(x,y){
+  const i=Math.floor(x),j=Math.floor(y)
+  let u=x-i,v=y-j
+  u=u*u*(3-2*u);v=v*v*(3-2*v)
+  return (1-v)*((1-u)*hash(i,j)+u*hash(i+1,j))+v*((1-u)*hash(i,j+1)+u*hash(i+1,j+1))
+ }
+ function ridges(x,y){
+  let value=0,weight=.55
+  for(let octave=0;octave<6;octave++){
+   value+=weight*(.37-Math.abs(noise(x,y)))
+   const prev=x
+   x=1.66*x-1.23*y+4.73;y=1.23*prev+1.66*y+11.61
+   weight*=.51
+  }
+  return value
+ }
+ for(let i=0;i<=N;i++){
+  const angle=-3.55+7.1*(i+.22*hash(i,layer))/N
+  for(let j=0;j<=M;j++){
+   let f=j/M
+   const depth=1-f
+   const q=angle+layer*1.53
+   const a=angle+.032*depth*noise(6*q,2*depth+3)
+   const t=q+.075*depth*noise(5*q,depth+11)
+   const h=depth*3.6
+   // Broad hanging valleys, with a different crest line for each watershed.
+   const fold=ridges(11*t+noise(6*t,1.3+h*.42)*.58,h*.72+layer*4.51)
+   const basin=.5+.5*noise(4.4*t,layer+2.1)
+   const valley=Math.exp(-((a-.083)**2)/.025)
+   let peak=0
+   const cell=Math.floor(t*3.64)
+   for(let k=cell-1;k<=cell+1;k++){
+    const delta=t+.025*noise(17*t,5+h*.3)+.007*noise(63*t,h)-(k+.47+.26*hash(k,22))/3.64
+    const span=.31+.07*hash(k,44)+.055*Math.sign(delta)*hash(k,51)
+    peak=Math.max(peak,(1+.31*hash(k,73))*Math.max(0,1-(Math.sqrt(delta*delta+.00038)-.019)/span)**1.36)
+   }
+   const relief=layer===0?.028*peak+.024*fold:peak*(.058+.021*layer)+(.052+.032*peak)*fold
+   const height=(.022+.023*layer+.052*basin+relief)*(1-.72*valley)
+   const radiusHere=radius*(.64+.36*f+.018*noise(t*13,h))
+   const y=radius*(height*f**1.56-.045*depth)
+   vertices.push(radiusHere*sin(a),y,-300-radiusHere*cos(a))
+   const snowLine=.119+.018*noise(31*t,h*2)+.011*noise(84*t,h*7)
+   const snow=layer===0?0:T.MathUtils.smoothstep(y/radius,snowLine-.037,snowLine+.03)
+   const rock=new T.Color(layer===0?0x626584:0x8383a4)
+   rock.lerp(new T.Color(0xe9dae0),snow)
+   rock.lerp(new T.Color(0xebb9ad),.065+.38*depth**1.6+.12*layer)
+   shades.push(rock.r,rock.g,rock.b)
+   const u=i*(M+1)+j
+   if(i&&j){
+    if(hash(i,j)>0)indices.push(u-M-2,u-1,u,u-M-2,u,u-M-1)
+    else indices.push(u-M-2,u-1,u-M-1,u-M-1,u-1,u)
+   }
+  }
+ }
+ const geom=new T.BufferGeometry()
+ geom.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+ geom.setAttribute('color',new T.Float32BufferAttribute(shades,3))
+ geom.setIndex(indices);geom.computeVertexNormals()
+ const terrainMat=new T.MeshBasicMaterial({vertexColors:true,fog:false,side:T.DoubleSide})
+ terrainMat.onBeforeCompile=program=>{
+  program.uniforms.mineral={value:weatherNoise};program.uniforms.polar=polar
+  const vary='varying vec3 crest; varying vec3 slope;\n'
+  program.vertexShader=vary+program.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ncrest=position;slope=normal;')
+  program.fragmentShader=vary+'uniform float polar;uniform sampler2D mineral;\n'+program.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec3 n=normalize(slope);
+   if(n.y<0.)n=-n;
+   vec2 rock=vec2(crest.x+.61*crest.z,crest.y+.19*crest.x)*.00026;
+   vec3 textureA=texture2D(mineral,rock).rgb;
+   vec2 detail=texture2D(mineral,rock*3.41+.004*textureA.gb).rg;
+   float peak=smoothstep(58.,228.,crest.y);
+   float aspect=dot(n,normalize(vec3(-.82,.32,.38)));
+   float face=smoothstep(-.33,.68,aspect+.24*(textureA.g-.5));
+   float ice=smoothstep(.34,.87,n.y+.32*(textureA.r-.5)+.19*(detail.g-.5));
+   vec3 light=mix(vec3(.61,.72,.99),vec3(1.22,.96,.83),face);
+   diffuseColor.rgb*=mix(vec3(1.),light,peak*.72);
+   diffuseColor.rgb+=peak*(ice*mix(vec3(.07,.075,.093),vec3(.17,.105,.071),face)+.038*(detail.r-.5)+.06*(textureA.b-.5));
+   float haze=1.-smoothstep(5.,165.,crest.y);
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.545,.466),.88*haze);
+   diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.055,.121,.25)+vec3(.003,.012,.025)*haze,polar);
+   diffuseColor.rgb=mix(mix(vec3(.88,.54,.456),vec3(.018,.047,.109),polar),diffuseColor.rgb,smoothstep(0.,67.,crest.y));
+   diffuseColor.rgb+=vec3(.055,.034,.018)*smoothstep(.70,.97,ice)*peak*(1.-polar);
+  `)
+ }
+ // Cull angular sectors on the phone instead of submitting the entire valley.
+ for(let first=0;first<N;first+=80){
+  const part=new T.BufferGeometry()
+  for(let [name,attr] of Object.entries(geom.attributes))part.setAttribute(name,attr)
+  const subset=indices.slice(first*M*6,(first+80)*M*6)
+  part.setIndex(subset)
+  const box=new T.Box3(),point=new T.Vector3()
+  for(let i=first*(M+1);i<(first+81)*(M+1);i++)box.expandByPoint(point.fromArray(vertices,i*3))
+  part.boundingSphere=box.getBoundingSphere(new T.Sphere())
+  scene.add(new T.Mesh(part,terrainMat))
+ }
+}
+for(let i=0;i<3;i++)mountainRange(i)
+const cube=new T.BoxGeometry(),ball=new T.SphereGeometry(.5,12,8),cone=new T.ConeGeometry(.5,1,8),mats={}
+function group(parent,x=0,y=0,z=0){let o=new T.Group();parent.add(o);o.position.set(x,y,z);return o}
+function part(p,color,x,y,z,w,h,d,geo=cube){
+ let o=new T.Mesh(geo,mats[color]??=new T.MeshLambertMaterial({color,flatShading:false}))
+ o.scale.set(w,h,d);o.position.set(x,y,z);p.add(o);return o
+}
+const bend=s=>9*sin(s*.037)-4*sin(s*.079)+10*sin(s*.017)
+const path=s=>bend(Math.min(600,s))
+const floor=part(scene,0xd5e3ff,0,-.26,-300,400,.2,1000)
+floor.material=new T.MeshBasicMaterial({color:0xd4dfef})
+
+function texture(size,paint){
+ const el=document.createElement('canvas');el.width=el.height=size
+ paint(el.getContext('2d'),size)
+ const map=new T.CanvasTexture(el);map.colorSpace=T.SRGBColorSpace;return map
+}
+const soft=texture(128,(c,n)=>{
+ let g=c.createRadialGradient(64,64,0,64,64,64)
+ g.addColorStop(0,'#fff');g.addColorStop(.48,'#ffffffaa');g.addColorStop(1,'#ffffff00')
+ c.fillStyle=g;c.fillRect(0,0,n,n)
+})
+const shadowPlane=new T.PlaneGeometry().rotateX(-PI/2)
+function shadow(parent,w,d,opacity){
+ let o=new T.Mesh(shadowPlane,new T.MeshBasicMaterial({color:0x344b78,map:soft,transparent:true,opacity,depthWrite:false}))
+ o.position.set(.12,.026,.15);o.scale.set(w,1,d);parent.add(o)
+}
+const snowpack=texture(1024,(ctx,n)=>{
+ const ice=ctx.createLinearGradient(0,0,n,0)
+ for(let [u,col] of [[0,'#e3ecff'],[.16,'#f5f2fb'],[.24,'#cfdbef'],[.4,'#e0e6f1'],[.6,'#e5e9f0'],[.74,'#d0dbee'],[.85,'#f9f0f1'],[1,'#dfe9ff']])ice.addColorStop(u,col)
+ ctx.fillStyle=ice;ctx.fillRect(0,0,n,n)
+ // Fine wind crust and flecks of reflected light.
+ for(let j=0;j<900;j++){
+ const X=rand()*n,Y=rand()*n
+ ctx.fillStyle=rand()<.5?'#728db114':'#fffbeb31'
+ ctx.beginPath();ctx.ellipse(X,Y,rand()*24+1,rand()*4+1,rand()*.6,0,7);ctx.fill()
+ }
+ for(let i=0;i<65000;i++){
+ let x=rand()*n,y=rand()*n
+ ctx.fillStyle=rand()<.5?'#7995c019':'#ffffff48'
+ ctx.fillRect(x,y,rand()*4,rand()*8)
+ }
+ for(let i=0;i<800;i++){
+ let x=n*rand(),y=n*rand()
+ ctx.fillStyle='#849fbb18';ctx.fillRect(x,y,rand()*1.5,rand()*100)
+ }
+ for(let a of [-1,1]){
+ for(let j=0;j<4;j++){
+ let x=n/2+a*(49+j*2.3)
+ ctx.fillStyle=['#7188ab55','#ffffff88','#7992b650','#ffffff88'][j]
+ ctx.fillRect(x,0,2.5,n)
+ }
+ for(let j=0;j<80;j++){
+ const y=j*n/80,x=n/2+a*(245+22*sin(y*.024)+rand()*61)
+ ctx.fillStyle='#b4c1e644'
+ ctx.beginPath();ctx.ellipse(x,y,2+rand()*9,2+rand()*16,0,0,7);ctx.fill()
+ ctx.fillStyle='#fff7ed99';ctx.fillRect(x+2,y-3,rand()*6,rand()*4)
+ }
+ for(let j=0;j<17;j++){
+ const y=j*n/17,x=n/2+a*(104+sin(j*.85)*8+(j%2)*17)
+ for(let [dx,dy,r] of [[0,0,4],[-4,-4,1.6],[-1,-6,1.8],[2,-6,1.8],[5,-4,1.7]]){
+ ctx.fillStyle='#7082ab39';ctx.beginPath();ctx.arc(x+dx,y+dy,r,0,7);ctx.fill()
+ ctx.fillStyle='#ffffff77';ctx.fillRect(x+dx-r,y+dy+r,r*2,1.4)
+ }
+ }
+ for(let i=0;i<75;i++){
+ let x=n/2+a*(325+rand()*95)
+ ctx.fillStyle='#8da0c81c';ctx.beginPath();ctx.ellipse(x,rand()*n,rand()*42,rand()*65,0,0,7);ctx.fill()
+ }
+ }
+})
+snowpack.wrapT=T.RepeatWrapping;snowpack.anisotropy=4
+
+// One surface spans the compacted centre, disturbed shoulders and deep drifts.
+// Concentrate vertices at the old runner grooves and the powder transition.
+const pondX=path(187)-14
+const pondDistance=(x,d)=>Math.hypot((x-pondX)/10,(d-187)/15)
+function clearTrees(x,d){
+ return pondDistance(x,d)<1.16||Math.abs(d-390)<8&&Math.abs(x-path(390)-12)<10||Math.abs(d-493)<3||abs(d-68)<6&&x>path(d)&&x<path(d)+12
+}
+const crossSection=[0,.19,.36,.422,.456,.50,.54,.588,.65,.84,1.15,1.52,1.86,2.16,2.46,2.73,3.04,3.36,3.69,4.02,4.38,4.78,5.2,5.7,6.3,7,7.9,9,10.3,12,14,16.5,20,25,32,43,58,80]
+const columns=crossSection.length*2-2,rowIndices=columns*6
+const points=[],uv=[],colors=[],depths=[]
+for(let j=-40;j<=1440;j++){
+ const d=j*.5
+ for(let i=0;i<=columns;i++){
+  const q=i-columns/2,side=Math.sign(q),r=crossSection[abs(q)]
+  const u=.5+side*r*.1
+  const verge=2.68+.36*sin(.44*d+side*2)+.22*sin(1.04*d+side)
+  const loose=T.MathUtils.smoothstep(r,verge-.46,verge+1.18)
+  const bank=T.MathUtils.smoothstep(r,3.36+.14*sin(d*.95),5.65+.4*sin(d*.38+side))
+  const wind=sin(d*.43+side*r*.89)+.55*sin(d*.83+r*1.91)+.23*sin(d*1.74+side*r)
+  const drift=.30+.12*wind+.09*cos(.24*d+r*.88)
+  const grooves=-.015*Math.exp(-(((r-.5)/.05)**2))+.006*Math.exp(-(((r-.583)/.042)**2))
+  const falloff=1-T.MathUtils.smoothstep(r,14,38)
+  const water=pondDistance(path(d)+r*side,d)
+  const h=.002+grooves+loose*(.016+.009*wind)+bank*drift*falloff*T.MathUtils.smoothstep(water,.9,1.14)
+  points.push(path(d)+side*r,h,-d)
+  uv.push(Math.max(.01,Math.min(.99,u)),d*.1)
+  depths.push(loose,r)
+  const shadow=Math.max(0,.77*sin(d*.43+side*r*.46)+.48*sin(d*1.29+side*r*.94)-.18)
+  const warm=.46+.36*cos(d*.16+r*.39)
+  const value=.93-.06*shadow+.023*wind
+  colors.push(value+.17*warm-.045*shadow,value-.025*warm,value+.145-.148*warm)
+ }
+}
+const trailGeo=new T.PlaneGeometry(1,1,columns,1480)
+trailGeo.setAttribute('powderDepth',new T.Float32BufferAttribute(depths,2))
+trailGeo.setAttribute('position',new T.Float32BufferAttribute(points,3));trailGeo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+trailGeo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+trailGeo.computeVertexNormals()
+const lampCenters={value:[new T.Vector2(),new T.Vector2(),new T.Vector2(path(600),-615)]}
+const packedMaterial=new T.MeshLambertMaterial({map:snowpack,vertexColors:true,side:T.DoubleSide})
+packedMaterial.onBeforeCompile=shader=>{
+ shader.vertexShader='attribute vec2 powderDepth; varying vec2 snowZone; varying vec3 ground;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;snowZone=powderDepth;')
+ shader.uniforms.crust={value:weatherNoise}
+ shader.uniforms.anchor={value:shadowCenter}
+ shader.uniforms.polar=polar
+ shader.uniforms.lampCenters=lampCenters
+ shader.uniforms.torchPos=torchPos
+ shader.uniforms.torchAim=torchAim
+ shader.fragmentShader='uniform vec2 lampCenters[3];uniform vec3 anchor,torchPos;uniform vec2 torchAim;uniform float polar;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>','#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>').replace('#include <opaque_fragment>',`
+  vec2 local=ground.xz-anchor.xz;
+  float fade=1.-smoothstep(11.,17.8,abs(local.x+.082*local.y));
+  fade*=1.-smoothstep(19.,28.,abs(local.y));
+  float shadeAmount=(1.-getShadowMask())*fade;
+  outgoingLight=diffuseColor.rgb*mix(vec3(1.045,1.,.991),vec3(.43,.565,.79),shadeAmount);
+  vec2 offset=ground.xz-torchPos.xz;
+  float headlamp=smoothstep(.67,.975,dot(normalize(offset+.0001),torchAim))*exp(-length(offset)*.116);
+  vec3 blue=outgoingLight*vec3(.113,.224,.42)+vec3(.004,.014,.036);
+  blue+=vec3(.26,.197,.102)*headlamp*diffuseColor.rgb;
+  outgoingLight=mix(outgoingLight,blue,polar);
+  float pool=0.;
+  for(int i=0;i<3;i++){
+   vec2 delta=ground.xz-lampCenters[i];
+   if(i==2)delta*=vec2(.43,.62);
+   pool+=exp(-dot(delta,delta)*.39);
+  }
+  outgoingLight+=vec3(.83,.394,.113)*(.24+polar*.71)*pool*diffuseColor.rgb;
+  #include <opaque_fragment>
+ `)
+
+ shader.fragmentShader='varying vec2 snowZone;varying vec3 ground;uniform sampler2D crust;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+  #include <color_fragment>
+  vec2 p=ground.xz;
+  vec3 pattern=texture2D(crust,p*.071).rgb;
+  float fresh=smoothstep(.04,.96,snowZone.x+.24*(pattern.g-.5));
+  float crest=texture2D(crust,p*vec2(.0038,.014)).r;
+  vec3 snowNormal=normalize(cross(dFdx(ground),dFdy(ground))+vec3(0.,.00000001,0.));
+  snowNormal*=sign(snowNormal.y);
+  vec3 sunVector=normalize(vec3(.08,.31,-1.));
+  float sunlight=clamp(dot(snowNormal,sunVector)+.38,0.,1.);
+  float groove=exp(-pow(abs(snowZone.y-.5)*21.,2.));
+  vec3 packed=diffuseColor.rgb*(vec3(.96,.98,1.)-groove*vec3(.16,.12,.08));
+  vec3 freshSnow=mix(vec3(.45,.57,.77),vec3(1.05,.96,.88),sunlight);
+  freshSnow*=.88+.19*crest+.04*pattern.b;
+  diffuseColor.rgb=mix(packed,freshSnow*vColor.rgb,fresh);
+  diffuseColor.rgb+=vec3(.065,.077,.084)*fresh*pow(clamp(1.-snowNormal.y,0.,1.),.68);
+
+  float shade=texture2D(crust,p*.003+pattern.xy*.0013).g;
+  vec3 eye=normalize(cameraPosition-ground);
+  float glint=smoothstep(.934,1.025,pattern.r+.06*sin(eye.x*84.+pattern.g*16.));
+  diffuseColor.rgb*=mix(vec3(.81,.87,1.),vec3(1.10,1.03,1.),shade);
+  diffuseColor.rgb+=vec3(.27,.25,.22)*glint*(.48+fresh)+.045*(pattern.b-.5);
+ `)
+}
+const snowSurface=new T.Mesh(trailGeo,packedMaterial)
+snowSurface.receiveShadow=true
+scene.add(snowSurface)
+// Build individual spruce silhouettes from drooping limbs, sprays of needles and snow.
+function spruce(kind){
+ return texture(768,(c,n)=>{
+ c.lineCap='round'
+ function twig(x,y,X,Y,width,color){
+ c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.stroke()
+ }
+ twig(384,760,384,30,14,'#493e46')
+ let density=[110,76,146,92,52,128][kind]
+ for(let j=0;j<density;j++){
+ let t=1-j/density,y=18+t*[605,466,642,551,535,612][kind],a=j%2?1:-1
+ let length=(32+300*t**[.76,.41,1.1,.68,.5,.92][kind])*(.46+rand()*.54),drop=(.1+kind*.054+rand()*.27)*length
+ let X=384+a*length,Y=y+drop
+ twig(384,y,X,Y,6,'#233846')
+ for(let k=0;k<28;k++){
+ let u=k/28,x=384+a*length*u,b=y+drop*u,sz=(8+rand()*46)*(.45+t*.55)*(1-u*.42)
+ twig(x,b,x+a*sz*.68,b+sz,sz*.46,'#193645')
+ twig(x,b,x+a*sz,b+sz*.64,sz*.34,'#294653')
+ for(let q=0;q<5;q++)twig(x,b,x+a*sz*rand(),b+sz*rand()*1.3,2,'#203b49')
+ }
+ if(rand()<[.85,.36,.98,.59,.24,.79][kind]){
+ let snowy=rand()*.7+.3
+ for(let k=0;k<22;k++){
+ let u=k/22,x=384+a*length*u,b=y+drop*u,sz=(7+rand()*17)*(.4+t*.6)*snowy
+ twig(x,b,x+a*sz*1.5,b+sz*.57,sz*1.6,'#9aafc9')
+ twig(x,b-sz*.42,x+a*sz*1.5,b,sz*.96,a<0?'#fff1e3':'#dbe6fa')
+ }}
+ }
+ })
+}
+
+function birch(kind){
+ return texture(768,(c,n)=>{
+ c.lineCap='round'
+ function branch(x,y,len,ang,w,level){
+  let X=x+len*sin(ang),Y=y-len*cos(ang)
+  function stroke(dx,color,size){
+   c.beginPath();c.moveTo(x+dx,y);c.lineTo(X+dx,Y);c.strokeStyle=color;c.lineWidth=size;c.stroke()
+  }
+  stroke(0,'#41343e',w+1)
+  if(w>2)stroke(-w*.12,kind===2?'#987960':'#eadfce',w*.73)
+  if(level>0){
+   branch(X,Y,len*.76,ang*.77+(rand()-.5)*.46,w*.79,level-1)
+   branch(X,Y,len*(.52+.43*rand()),ang+(rand()<.5?-1:1)*(.31+rand()*.64),w*.56,level-1)
+  }
+ }
+ for(let j=0;j<=kind;j++){
+ let x=384+(j===0?0:j===1?104:-118),y=768,k=j?.75:1
+ for(let i=0;i<15;i++){
+ let a=(rand()-.5)*.21+(j===0?0:j===1?.19:-.19)
+ branch(x,y,41*k,a,17-i,0)
+ c.fillStyle='#39353e';c.fillRect(x-6,y-18,rand()*12,4)
+ y-=41*k*cos(a);x+=41*k*sin(a)
+ if(i>2)branch(x,y,(58+rand()*61)*(1-i*.034),i%2?.85:-.85,7-i*.3,6)
+ }
+ branch(x,y,48,0,4,5)
+ }
+ })
+}
+const firs=Array.from({length:9},(_,i)=>new T.MeshBasicMaterial({map:i<6?spruce(i):birch(i-6),alphaTest:.34,transparent:true,side:T.DoubleSide}))
+// Distant conifers recede into blue valley haze before disappearing.
+for(let mat of firs){
+ mat.forceSinglePass=true
+ mat.onBeforeCompile=shader=>{
+ shader.uniforms.windTime=weatherTime;shader.uniforms.polar=polar
+ shader.vertexShader='uniform float windTime; varying float treeRange;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+  vec3 transformed=position;
+  vec2 offset=cameraPosition.xz-instanceMatrix[3].xz;
+  treeRange=length(offset);
+  vec2 side=normalize(vec2(offset.y,-offset.x)+.00001);
+  float wind=sin(instanceMatrix[3].x*.4+windTime*1.4)+.54*sin(windTime*.85+instanceMatrix[3].z*.51);
+  float u=position.x+wind*.014*pow(position.y+.5,2.);
+  transformed.x=u*side.x;
+  transformed.z=u*side.y*instanceMatrix[0].x;
+ `)
+ shader.fragmentShader='uniform float polar;varying float treeRange;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
+  float veil=smoothstep(65.,122.,vFogDepth);
+
+  if(veil>=.999||treeRange<2.6)discard;gl_FragColor.a=(1.-veil)*smoothstep(2.6,4.8,treeRange);
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.67,.67,.76),smoothstep(12.,86.,vFogDepth)*.88);
+  gl_FragColor.rgb*=mix(vec3(1.),vec3(.31,.46,.65),polar);
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,.7*veil);
+ `)
+ }
+}
+const atlas=new T.TextureLoader().load('spruce.png',map=>{
+ map.colorSpace=T.SRGBColorSpace
+ for(let [index,tile] of [[0,0],[1,3],[2,2],[3,1],[4,1],[5,0]]){
+  let tex=map.clone()
+  tex.repeat.set(.247,1);tex.offset.set(.25*tile+.001,0)
+  firs[index].map.dispose()
+  firs[index].map=tex;firs[index].needsUpdate=true
+ }
+})
+const cards=new T.PlaneGeometry()
+const drift=new T.SphereGeometry(.5,7,4)
+const scenery=[],batches={}
+function inst(geo,color,x,y,z,w,h,d){
+ let key=geo.id+'-'+(color.id??color)+'-'+Math.floor(-z/55),batch=batches[key]??={geo,color,items:[]}
+ batch.items.push(new T.Matrix4().makeScale(w,h,d).setPosition(x,y,z))
+}
+// Bake diffuse tree shadows into the drifts once, following their height.
+function shadeUnderTree(x,d,h){
+ const attrs=trailGeo.attributes,span=Math.min(8,h*.74)
+ const start=Math.max(0,Math.floor((d-span)*2)+40)
+ const end=Math.min(1480,Math.ceil((d+span)*2)+40)
+ for(let row=start;row<=end;row++){
+  for(let k=0;k<=columns;k++){
+   let i=row*(columns+1)+k
+   const dz=(-attrs.position.getZ(i)-d)/span
+   const dx=(attrs.position.getX(i)-x+.09*h)/(.39*h)
+   const amount=Math.max(0,1-dz*dz-dx*dx)**2
+   if(amount>0){
+    attrs.color.setXYZ(i,attrs.color.getX(i)*(1-.34*amount),attrs.color.getY(i)*(1-.24*amount),attrs.color.getZ(i)*(1-.12*amount))
+   }
+  }
+ }
+}
+const treeShade=new T.MeshBasicMaterial({map:soft,color:0x364977,transparent:true,opacity:.37,depthWrite:false})
+for(let i=0;i<1800;i++){
+ let s=rand()*850-128,side=rand()<.5?-1:1,r=7.6+rand()**1.6*50,x=path(s)+side*r,h=3+rand()*10
+ if(s<85)h*=.61
+ if(clearTrees(x,s)||(s<70&&r<6+Math.max(0,s)*.14)||(s>175&&s<265&&side<0&&r<38)||(s>585&&s<632&&r<16))continue
+
+ let grove=sin(s*.062+side*2)+cos(x*.18)
+ let kind=rand()<(grove>.6?.35:.085)?6+Math.floor(rand()*3):Math.floor(rand()*6)
+ if(kind===4)h*=.6
+ let width=[.46,.52,.55,.44,.36,.43,.72,.91,.84][kind]*(.78+rand()*.51)
+ inst(cards,firs[kind],x,h*.491,-s,h*width*(rand()<.5?-1:1),h,1)
+ if(r<24)shadeUnderTree(x,s,h*.65)
+
+}
+// Vary the verge with young spruces, sunlit clusters, and wind-scoured snow.
+for(let j=0;j<320;j++){
+ let d=rand()*638,side=rand()<.5?-1:1,h=.65+rand()*2.25,X=path(d)+side*(5.6+rand()*7)
+ if(clearTrees(X,d))continue
+ inst(cards,firs[j%3===0?2:0],X,h*.46,-d,h*.64,h,1)
+ shadeUnderTree(X,d,h*1.35)
+}
+for(let s=12;s<600;s+=20)for(let a of [-1,1]){
+ let x=path(s)+a*4.85
+ inst(cube,0x67423b,x,.55,-s,.11,1.1,.11)
+ inst(cube,0xc44126,x,.97,-s,.135,.28,.135)
+ inst(cube,0xffddac,x,1,-s,.141,.053,.141)
+ inst(drift,0xf9f4f5,x,1.11,-s,.21,.114,.21)
+ inst(shadowPlane,treeShade,x+.13,.05,-s+.3,.47,1,1.18)
+}
+// A second, continuous tree line in the distance.
+for(let i=0;i<850;i++){
+ let d=rand()*780-95,side=rand()<.5?-1:1,X=path(d)+side*(8+rand()*31),h=3+rand()*6
+ if(clearTrees(X,d)||d<65&&abs(X-path(d))<14)continue
+ inst(cards,firs[i%3],X,h*.475,-d,h*.53,h,1)
+}
+for(let {geo,color,items} of Object.values(batches)){
+ let mesh=new T.InstancedMesh(geo,color.isMaterial?color:new T.MeshLambertMaterial({color,flatShading:false}),items.length)
+ items.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.castShadow=geo!==shadowPlane;scene.add(mesh)
+ scenery.push({mesh,center:Math.floor(-items[0].elements[14]/55)*55+27.5})
+}
+
+
+const hut=group(scene,path(600),0,-622)
+const cedar=0x77432f,trim=0x422627,cap=0xf6f7ff
+const logGeo=new T.CylinderGeometry(.5,.5,1,10).rotateZ(PI/2)
+part(hut,trim,0,2,0,10,4,6.85)
+for(let j=0;j<24;j++){
+ const y=.14+j*.249,w=y<3.66?10.42:Math.max(.15,(6-y)*4.52)
+ part(hut,j%3===1?0x995735:cedar,0,y,3.45,w,.265,.265,logGeo)
+}
+part(hut,trim,0,1.55,3.62,1.94,3.1,.16)
+for(let j=0;j<8;j++)part(hut,cedar,-.686+j*.196,1.54,3.728,.182,2.73,.06)
+part(hut,0xf89b47,0,2.19,3.77,1.09,.85,.04).material.emissive.setHex(0xff813c)
+part(hut,trim,0,2.19,3.81,.07,.88,.04)
+part(hut,trim,0,2.19,3.81,1.12,.07,.04)
+part(hut,0xffc259,.57,1.19,3.86,.133,.13,.121,ball)
+for(let side of [-1,1]){
+ part(hut,trim,side*2.79,4.70,.35,6.3,.21,10.5).rotation.z=-side*.4
+ part(hut,cap,side*2.79,4.99,.35,6.33,.44,10.67).rotation.z=-side*.4
+ for(let j=0;j<19;j++){
+ const X=side*(.18+j*.303),Y=5.88-Math.abs(X)*.424
+ part(hut,0xe5ecff,X,Y,5.63,.06,.12+rand()*.42,.06,cone).rotation.z=PI
+ }
+ part(hut,trim,side*3,2.02,3.62,2.5,1.92,.16)
+ part(hut,0xffbb66,side*3,2.02,3.72,2.18,1.58,.07).material.emissive.setHex(0xe47e2d)
+ for(let j of [-1,1])part(hut,trim,side*3+.39*j,2,3.8,.075,1.67,.09)
+ part(hut,trim,side*3,2.13,3.8,2.23,.083,.085)
+ part(hut,cap,side*3,1.09,3.81,2.62,.128,.41)
+ part(hut,cedar,side*4.6,1.94,5.03,.24,3.84,.24)
+ part(hut,trim,side*3,1.15,5.04,3.34,.15,.22)
+ part(hut,cap,side*3,1.26,5.04,3.43,.108,.24)
+ for(let j=0;j<10;j++)part(hut,cedar,side*(1.46+.326*j),.72,5.04,.08,.79,.08)
+ part(hut,trim,side*1.28,2.1,3.91,.33,.57,.33)
+ part(hut,0xffad46,side*1.28,2.1,3.99,.236,.394,.31).material.emissive.setHex(0xffaa26)
+ const halo=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xffb33c,blending:T.AdditiveBlending,opacity:.52,depthWrite:false}))
+ halo.position.set(side*1.28,2.1,4.22);halo.scale.setScalar(2.2);hut.add(halo)
+}
+part(hut,trim,0,.16,4.35,10,.32,2.5)
+part(hut,cap,0,.336,4.35,10,.06,2.5)
+part(hut,cap,0,.084,5.94,2.85,.16,.79)
+part(hut,0x634749,3.71,5.21,0,.9,3.3,1.12)
+part(hut,cap,3.71,6.91,0,1.12,.17,1.39)
+const sign=texture(512,(c,n)=>{
+ c.fillStyle='#29212a';c.fillRect(0,0,n,n)
+ c.strokeStyle='#edbd76';c.lineWidth=8;c.strokeRect(9,22,494,466)
+ c.scale(1,4);c.textAlign='center';c.fillStyle='#ffdda3';c.font='bold 54px Georgia';c.fillText('BIRCH LODGE',256,83)
+})
+sign.anisotropy=8;sign.minFilter=T.LinearFilter
+const plaque=new T.Mesh(new T.PlaneGeometry(4.6,1.04),new T.MeshBasicMaterial({map:sign}))
+plaque.position.set(0,3.845,4.02);hut.add(plaque)
+const smoke=Array.from({length:9},()=>{
+ const o=new T.Sprite(new T.SpriteMaterial({map:soft,transparent:true,depthWrite:false,color:0xffede7}))
+ hut.add(o);return o
+})
+
+
+
