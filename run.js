@@ -528,6 +528,50 @@ function huskyHead(body,index,fur){
  return {head,eyes,ears,jaw,tongue}
 }
 function clamp01(n){return Math.min(1,Math.max(0,n))}
+// One phase starts at first forefoot contact. Each eighth samples the
+// catch, weight transfer, gathered stride, hind drive and extension.
+const runPose={
+ height:[.012,-.027,-.037,-.002,.016,-.013,.005,.047],
+ pitch:[-.035,-.134,-.161,-.05,.058,.15,.186,.101],
+ gather:[-.47,-.24,.29,.89,1,.55,-.16,-.62],
+ nod:[-.028,-.045,-.042,-.015,.021,.044,.025,-.003]
+}
+function periodic(track,phase){
+ const f=(phase%1)*8,i=Math.floor(f),t=f-i
+ const a=track[(i+7)%8],b=track[i],c=track[(i+1)%8],d=track[(i+2)%8]
+ return b+.5*t*((c-a)+t*((2*a-5*b+4*c-d)+t*(3*(b-c)+d-a)))
+}
+// Deform coat, guard hairs and straps in the same coordinates. The two
+// shapes flex the lumbar spine and twist the ribcage against the pelvis.
+function rigBack(body,brush=false){
+ const pieces=[]
+ for(const mesh of body.children){
+  if(!mesh.isMesh||mesh.isSkinnedMesh)continue
+  const geo=mesh.geometry,pos=geo.attributes.position
+  const bend=new Float32Array(pos.count*3),twist=new Float32Array(bend.length)
+  for(let j=0;j<pos.count;j++){
+   const x=pos.getX(j),y=pos.getY(j),z=pos.getZ(j),k=3*j
+   if(brush){
+    const u=clamp01(z/.56)
+    bend[k+1]=.115*u*u
+    twist[k]=.146*u*u
+    continue
+   }
+   const hips=T.MathUtils.smoothstep(z,-.24,.34)
+   const arch=Math.exp(-((z-.058)**2)*25)
+   bend[k+1]=.059*arch-.014*hips
+   bend[k+2]=.012-.083*hips+.042*y*arch
+   twist[k]=(.084-y)*(.9-1.9*hips)
+   twist[k+1]=x*(1-2*hips)
+   twist[k+2]=x*(1-2*hips)*1.29
+  }
+  geo.morphTargetsRelative=true
+  geo.morphAttributes.position=[new T.BufferAttribute(bend,3),new T.BufferAttribute(twist,3)]
+  mesh.updateMorphTargets()
+  pieces.push(mesh)
+ }
+ return pieces
+}
 for(let i=0;i<6;i++){
  let root=group(scene),body=group(root,0,.61,0),legs=[],fur=[0x242a35,0x747f8e,0x566374,0x181c25,0x353b49,0x8996a4][i]
  shadow(root,.71,1.36,.17)
@@ -563,7 +607,7 @@ for(let i=0;i<6;i++){
  pelt(tail,[[0,0,.048,.047],[.066,.054,.074,.079],[.15,.116,.081,.09],[.236,.15,.098,.097],[.34,.157,.086,.089],[.446,.133,.062,.066],[.523,.096,.026,.035],[.564,.071,.002,.002]],fur,true)
  batchParts(body);batchParts(head)
  
- dogs.push({root,body,head,legs,tail,tug,eyes,ears,jaw,tongue,throat,shape,steps:i*1.71,breathing:i*.83,speed:0})
+ dogs.push({brushMeshes:rigBack(tail,true),backMeshes:rigBack(body),root,body,head,legs,tail,tug,eyes,ears,jaw,tongue,throat,shape,steps:i*1.71,breathing:i*.83,speed:0})
 }
 const tempBreath=new T.Vector3()
 const breaths=dogs.map(()=>{
@@ -933,7 +977,7 @@ go.onclick=()=>{
  if(mode!=='paused'){resetJourney();pushTime=2.5;launch=true}
 
  if(mode==='done'){centerView();s=x=v=dx=time=phase=0;stopped=false;prints.count=cursor=0;resetTrail()
- for(const dog of dogs){dog.lastAngle=undefined;dog.speed=0}
+ for(const dog of dogs){dog.lastAngle=undefined;dog.speed=0;for(const {foot} of dog.legs)foot.userData={}}
  spray.fill(-30);velocities.fill(0)}
  setMode('running')
  try{sound()}catch(e){master=null;audio=null;console.warn('Sound unavailable',e)}
@@ -1169,16 +1213,32 @@ function frame(now){
  body.rotation.z=-clamp((ahead.a-angle)*.65+(back===0?lean*.07:0),-.21,.21)*stride
 
  const gallop=T.MathUtils.smoothstep(dog.speed,4.3+dog.shape[4],7.65+dog.shape[4])
- body.position.y=.62+.008*rest*relaxed+stride*(-.021-(.015+.008*dog.shape[4])*cos(2*p-1.32)+.027*gallop*sin(p-.1))
- body.rotation.x=stride*(.026+.065*gallop)*sin(p-.7)
- body.position.x=.017*stride*sin(p)
- body.rotation.y=.054*sin(p-.36)*stride
- body.rotation.z+=.036*sin(p+.46)*stride
- tail.rotation.y=(.22+relaxed*.24+glance*.28)*sin(clock*(2.1+.24*i)+i)+.15*sin(p-.92)*stride+side*.26
- tail.rotation.x=-.04+dog.shape[4]*.47+.25*stride+.15*sin(p-1.1)*stride+.115*cos(clock*2.5+i)
- const neckReach=.21+.097*stride+.068*sniff+.012*sin(p-.59)*gallop
- const rise=.192-.139*stride-.143*sniff+.009*rest*relaxed+.014*sin(2*p-.86)*stride+.016*gallop*sin(p+1.11)
- head.position.set(.022*stride*sin(p-.93),.117+rise,-.34-neckReach)
+ const lap=p/(2*PI),run=stride*gallop,trot=stride-run
+ const drive=run*(.92+dog.shape[4]*.22)
+ const flex=periodic(runPose.gather,lap)*drive
+ const twist=side*(.085*trot*sin(p-.62)+.058*run*sin(p+.52))
+ for(const mesh of dog.backMeshes){
+  mesh.morphTargetInfluences[0]=flex;mesh.morphTargetInfluences[1]=twist
+ }
+ body.position.y=.62+.008*rest*relaxed-.026*stride-.025*trot*cos(2*p-1.28)+drive*periodic(runPose.height,lap)
+ body.position.z=.013*flex
+ body.rotation.x=.029*trot*sin(p-.7)+drive*periodic(runPose.pitch,lap)
+ body.position.x=side*(.021*trot*sin(p-.67)+.012*run*sin(p+.4))
+ body.rotation.y=.036*sin(p-.36)*stride*side
+ body.rotation.z+=.028*sin(p+.46)*stride*side
+ tail.position.set(-.02*twist,.063-.012*flex,.409-.071*flex)
+ dog.tug.position.set(.043*twist,.126-.014*flex,.485-.071*flex)
+ tail.rotation.y=(.19+relaxed*.24+glance*.28)*sin(clock*(2.1+.24*i)+i)+.21*sin(p-1.34)*stride*side+side*.26
+ tail.rotation.x=-.04+dog.shape[4]*.47+.21*stride+.18*sin(p-1.47)*stride+.115*cos(clock*2.5+i)-.31*body.rotation.x
+ // The plume trails pelvic roll and follows through as the dog turns.
+ for(const mesh of dog.brushMeshes){
+  mesh.morphTargetInfluences[0]=stride*.62*cos(p-1.49)+.24*rest
+  mesh.morphTargetInfluences[1]=stride*.55*side*sin(p-2.4)+.26*sin(clock*2+i)-clamp(lean*.52,-.5,.5)*stride
+ }
+ const neckReach=.21+.097*stride+.068*sniff-.037*flex
+ const rise=.192-.139*stride-.143*sniff+.009*rest*relaxed+.014*sin(2*p-.86)*trot+run*periodic(runPose.nod,lap)-body.rotation.x*.28
+ dog.throat.position.z=-.34+.012*flex
+ head.position.set(.022*stride*sin(p-.93)*side,.117+rise,dog.throat.position.z-neckReach)
  dog.throat.rotation.x=Math.atan2(rise,neckReach)
  dog.throat.scale.z=Math.hypot(neckReach,rise)/.31
  dog.throat.rotation.y=-head.position.x/neckReach
@@ -1207,29 +1267,64 @@ function frame(now){
  // Diagonal trot becomes a staggered lope. Stance travels at ground speed.
  for(let {leg,shin,paw,foot,contact,a,z} of legs){
   const rear=z>0
-  const duty=pace<.01?.43:Math.min(.44,.535*rate/Math.max(.01,pace))
-  const cycle=(p/(2*PI)+(rear?.5-.076*gallop:0)+(a*side>0?.5-.35*gallop:0)+10)%1
-  const swing=clamp((cycle-duty)/(1-duty),0,1),lift=sin(PI*swing)**2
-  const travel=pace/Math.max(rate,.01)
-  // Paws touch down ahead of the shoulder and recede while planted.
-  const planted=travel*(duty*.5-cycle)
-  const recovery=-travel*duty*.5*cos(PI*swing)-.085*sin(2*PI*swing)
-  const reach=(cycle<=duty?planted:recovery)*stride+relaxed*(.042*sin(i*2+a+z*5))
-  const ankle=(rear?.29:-.015)+stride*lift*(rear?.42:-.45)
-  const height=body.position.y-.018+body.rotation.z*a*.148-body.rotation.x*z
-  const lx=a*.148*root.scale.x,lz=(z-reach-.03)*root.scale.z
+  const lead=a*side<0
+  const duty=pace<.01?.43:Math.min(.44,(.55+.126*gallop)*rate/Math.max(.01,pace))
+  const offset=(rear?.5-.02*gallop:0)+(lead?0:.5-(.35+dog.shape[4]*.04)*gallop)
+  const cycle=(lap+2-offset)%1
+  const swing=clamp((cycle-duty)/(1-duty),0,1)
+  const lift=sin(PI*swing)**1.4
+  const travel=pace/Math.max(rate,.01)/root.scale.z
+  const span=duty*travel
+  const planted=span*.5-travel*cycle
+  // Continue rearward into toe-off, fold the wrist under the chest, then
+  // reach past the landing point so the foot is sweeping back on contact.
+  const recovery=-span*.5*cos(PI*swing)-(.079+.077*gallop)*sin(2*PI*swing)
+    +gallop*lift*(rear?-.054:.055)
+  let reach=(cycle<=duty?planted:recovery)*stride+relaxed*(.042*sin(i*2+a+z*5))
+  const track=foot.userData
+  // Hind paws pass outside the forelegs as the spine gathers.
+  const width=a*(.148+run*(rear?.024:-.021)*Math.max(0,flex))
+  const ca=cos(angle),sa=sin(angle)
+  const furrow=width*root.scale.x
+  if(v<.7||mode==='done')track.planted=false
+  if(cycle<=duty&&v>=.7){
+   if(!track.planted){
+    const longitudinal=(z-reach)*root.scale.z
+    track.x=root.position.x+furrow*ca-longitudinal*sa
+    track.z=root.position.z+furrow*sa+longitudinal*ca
+    track.planted=true
+   }
+   const rx=track.x-root.position.x,rz=track.z-root.position.z
+   track.adjust=clamp(z-(rz*ca-rx*sa)/root.scale.z-reach,-.071,.071)
+   track.side=clamp((rx*ca+rz*sa)/root.scale.x-width,-.041,.041)
+  }else track.planted=false
+  const lock=(1-T.MathUtils.smoothstep(swing,0,.285))*stride
+  reach+=lock*(track.adjust||0)
+  const lateral=width+lock*(track.side||0)
+  leg.position.x=lateral-stride*(body.position.x+body.rotation.y*(z-reach)+body.rotation.z*body.position.y)
+  // Keep the upper limb under the shoulder when the team banks deeply.
+  leg.position.x=clamp(leg.position.x,a*.148-.073,a*.148+.073)
+  const fold=lift*(1+.43*cos(PI*swing))
+  // In extension the pastern lines up with the reaching leg. During
+  // recovery the carpus folds first and the toes trail the wrist.
+  const stretch=clamp(reach*2.25,-.92,.92)
+  const ankle=(rear?.29:-.015)*(1-.74*stride)+stretch*(rear?.83:.98)+stride*fold*(rear?.44:-.72)
+  const sweep=(rear?-.071*flex:.012*flex)-reach*(rear?.122:.167)
+  leg.position.z=z+sweep
+  const height=body.position.y-.018+body.rotation.z*a*.148-body.rotation.x*leg.position.z
+  const lx=lateral*root.scale.x,lz=(z-reach-.03)*root.scale.z
   const footSurface=onBank?snowHeight(root.position.x+lx*cos(angle)-lz*sin(angle),-root.position.z-lx*sin(angle)-lz*cos(angle)):0
   const groundDelta=(footSurface-root.position.y)/root.scale.y
-  const down=height-clamp(groundDelta-Math.min(.032,footSurface*.14),-.13,.19)-.037-.116*cos(ankle)-stride*lift*(.113+.028*gallop+.012*dog.shape[4])
-  const forward=reach-.116*sin(ankle)
+  const down=height-clamp(groundDelta-Math.min(.032,footSurface*.14),-.13,.19)-.037-.116*cos(ankle)-stride*lift*(.14+(rear?.071:.108)*gallop+.012*dog.shape[4])
+  const forward=reach+sweep+body.position.z-body.rotation.y*a*.148-.116*sin(ankle)
   const knee=(rear?-1:1)*Math.acos(clamp((down*down+forward*forward-.275**2-.235**2)/(2*.275*.235),-1,1))
   const thigh=Math.atan2(forward,down)-Math.atan2(.235*sin(knee),.275+.235*cos(knee))
   leg.rotation.x=thigh-body.rotation.x
   shin.rotation.x=knee
   paw.rotation.x=ankle-thigh-knee
-  foot.rotation.x=-ankle+lift*stride*.37
-  leg.position.y=-.018-Math.max(0,Math.hypot(down,forward)-.507)
-  contact.position.set(a*.148,.012+groundDelta,z-reach-.03)
+  foot.rotation.x=-ankle+stride*(.48*stretch*lift-fold*(rear?.43:1.12)+lift*.34*swing)
+  leg.position.y=-.018-Math.max(0,down-Math.sqrt(Math.max(.01,.508**2-forward**2)))
+  contact.position.set(lateral,.012+groundDelta,z-reach-.03)
   contact.material.opacity=.45*(1-lift*stride)
   if(cycle<duty&&foot.userData.swing&&v>.5){stamp(foot,-angle);if(i<2)crunch(side)}
   if(cycle>=duty&&!foot.userData.swing&&v>1&&z>0){
