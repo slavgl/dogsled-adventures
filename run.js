@@ -222,8 +222,9 @@ function pelt(parent,profile,fur,brush=false,ruffed=false){
   let w=.0017+rand()*.0029,U=cos(a),V=sin(a)
   // Longer, staggered locks under the chin break up the edge of the ruff.
   const bib=ruffed?T.MathUtils.smoothstep(-V,.01,.8):0
-  l*=1+bib*(.07+.37*sin(j*63.78))
-  const lay=brush?.48:.19+.16*ruff+.23*bib
+  l*=(ruffed?.77:1)*(1+bib*(.07+.37*sin(j*63.78)))
+  if(ruffed)w*=.4
+  const lay=brush?.48:.18+.16*ruff+.23*bib
   const twist=.13*sin(a*13+t*25)+.15*(rand()-.5)
   hairs.push(x-w*V,y+w*U,z,x+w*V,y-w*U,z,x+(U*lay+twist*V)*l,y+(V*lay-.23-twist*U-.19*bib)*l,z+l*(1-.57*bib))
   col.multiplyScalar(.81+.36*rand())
@@ -443,24 +444,77 @@ function canineLeg(body,a,z,fur){
 // Build the muzzle, cheek ruffs and cap as one continuous profile.
 // Sculpt the eye into the face so lids always meet the surrounding fur.
 // Coordinates are in head space. Only the iris follows the gaze.
+// Seamless, mip-filtered guard hairs. The red channel contains short
+// tapered locks, with finer fibres brushed through each lock.
+const whiskerField=texture(512,(ctx,n)=>{
+ let seed=4135
+ const next=()=> (seed=seed*16807%2147483647)/2147483647
+ ctx.fillStyle='#858585';ctx.fillRect(0,0,n,n)
+ for(let i=0;i<12700;i++){
+  const x=next()*n,y=next()*n,len=3+next()*14
+  const dx=(next()-.5)*4,bend=next()*3-1.5,w=.45+next()*.88
+  const c=next()>.5?'255,255,255':'0,0,0'
+  ctx.fillStyle='rgba('+c+','+(.2+.45*next())+')'
+  for(const X of [x,x<n/2?x+n:x-n])for(const Y of [y,y-n]){
+   if(X< -7||X>n+7||Y< -36)continue
+   ctx.beginPath();ctx.moveTo(X-w,Y)
+   ctx.quadraticCurveTo(X+bend,Y+len*.4,X+dx,Y+len)
+   ctx.quadraticCurveTo(X+bend+w,Y+len*.4,X+w,Y);ctx.fill()
+  }
+ }
+})
+whiskerField.colorSpace=T.NoColorSpace
+whiskerField.wrapS=whiskerField.wrapT=T.RepeatWrapping
 function huskyFace(look){
  const coat=faceCoat.clone()
  coat.customProgramCacheKey=()=>'huskyPortrait'
  coat.onBeforeCompile=shader=>{
   faceCoat.onBeforeCompile(shader)
   shader.uniforms.look={value:look}
-  shader.fragmentShader='uniform vec4 look;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
+  shader.uniforms.hairs={value:whiskerField}
+  shader.fragmentShader='uniform sampler2D hairs;uniform vec4 look;\n'+shader.fragmentShader.replace('#include <opaque_fragment>', `
    // Soft occlusion at the stop, under each brow and beneath the muzzle.
-   vec2 socketOffset=vec2(abs(q.x)-.081,q.y-.059);
+   vec2 socketOffset=vec2(abs(q.x)-.071,q.y-.059);
    float browShade=exp(-dot(socketOffset*vec2(560.,1080.),socketOffset));
    float bridge=exp(-abs(abs(q.x)-.069)*77.)*smoothstep(.145,.225,-q.z);
    float chin=1.-smoothstep(-.108,-.008,q.y);
    float form=clamp(.54*up+.46*wrap,0.,1.);
-   outgoingLight*=mix(vec3(.53,.615,.75),vec3(1.09,1.032,.983),form);
-   outgoingLight*=1.-.22*browShade-.135*bridge-.25*chin;
+   outgoingLight*=mix(vec3(.75,.805,.912),vec3(1.025,1.033,1.076),form);
+   outgoingLight*=1.-.12*browShade-.08*bridge-.105*chin;
+   // Comb the mask up the brow and out along the cheeks.
+   float ax=abs(q.x);
+   float faceFront=1.-smoothstep(-.116,.012,q.z);
+   float ruff=smoothstep(.04,.144,ax)*(1.-smoothstep(.036,.125,q.y));
+   float drift=atan(q.y,-q.z)*.199;
+   float strands=texture2D(hairs,vec2(q.x*(1.4-2.1*drift)+.003*sin(64.*q.x+q.z*27.),drift+.46*ax)*3.04).r;
+   float locks=texture2D(hairs,vec2(q.y+.37*ax+.34*q.z+.003*sin(49.*q.y),ax+.55*q.z)*1.93).r;
+   float bristle=texture2D(hairs,vec2(ax-.57*drift,drift+.62*ax)*vec2(2.92,4.26)).r;
+   float fur=mix(mix(strands,bristle,.48*smoothstep(.012,.063,ax)),locks,ruff)-.5;
+   float browLine=.085+.034*exp(-920.*(ax-.057)*(ax-.057))-.47*max(0.,ax-.072);
+   float shadeEdge=q.y-browLine+fur*.055;
+   float peak=smoothstep(-.012,.014,shadeEdge)*faceFront;
+   float fork=.015-.108*q.y+.002*sin(q.y*82.);
+   float stripe=1.-smoothstep(.0007,.009,abs(ax-fork)+.027*fur);
+   stripe*=.52+.36*smoothstep(.039,.1,q.y);
+   stripe*=smoothstep(.026,.059,q.y)*(1.-smoothstep(.112,.186,q.y))*faceFront;
+   float silver=smoothstep(.064,.143,q.y)*(1.-smoothstep(.091,.163,ax));
+   float widow=smoothstep(.008,.049,ax+.018*fur);
+   float streak=smoothstep(.042,.073,q.y+ax*.31)*smoothstep(.017,.074,ax);
+   float arcLight=exp(-650.*pow(abs(q.y-.201+.74*ax+.017*fur),2.));
+   vec3 under=mix(vec3(.017,.018,.026),vec3(.006,.01,.021),coatNight);
+   outgoingLight=mix(outgoingLight,under,clamp(.81*stripe+.84*peak,0.,.965));
+   outgoingLight+=mix(vec3(.142,.139,.152),vec3(.026,.049,.081),coatNight)*(silver*peak*widow*.8+arcLight*streak*.62)*(.68+1.64*fur)*(1.-stripe);
+   outgoingLight*=max(.36,1.+fur*(.31+.59*peak+.23*ruff));
+   float bounce=(1.-smoothstep(-.006,.061,q.y))*smoothstep(-.153,-.052,q.y);
+   outgoingLight+=vec3(.144,.137,.128)*bounce*(1.-.74*coatNight)*(.91+.38*fur);
+   // The lip follows the pads up to the corner of the mouth.
+   float snout=smoothstep(.196,.349,-q.z);
+   float lipY=-.076-.037*snout-.003*sin(24.*q.z)+.008*exp(-1080.*ax*ax)*snout;
+   float seam=smoothstep(.178,.24,-q.z)*(1.-smoothstep(.0006,.0048,abs(q.y-lipY+.002*fur)));
+   outgoingLight=mix(outgoingLight,under,seam*.94);
    if(q.z<-.09 && abs(q.y-.055)<.054){
-    vec2 lid=vec2((abs(q.x)-.081)/.0295,(q.y-.054)/.031);
-    lid.y-=lid.x*.141;
+    vec2 lid=vec2((abs(q.x)-.071)/.026,(q.y-.054)/.031);
+    lid.y-=lid.x*.217;
     // Short hairs fan out from the lid toward the temple. Feather the
     // pigments along the growth direction instead of a round eye patch.
     vec2 combAxis=vec2(lid.x,lid.y*1.44);
@@ -468,6 +522,9 @@ function huskyFace(look){
     float orbitR=length(combAxis);
     float thread=texture2D(fibres,vec2(arc*.159155+.018*orbitR,orbitR*.032)).g-.5;
     float orbitMask=(1.-smoothstep(.72,1.73,orbitR))*(1.-smoothstep(-.123,-.09,q.z));
+    float tearX=lid.x+.896+.38*lid.y+.09*fur;
+    float tear=(1.-smoothstep(.032,.205,abs(tearX)))*smoothstep(-.69,-.135,lid.y)*(1.-smoothstep(-.004,.121,lid.y));
+    outgoingLight=mix(outgoingLight,under,tear*.97);
     float sweep=lid.y-.23*lid.x+.23;
     float templeMark=exp(-10.*sweep*sweep-4.*(lid.x-1.)*(lid.x-1.));
     float inner=exp(-6.*(lid.x+.93)*(lid.x+.93)-12.*(lid.y+.18)*(lid.y+.18));
@@ -479,8 +536,8 @@ function huskyFace(look){
     // The upper lid drapes across the iris and travels farther in a blink.
     float arch=pow(edge,.97);
     float closed=-.087*arch;
-    float top=mix((.405-.079*lid.x)*arch,closed,look.x);
-    float bottom=mix(-(.34+.079*lid.x)*pow(edge,.94),closed,look.x);
+    float top=mix((.423-.064*lid.x)*arch,closed,look.x);
+    float bottom=mix(-(.344+.09*lid.x)*pow(edge,.94),closed,look.x);
     float fold=lid.y-top;
     // A narrow lit lower rim, shaded lid crease and fine outer canthus.
     float roll=bottom-lid.y;
@@ -488,8 +545,8 @@ function huskyFace(look){
     outgoingLight*=1.-edge*(.4*exp(-55.*crease*crease)+.25*exp(-36.*roll*roll));
     outgoingLight+=vec3(.079,.062,.058)*edge*exp(-89.*(roll-.19)*(roll-.19))*(1.-.71*coatNight);
     float tail=lid.y-.183*(lid.x-.96);
-    float corner=smoothstep(.71,.99,lid.x)*(1.-smoothstep(.96,1.34,lid.x+.079*thread));
-    outgoingLight*=1.-.82*corner*exp(-92.*tail*tail);
+    float corner=smoothstep(.73,.96,lid.x)*(1.-smoothstep(1.02,1.41,lid.x+.18*thread));
+    outgoingLight*=1.-.95*corner*exp(-58.*tail*tail);
     
     float d=max(max(lid.y-top,bottom-lid.y),abs(lid.x)-1.);
     float aa=.05;
@@ -498,7 +555,7 @@ function huskyFace(look){
      aa=clamp(.54*fwidth(d),.028,.22);
     #endif
     #endif
-    float line=(.058+.055*smoothstep(-.23,.17,lid.y))*(1.-smoothstep(.89,1.09,abs(lid.x)));
+    float line=(.106+.056*smoothstep(-.23,.17,lid.y))*(1.-smoothstep(.89,1.09,abs(lid.x)));
     vec3 border=mix(vec3(.013,.009,.012),vec3(.065,.028,.021),inner)*(.64+.5*up);
     border+=vec3(.04,.044,.056)*edge*exp(-470.*(roll-.025)*(roll-.025));
     outgoingLight*=1.-.25*exp(-5.*max(0.,d))*edge;
@@ -539,16 +596,16 @@ function huskyFace(look){
 // Share a single draw call between the shell and the fine inner fringe.
 function huskyEar(ear,side,cap,vary){
  const pos=[],tone=[],tri=[],cols=48,rows=21
- const lining=new T.Color(0xffecd7),rose=new T.Color(0xb77871),shadow=new T.Color(0x442f39)
+ const lining=new T.Color(0xffecd7),rose=new T.Color(0x946460),shadow=new T.Color(0x442f39)
  const sample=(t,a)=>{
   const u=cos(a),front=-sin(a),radius=Math.sqrt(Math.max(0,1-t*t))
-  const w=(.081+.012*sin(t*5)-.029*t)*radius
+  const w=(.083+.009*sin(t*5)-.022*t)*radius
   const x=w*u+side*(.019*t-.007*sin(PI*t))
   const y=t*.186-.022
   const z=.032*t*t-.029*radius*front+.043*radius*Math.max(0,front)**5-.012*sin(PI*t)+side*x*.16
-  const inside=T.MathUtils.smoothstep(front,.65,.94)*T.MathUtils.smoothstep(t,.18,.51)*(1-T.MathUtils.smoothstep(t,.8,.96))
+  const inside=T.MathUtils.smoothstep(front,.82,.987)*T.MathUtils.smoothstep(t,.18,.51)*(1-T.MathUtils.smoothstep(t,.8,.96))
   const inner=shadow.clone().lerp(rose,clamp01(.05+.86*t+.22*abs(u)))
-  const c=cap.clone().lerp(lining,T.MathUtils.smoothstep(front,-.05,.44)*(.68+.32*t)).lerp(inner,inside)
+  const c=cap.clone().multiplyScalar(.23).lerp(lining,T.MathUtils.smoothstep(front,.53,.76)*(.92+.08*t)*(1-T.MathUtils.smoothstep(t,.85,.98))).lerp(inner,inside)
   c.multiplyScalar(.92+.1*cos(18*a+14*t))
   return [x,y,z,c]
  }
@@ -561,10 +618,10 @@ function huskyEar(ear,side,cap,vary){
  for(let k=0;k<780;k++){
   const t=.08+.9*vary(),a=PI*(.92+1.16*vary())
   const [x,y,z,c]=sample(t,a),u=cos(a)
-  if(abs(u)<.45&&t>.42&&t<.85)continue
-  const len=(.006+.021*vary())*(1.15-.76*t)*(1-T.MathUtils.smoothstep(t,.84,1)),w=.0006+.0012*vary()
+  if((abs(u)<.45&&t>.42&&t<.85)||sin(a)>-.33)continue
+  const len=(.006+.024*vary())*(1.15-.76*t)*(1-T.MathUtils.smoothstep(t,.84,1)),w=.0005+.0009*vary()
   const dx=(sin(a)<-.44?-1.09:.47)*u+.31*(vary()-.5)
-  if(sin(a)<-.31)c.lerp(lining,.31+.54*vary())
+  if(sin(a)<-.69&&t<.87)c.lerp(lining,.31+.54*vary())
   c.multiplyScalar(.67+.39*vary())
   const n=pos.length/3
   pos.push(x-w,y,z,x+w,y,z,x+len*dx,y+len,z-len*(.27+.54*vary()))
@@ -582,10 +639,10 @@ function huskyHead(body,index,fur){
  const ears=[],eyes=new T.Vector4(0,0,0,[0,1,-1,1,-2,0][index])
  // The brow break divides the distance from nose to occiput in half.
  const profile=[
- [-.396,-.066,.0001,.0001],[-.388,-.064,.031,.027],[-.366,-.057,.059,.05],[-.331,-.055,.069,.059],
- [-.279,-.047,.079,.065],[-.232,-.035,.085,.068],[-.186,-.019,.096,.072],
- [-.16,.003,.121,.087],[-.141,.018,.146,.118],[-.114,.027,.165,.142],
- [-.065,.033,.186,.161],[-.011,.035,.195,.165],[.047,.036,.19,.163],
+ [-.396,-.066,.0001,.0001],[-.388,-.064,.031,.027],[-.366,-.066,.062,.061],[-.331,-.062,.073,.065],
+ [-.279,-.055,.079,.071],[-.232,-.041,.084,.077],[-.186,-.026,.103,.087],
+ [-.16,-.009,.133,.11],[-.141,.004,.155,.131],[-.114,.012,.177,.153],
+ [-.065,.018,.187,.171],[-.011,.02,.196,.174],[.047,.022,.189,.173],
  [.103,.027,.168,.145],[.149,.021,.123,.114],[.18,.016,.064,.073],[.198,.011,.001,.001]]
  const cap=new T.Color(fur),cream=new T.Color(0xfff6e4)
  const positions=[],colors=[],indices=[],n=96
@@ -601,35 +658,40 @@ function huskyHead(body,index,fur){
    // the cap runs down toward the cheek, above the outer eye corner.
    const front=1-T.MathUtils.smoothstep(z,-.11,.03)
    const grain=.004*sin(53*u+1.7*j)+.003*sin(26*u-.8*j)
-   const high=.102+stripe+.033*Math.exp(-((lateral-.058)**2)*470)
-   const line=high-.88*Math.max(0,lateral-.083)+grain
-   const hood=T.MathUtils.smoothstep(Y,line-.022,line+.012)
-   const spearWidth=[.33,.14,.24,.43,.29,.185][index]
-   const point=[.026,.071,.058,.016,.037,.075][index]
+   const high=.078+stripe+.036*Math.exp(-((lateral-.058)**2)*470)
+   const line=high-.59*Math.max(0,lateral-.072)+grain
+   const hood=T.MathUtils.smoothstep(Y,line-.016,line+.014)
+   const spearWidth=[.23,.14,.24,.34,.161,.12][index]
+   const point=[.026,.071,.058,.016,.076,.091][index]
    const blaze=(1-T.MathUtils.smoothstep(lateral,.001,.009+Math.max(0,Y-point)*spearWidth))*T.MathUtils.smoothstep(Y,point-.015,point+.045)
-   const eyeRing=Math.exp(-((lateral-.081)**2*692+(Y-.054-.185*(lateral-.08))**2*1430+(z+.159)**2*307))
+   const eyeRing=Math.exp(-((lateral-.071)**2*692+(Y-.054-.24*(lateral-.071))**2*1430+(z+.159)**2*307))
    const browPatch=Math.exp(-((lateral-.063)**2*720+(Y-.108)**2*2090+(z+.133)**2*209))
-   const temple=T.MathUtils.smoothstep(Y,-.048,.072)*(1-front)
+   const temple=T.MathUtils.smoothstep(Y,-.017,.065)*(1-front)
    const mask=Math.max(hood,blaze,temple,eyeRing*[.87,.26,.72,.98,.6,.36][index])
-   const tint=cream.clone().lerp(cap,mask)
+   const tint=new T.Color(0xf4f5f5).lerp(cap,mask)
    const graphite=new T.Color(0x151c28)
-   tint.lerp(graphite,Math.max(eyeRing*.77,blaze*.74,mask*.38))
-   tint.lerp(cream,browPatch*.49)
+   tint.lerp(graphite,Math.max(eyeRing*.77,blaze*.74,mask*(index===5?.37:.63)))
+   tint.lerp(cream,browPatch*.37)
    tint.multiplyScalar(1-.19*eyeRing)
    const cleft=Math.exp(-(X*X*41000+(z+.39)**2*2600))
    if(Y<-.049)tint.lerp(new T.Color(0x37232a),cleft*.86)
    const padLift=Math.exp(-((z+.35)**2)*410)
-   const lip=clamp01((-Y-.069-.025*padLift)*114)*clamp01((-z-.139)*24)
+   const lip=clamp01((-Y-.092-.023*padLift)*135)*clamp01((-z-.181)*24)
    tint.lerp(new T.Color(0x281f25),lip*.95)
    if(Y>.13&&z>-.15)tint.lerp(iceTips,T.MathUtils.smoothstep(Y,.13,.2)*(.04+.28*Number((j*131+k*37+index)%17===1)))
-   const cheekBone=Math.exp(-((Y-.004)**2*460+(z+.085)**2*187))
-   const socket=Math.exp(-((lateral-.081)**2*715+(Y-.055)**2*1530+(z+.154)**2*205))
-   const ridge=Math.exp(-((lateral-.081)**2*460+(Y-.089)**2*1720+(z+.142)**2*170))
+   const cheekBone=Math.exp(-((Y+.04)**2*118+(z+.085)**2*102))
+   const socket=Math.exp(-((lateral-.071)**2*715+(Y-.055)**2*1530+(z+.154)**2*205))
+   const ridge=Math.exp(-((lateral-.071)**2*460+(Y-.089)**2*1720+(z+.142)**2*170))
    const pad=Math.exp(-((Y+.061)**2*1250+(z+.321)**2*260))
-   const ex=(lateral-.081)/.03,ey=(Y-.054-.141*(lateral-.081))/.031
+   const ex=(lateral-.071)/.026,ey=(Y-.054-.217*(lateral-.071))/.031
    const rim=ey-.4*(1-ex*ex)
    const eyelid=z<-.09&&abs(ex)<1?.004*(1-ex*ex)*Math.exp(-18*rim*rim):0
-   positions.push(X*(1+.071*pad+.051*cheekBone-.185*T.MathUtils.smoothstep(-Y,.001,.112)),Y+.006*cleft-.003*browPatch-(.014+.014*Math.exp(-((z+.166)**2)*1040))*T.MathUtils.smoothstep(-Y,.012,.077)*T.MathUtils.smoothstep(z,-.229,-.17)*(1-T.MathUtils.smoothstep(z,-.132,-.06)),z+.018*socket-.016*ridge-.015*socket**5-eyelid-.017*cheekBone+.005*cleft-.005*pad);colors.push(tint.r,tint.g,tint.b)
+   const jowl=T.MathUtils.smoothstep(-Y,.004,.094)
+   const beard=T.MathUtils.smoothstep(z,-.223,-.112)*(1-T.MathUtils.smoothstep(z,.018,.158))
+   const breadth=1+.045*pad+.047*cheekBone+jowl*(.119*beard-.146)
+   const faceY=Y+.004*cleft-.003*browPatch-.009*jowl*beard
+   const faceZ=z+.014*socket-.017*ridge-.011*socket**5-eyelid-.022*cheekBone+.005*cleft-.006*pad
+   positions.push(X*breadth,faceY,faceZ);colors.push(tint.r,tint.g,tint.b)
    const a=n*j+k,b=n*j+(k+1)%n
    if(j)indices.push(a-n,b-n,a,b-n,b,a)
   }
@@ -644,14 +706,16 @@ function huskyHead(body,index,fur){
  let tuftSeed=1061+index
  function vary(){tuftSeed=tuftSeed*16807%2147483647;return tuftSeed/2147483647}
  const normals=geo.attributes.normal
- for(let j=0;j<2850;j++){
+ for(let j=0;j<4800;j++){
   const id=Math.floor((.39+.59*vary())*rings)*n+Math.floor(vary()*n)
   const X=positions[id*3],Y=positions[id*3+1],Z=positions[id*3+2]
-  if(Z<-.09&&Y<.092&&!(Z>-.184&&Y<-.046))continue
+  if(Z<-.09&&Y<.092&&!(Z>-.184&&(Y<-.034||abs(X)>.122)))continue
+  const fringe=T.MathUtils.smoothstep(-Y,.021,.117)*T.MathUtils.smoothstep(Z,-.20,-.09)
+  if(j>=2850&&fringe<.1)continue
   const nx=normals.getX(id),ny=normals.getY(id),nz=normals.getZ(id)
   const cheek=T.MathUtils.smoothstep(abs(X),.092,.165)*(1-T.MathUtils.smoothstep(Y,.047,.13))
-  const len=(.01+.022*vary())*(1+.62*cheek)*(Y<-.046&&Z<-.09?.51:1),w=.0009+.0014*vary()
-  fuzz.push(X-ny*w,Y+nx*w,Z,X+ny*w,Y-nx*w,Z,X+nx*len*.51,Y+(ny*.31-.09-.64*cheek)*len,Z+len*.85)
+  const len=(.008+.019*vary())*(1+.81*cheek+.18*fringe)*(Y<-.046&&Z<-.09?.83:1),w=.00058+.001*vary()
+  fuzz.push(X-ny*w,Y+nx*w,Z,X+ny*w,Y-nx*w,Z,X+nx*len*.51,Y+(ny*.33-.09-.56*cheek-.21*fringe)*len,Z+len*.85)
   const shade=.79+.33*vary()
   for(let k=0;k<3;k++){
    surfaceNormals.push(nx,ny,nz)
@@ -674,7 +738,7 @@ function huskyHead(body,index,fur){
    root.fromBufferAttribute(facePos,id).multiplyScalar(1-a-b)
    root.addScaledVector(sample.fromBufferAttribute(facePos,indices[j+1]),a)
    root.addScaledVector(sample.fromBufferAttribute(facePos,indices[j+2]),b)
-   const dx=(abs(root.x)-.081)/.031,dy=(root.y-.054)/.031-.141*dx
+   const dx=(abs(root.x)-.071)/.027,dy=(root.y-.054)/.031-.141*dx
    const r=Math.hypot(dx,1.73*dy)
    if(r<1.015||r>2.25-.39*vary())continue
    const side=Math.sign(root.x),dust=vary()
@@ -696,12 +760,12 @@ function huskyHead(body,index,fur){
  }
  // Fine tapered whiskers in two uneven rows, swept back along the cheek.
  for(const s of [-1,1])for(let f=0;f<8;f++){
-  const x=s*(.073+.002*(f%4)),y=-.055-.013*(f%2)+.002*f,z=-.331+.009*f
-  const l=.048+.047*vary()
+  const x=s*(.071+.002*(f%4)),y=-.055-.013*(f%2)+.002*f,z=-.331+.009*f
+  const l=.035+.036*vary()
   for(let j=0;j<4;j++){
    for(const k of [0,1,2,2,1,3]){
     const t=(j+(k>=2?1:0))/4
-    const width=.00056*(1-t)
+    const width=.00042*(1-t)
     fuzz.push(x+s*l*t,y+(.018-.006*f)*t-.016*t*t+(k%2?width:-width),z+l*(.37*t+.53*t*t))
     surfaceNormals.push(s,.12,-.24)
     fibres.push(.28+.31*t,.255+.31*t,.23+.31*t)
@@ -718,18 +782,18 @@ function huskyHead(body,index,fur){
   const groove=Math.exp(-x*x*620)
   const pit=Math.exp(-(((abs(x)-.252)**2)*65+(y+.10)**2*95))
   const z=skin.getZ(j)
-  skin.setXYZ(j,x*(1+.39*y),y-.019*Math.exp(-x*x*62),z+(z<0?.135*pit+.034*groove:0))
+  skin.setXYZ(j,x*(1+.25*y),y-.019*Math.exp(-x*x*62),z+(z<0?.135*pit+.034*groove:0))
  }
  leather.computeVertexNormals()
  const pigment=[]
  for(let j=0;j<skin.count;j++){
   const x=skin.getX(j),y=skin.getY(j)
-  const patch=(index===5?.41:index===1?.28:.055)*Math.exp(-x*x*26)*T.MathUtils.smoothstep(-y,-.31,.34)
-  const c=new T.Color(0x201f25).lerp(new T.Color(0xb36b5a),patch)
+  const patch=(index===5?.121:index===1?.28:.055)*Math.exp(-x*x*26)*T.MathUtils.smoothstep(-y,-.31,.34)
+  const c=new T.Color(0x171923).lerp(new T.Color(0xb36b5a),patch)
   pigment.push(c.r,c.g,c.b)
  }
  leather.setAttribute('color',new T.Float32BufferAttribute(pigment,3))
- const nose=part(head,0x22202a,0,-.04,-.38,.104,.075,.075,leather)
+ const nose=part(head,0x22202a,0,-.053,-.382,.078,.068,.057,leather)
  nose.material=new T.MeshPhongMaterial({vertexColors:true,specular:0x464456,shininess:29})
  nose.material.onBeforeCompile=shader=>{
   shader.uniforms.grain={value:weatherNoise}
@@ -754,7 +818,7 @@ function huskyHead(body,index,fur){
  const chin=[],tone=[],tri=[],openChin=[]
  const mandible=[
   [.116,.016,.022,.044],[.079,.072,.052,.023],[.037,.075,.057,.011],
-  [0,.076,.055,-.001],[-.038,.068,.046,-.014],[-.084,.061,.034,-.023],
+  [0,.076,.055,-.001],[-.038,.056,.039,-.009],[-.084,.054,.033,-.019],
   [-.125,.054,.029,-.028],[-.164,.052,.027,-.031],[-.196,.047,.027,-.032],
   [-.218,.029,.019,-.031],[-.227,.001,.001,-.025]]
  for(const [j,ring] of mandible.entries()){
@@ -791,10 +855,10 @@ function huskyHead(body,index,fur){
 
   for(let k=0;k<8;k++){
    const a=k%4,row=Math.floor(k/4)
-   part(head,0x76675f,side*(.076+.0026*a-.003*row),-.057-.014*row+.003*a,-.331+.018*a+.009*row,.004,.004,.004,oval)
+   part(head,0x76675f,side*(.078+.002*a-.003*row),-.057-.014*row+.003*a,-.331+.018*a+.009*row,.0026,.0026,.0026,oval)
   }
-  const ear=group(head,side*.115,.123,.024)
-  ear.scale.y=1.245+.079*sin(index*3.1+side*.25)
+  const ear=group(head,side*.119,.125,.018)
+  ear.scale.y=1.209+.072*sin(index*3.1+side*.25)
   huskyEar(ear,side,cap,vary)
   ears.push(ear)
   part(head,cream.getHex(),side*.134,-.009,.014,.092,.137,.204,oval).rotation.z=side*.45
@@ -873,7 +937,7 @@ for(let i=0;i<6;i++){
  ].map(([z,y,w,h])=>[z,y,w*stock,h*(.5+.5*stock)])
  pelt(body,rib,fur)
  const {head,eyes,ears,jaw,tongue}=huskyHead(body,i,fur)
- head.scale.set([.815,.823,.835,.81,.796,.833][i],.925,[.765,.784,.788,.795,.752,.779][i])
+ head.scale.set([.845,.853,.865,.84,.842,.863][i],.926,[.701,.717,.731,.715,.684,.694][i])
  const shape=[
   [.98,.98,1.01,1.039,.28],[1.02,.96,.97,.979,.56],
   [.99,1.04,1.03,.957,.4],[.96,.98,1,1.027,.35],
@@ -895,7 +959,7 @@ for(let i=0;i<6;i++){
  }}
 
  const throat=group(body,0,.117,-.34)
- pelt(throat,[[-.37,0,.043,.06],[-.28,.008,.127,.137],[-.193,.012,.147,.162],[-.113,.008,.164,.18],[-.054,-.009,.179,.183],[.034,-.027,.134,.145]],fur,false,true)
+ pelt(throat,[[-.37,0,.043,.06],[-.28,.008,.135,.133],[-.193,.015,.15,.149],[-.113,.013,.164,.161],[-.054,.003,.174,.162],[.034,-.022,.14,.153]],fur,false,true)
  const tug=group(body,0,.104,.47)
  part(tug,brass,0,0,0,1,1,1,new T.TorusGeometry(.023,.005,6,12)).rotation.x=PI/2
  let tail=group(body,0,.063,.409)
@@ -1633,7 +1697,7 @@ function frame(now){
   mesh.morphTargetInfluences[1]=stride*.41*side*sin(p-2.4)+.26*sin(clock*2+i)-clamp(lean*.52,-.5,.5)*stride
  }
  const neckReach=.226+.093*stride+.068*sniff-.037*flex
- const rise=.184-.158*stride-.143*sniff+.009*rest*relaxed+.014*sin(2*p-.86)*trot+run*periodic(runPose.nod,lap)-body.rotation.x*.28
+ const rise=.163-.137*stride-.143*sniff+.009*rest*relaxed+.014*sin(2*p-.86)*trot+run*periodic(runPose.nod,lap)-body.rotation.x*.28
  dog.throat.position.z=-.34+.012*flex
  head.position.set(.022*stride*sin(p-.93)*side,.117+rise,dog.throat.position.z-neckReach)
  dog.throat.rotation.x=Math.atan2(rise,neckReach)
