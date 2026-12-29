@@ -183,7 +183,7 @@ function line(i,a,b,dt){
 }
 // Fur follows the contours of the rib cage, loin, haunches and brush.
 const iceTips=new T.Color(0xe3efff)
-function pelt(parent,profile,fur,brush=false){
+function pelt(parent,profile,fur,brush=false,ruffed=false){
  const points=[],colors=[],idx=[],hairs=[],shades=[],norms=[],rows=30,cols=26
  const dark=new T.Color(fur),light=new T.Color(0xf6f6f2)
  function surface(t,a){
@@ -220,9 +220,12 @@ function pelt(parent,profile,fur,brush=false){
   const ruff=Math.exp(-((t-.23)**2)*65)
   let l=(brush?.048:.025+ruff*.031+.021*t)*(.67+rand()*.78)
   let w=.0017+rand()*.0029,U=cos(a),V=sin(a)
-  const lay=brush?.48:.19+.16*ruff
+  // Longer, staggered locks under the chin break up the edge of the ruff.
+  const bib=ruffed?T.MathUtils.smoothstep(-V,.01,.8):0
+  l*=1+bib*(.07+.37*sin(j*63.78))
+  const lay=brush?.48:.19+.16*ruff+.23*bib
   const twist=.13*sin(a*13+t*25)+.15*(rand()-.5)
-  hairs.push(x-w*V,y+w*U,z,x+w*V,y-w*U,z,x+(U*lay+twist*V)*l,y+(V*lay-.23-twist*U)*l,z+l)
+  hairs.push(x-w*V,y+w*U,z,x+w*V,y-w*U,z,x+(U*lay+twist*V)*l,y+(V*lay-.23-twist*U-.19*bib)*l,z+l*(1-.57*bib))
   col.multiplyScalar(.81+.36*rand())
   const dust=T.MathUtils.smoothstep(V,.28,.98)*(.23+.078*cos(a*9+t*35+dogs.length))
   const snowy=(j*.61803399)%1<dust
@@ -242,8 +245,9 @@ function ribbon(parent,points,color){
  const pos=[],uv=[],indices=[]
  for(let j=0;j<=26;j++){
   const u=j/26,center=curve.getPoint(u),axis=curve.getTangent(u)
-  const normal=new T.Vector3(center.x,center.y-.04,Math.max(0,center.z-.32)).normalize()
+  const normal=new T.Vector3(center.x,center.y-.04,Math.max(0,center.z-.32)+Math.min(0,center.z+.35)).normalize()
   const width=new T.Vector3().crossVectors(axis,normal).normalize()
+  if(j===26&&center.z<-.54)width.set(0,Math.sign(width.y),0)
   for(const side of [-1,1]){
    let v=center.clone().addScaledVector(width,side*.022).addScaledVector(normal,.009)
    pos.push(v.x,v.y,v.z);uv.push((side+1)/2,u)
@@ -262,6 +266,9 @@ const hairMaterial=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSid
 // Tufts use the outward normal of the underlying coat on either side.
 hairMaterial.onBeforeCompile=shader=>{
  shader.uniforms.fibres={value:weatherNoise}
+ shader.uniforms.coatNight=polar
+ shader.uniforms.keyDir={value:lightAxis}
+ shader.fragmentShader='uniform float coatNight;uniform vec3 keyDir;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>','#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>')
  shader.vertexShader='varying vec3 hidePoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nhidePoint=position;')
  shader.fragmentShader='varying vec3 hidePoint;uniform sampler2D fibres;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec2 comb=vec2(hidePoint.x+hidePoint.y*.7,hidePoint.z-.26*hidePoint.y);
@@ -269,11 +276,48 @@ hairMaterial.onBeforeCompile=shader=>{
    float sheen=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),3.);
    float strand=texture2D(fibres,vec2(hidePoint.x-.6*hidePoint.y,hidePoint.z+.22*hidePoint.y)*vec2(.55,.13)).g;
    outgoingLight*=.76+.31*fibre.r+.17*strand;
-   outgoingLight+=vec3(.13,.092,.071)*sheen*(.67+.4*fibre.b);
+   // The diffuse undercoat is cool in shade. Backlit guard hairs transmit
+   // the key light, with a broader silver response along the grain.
+   vec3 nWorld=normal*mat3(viewMatrix);
+   vec3 eyeWorld=normalize(vViewPosition)*mat3(viewMatrix);
+   float exposure=getShadowMask();
+   float sunSide=dot(nWorld,keyDir);
+   float wrap=smoothstep(-.43,.78,sunSide)*exposure;
+   float up=smoothstep(-.65,.78,nWorld.y);
+   vec3 tint=mix(vec3(1.,.568,.295),vec3(.28,.53,.96),coatNight);
+   vec3 sky=mix(vec3(.084,.125,.217),vec3(.04,.085,.19),coatNight);
+   vec3 halfDir=normalize(keyDir+eyeWorld);
+   float silvery=pow(max(0.,dot(nWorld,halfDir)),8.)*(.44+.56*fibre.b);
+   float scatter=smoothstep(.08,.98,-dot(eyeWorld,keyDir));
+   float lightThrough=sheen*(.37+.63*up)*(.43+.65*fibre.g);
+   outgoingLight*=mix(vec3(.68,.756,.91),vec3(1.04,1.015,1.),.32*up+.68*wrap);
+   outgoingLight+=sky*(.17*up+.53*lightThrough);
+   outgoingLight+=tint*exposure*(lightThrough*(.11+.53*scatter+.18*wrap)+.059*silvery*wrap);
+
    #include <opaque_fragment>
  `)
 
  shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',T.ShaderChunk.normal_fragment_begin.replace(/normal \*= faceDirection;/g,''))
+}
+// Comb short facial hair away from the nose. Turn down over the jowls.
+const faceCoat=hairMaterial.clone()
+faceCoat.customProgramCacheKey=()=>'huskyFace'
+faceCoat.onBeforeCompile=shader=>{
+ hairMaterial.onBeforeCompile(shader)
+ shader.fragmentShader=shader.fragmentShader.replace(/vec2 comb=[\s\S]*?outgoingLight\*=/,`
+   vec3 q=hidePoint;
+   float cheek=smoothstep(.045,.16,abs(q.x))*(1.-smoothstep(.056,.167,q.y));
+   float stream=abs(q.x)+.064*q.z+.28*q.y*q.y;
+   float bend=sin(q.y*51.+q.z*31.)*.0013;
+   vec2 faceUV=vec2(stream+bend,q.y-.39*q.z);
+   vec2 sideUV=vec2(q.y+.42*abs(q.x)+.19*q.z+bend,q.z);
+   vec3 fine=texture2D(fibres,faceUV*vec2(2.36,.36)).rgb;
+   vec3 fringe=texture2D(fibres,sideUV*vec2(2.1,.39)).rgb;
+   vec3 fibre=mix(fine,fringe,cheek);
+   float strand=texture2D(fibres,vec2(stream+.08*q.y,q.z-.44*q.y)*vec2(1.16,.57)).g;
+   float sheen=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),3.);
+   outgoingLight*=mix(vec3(.63,.69,.78),vec3(1.),smoothstep(-.114,.01,q.y));
+   outgoingLight*=`).replace('.76+.31*fibre.r+.17*strand','.73+.38*fibre.r+.16*strand')
 }
 function coat(parent,color,cx,cy,cz,w,h,d,count,flow){
  const positions=[],colors=[],normals=[]
@@ -397,6 +441,48 @@ function canineLeg(body,a,z,fur){
 }
 
 // Build the muzzle, cheek ruffs and cap as one continuous profile.
+// The cross-section folds back over the lip into the deep ear bowl.
+// Share a single draw call between the shell and the fine inner fringe.
+function huskyEar(ear,side,cap,vary){
+ const pos=[],tone=[],tri=[],cols=48,rows=21
+ const lining=new T.Color(0xffecd7),rose=new T.Color(0xb77871),shadow=new T.Color(0x442f39)
+ const sample=(t,a)=>{
+  const u=cos(a),front=-sin(a),radius=Math.sqrt(Math.max(0,1-t*t))
+  const w=(.077+.012*sin(t*5)-.024*t)*radius
+  const x=w*u+side*(.019*t-.007*sin(PI*t))
+  const y=t*.186-.022
+  const z=.032*t*t-.029*radius*front+.043*radius*Math.max(0,front)**5-.012*sin(PI*t)+side*x*.16
+  const inside=T.MathUtils.smoothstep(front,.53,.81)*T.MathUtils.smoothstep(t,.14,.38)*(1-T.MathUtils.smoothstep(t,.8,.96))
+  const inner=shadow.clone().lerp(rose,clamp01(.05+.86*t+.22*abs(u)))
+  const c=cap.clone().lerp(lining,T.MathUtils.smoothstep(front,-.05,.44)*(.68+.32*t)).lerp(inner,inside)
+  c.multiplyScalar(.92+.1*cos(18*a+14*t))
+  return [x,y,z,c]
+ }
+ for(let j=0;j<=rows;j++)for(let k=0;k<cols;k++){
+  const [x,y,z,c]=sample(j/rows,k*2*PI/cols)
+  pos.push(x,y,z);tone.push(c.r,c.g,c.b)
+  const a=j*cols+k,b=j*cols+(k+1)%cols
+  if(j<rows)tri.push(a,a+cols,b,b,a+cols,b+cols)
+ }
+ for(let k=0;k<540;k++){
+  const t=.08+.9*vary(),a=PI*(.92+1.16*vary())
+  const [x,y,z,c]=sample(t,a),u=cos(a)
+  if(abs(u)<.45&&t>.42&&t<.85)continue
+  const len=(.006+.021*vary())*(1.15-.76*t)*(1-T.MathUtils.smoothstep(t,.84,1)),w=.0006+.0012*vary()
+  const dx=(sin(a)<-.44?-1.09:.47)*u+.31*(vary()-.5)
+  if(sin(a)<-.31)c.lerp(lining,.31+.54*vary())
+  c.multiplyScalar(.67+.39*vary())
+  const n=pos.length/3
+  pos.push(x-w,y,z,x+w,y,z,x+len*dx,y+len,z-len*(.27+.54*vary()))
+  tone.push(c.r,c.g,c.b,c.r,c.g,c.b,c.r*1.13,c.g*1.13,c.b*1.13)
+  tri.push(n,n+2,n+1)
+ }
+ const mesh=new T.BufferGeometry()
+ mesh.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+ mesh.setAttribute('color',new T.Float32BufferAttribute(tone,3))
+ mesh.setIndex(tri);mesh.computeVertexNormals()
+ ear.add(new T.Mesh(mesh,hairMaterial))
+}
 function huskyHead(body,index,fur){
  const head=group(body,0,.24,-.525)
  const ears=[],eyes=[]
@@ -422,7 +508,9 @@ function huskyHead(body,index,fur){
    const eyeRing=Math.exp(-((lateral-.079)**2*1120+(Y-.055)**2*2450+(z+.159)**2*360))
    const center=clamp01((Y-.004-stripe)*16)*clamp01(1-lateral/(.015+.28*Math.max(0,Y)))
    const hood=clamp01((Y-widow+.04)*18+.48-.62*brow+.075*sin(u*32+index))
-   const mask=Math.max(hood,center*.89,clamp01((z+.113)*6.5)*clamp01((Y+.043)*12))
+   const blaze=(1-T.MathUtils.smoothstep(lateral,.002,.012+stripe*.54+.25*Math.max(0,.11-Y)))*(1-T.MathUtils.smoothstep(Y,.094,.168))
+   const liner=Math.exp(-((lateral-.088)**2*530+(Y-.059-.25*(lateral-.08))**2*1110+(z+.15)**2*184))
+   const mask=clamp01(Math.max(hood,center*.81,clamp01((z+.113)*6.5)*clamp01((Y+.043)*12),liner*.94)-blaze*.93+.046*sin(u*47+j*.72))
    const tint=cream.clone().lerp(cap,mask).multiplyScalar(1-.83*eyeRing)
    const lip=clamp01((-Y-.086)*66)*clamp01((-z-.135)*19)
    tint.lerp(new T.Color(0x281f25),lip*.95)
@@ -436,19 +524,20 @@ function huskyHead(body,index,fur){
  geo.setIndex(indices)
  geo.setAttribute('position',new T.Float32BufferAttribute(positions,3))
  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.computeVertexNormals()
- head.add(new T.Mesh(geo,hairMaterial))
+ head.add(new T.Mesh(geo,faceCoat))
  // A soft rim of guard hairs follows the actual jaw, temple and crown.
  const fuzz=[],fibres=[],surfaceNormals=[]
  let tuftSeed=1061+index
  function vary(){tuftSeed=tuftSeed*16807%2147483647;return tuftSeed/2147483647}
  const normals=geo.attributes.normal
- for(let j=0;j<1850;j++){
+ for(let j=0;j<2850;j++){
   const id=Math.floor((.39+.59*vary())*rings)*n+Math.floor(vary()*n)
   const X=positions[id*3],Y=positions[id*3+1],Z=positions[id*3+2]
   if(Z<-.09&&Y<.092)continue
   const nx=normals.getX(id),ny=normals.getY(id),nz=normals.getZ(id)
-  const len=.009+.024*vary(),w=.001+.0017*vary()
-  fuzz.push(X-ny*w,Y+nx*w,Z,X+ny*w,Y-nx*w,Z,X+nx*len*.39,Y+(ny*.31-.17)*len,Z+len)
+  const cheek=T.MathUtils.smoothstep(abs(X),.092,.165)*(1-T.MathUtils.smoothstep(Y,.047,.13))
+  const len=(.008+.018*vary())*(1+.62*cheek),w=.0009+.0014*vary()
+  fuzz.push(X-ny*w,Y+nx*w,Z,X+ny*w,Y-nx*w,Z,X+nx*len*.51,Y+(ny*.31-.09-.64*cheek)*len,Z+len*.85)
   const shade=.79+.33*vary()
   for(let k=0;k<3;k++){
    surfaceNormals.push(nx,ny,nz)
@@ -458,19 +547,25 @@ function huskyHead(body,index,fur){
  }
  const temples=new T.BufferGeometry()
  for(const [k,array] of Object.entries({position:fuzz,normal:surfaceNormals,color:fibres}))temples.setAttribute(k,new T.Float32BufferAttribute(array,3))
- head.add(new T.Mesh(temples,hairMaterial))
+ head.add(new T.Mesh(temples,faceCoat))
  const oval=new T.SphereGeometry(.5,16,10)
- const nose=part(head,0x22202a,0,-.036,-.38,.098,.073,.069,oval)
+ const leather=oval.clone(),skin=leather.attributes.position
+ for(let j=0;j<skin.count;j++){
+  const x=skin.getX(j),y=skin.getY(j)
+  skin.setXYZ(j,x*(1+.43*y),y-.06*Math.exp(-x*x*62),skin.getZ(j)-.058*Math.exp(-x*x*74))
+ }
+ leather.computeVertexNormals()
+ const nose=part(head,0x22202a,0,-.036,-.38,.105,.067,.069,leather)
  nose.material=new T.MeshPhongMaterial({color:0x201e24,specular:0x564950,shininess:24})
 
  const jaw=group(head,0,-.061,-.135)
  // Shape the chin and lower lip as a single tapered surface around the hinge.
  const chin=[],tone=[],tri=[]
- for(const [j,ring] of [[0,.078,.055],[-.046,.078,.05],[-.104,.07,.043],[-.158,.064,.037],[-.197,.057,.036],[-.219,.036,.029],[-.229,.004,.014]].entries()){
+ for(const [j,ring] of [[0,.078,.055],[-.046,.078,.05],[-.104,.07,.043],[-.158,.064,.037],[-.197,.057,.036],[-.219,.036,.029],[-.229,.001,.001]].entries()){
   for(let k=0;k<24;k++){
    const a=k*PI/12,x=cos(a)*ring[1],y=sin(a)*ring[2]
    chin.push(x,y-.032,ring[0])
-   const c=new T.Color(sin(a)>.26?0x291c23:0xf9efe2)
+   const c=new T.Color(sin(a)>.37&&j<6?0x291c23:0xf9efe2)
    tone.push(c.r,c.g,c.b)
    const i=j*24+k,q=j*24+(k+1)%24
    if(j)tri.push(i-24,i,q-24,q-24,i,q)
@@ -481,7 +576,7 @@ function huskyHead(body,index,fur){
  jawGeo.setAttribute('color',new T.Float32BufferAttribute(tone,3))
  jawGeo.setIndex(tri);jawGeo.computeVertexNormals()
  jaw.add(new T.Mesh(jawGeo,hairMaterial))
- part(head,0x321f23,0,-.097,-.233,.143,.038,.19,oval)
+ part(head,0x321f23,0,-.097,-.233,.131,.038,.19,oval)
  const tongue=group(jaw,0,.007,-.133)
  part(tongue,0xc86575,0,-.01,-.05,.078,.026,.192,oval)
  part(tongue,0xd77982,0,-.018,-.129,.071,.023,.068,oval).rotation.x=-.31
@@ -494,27 +589,19 @@ function huskyHead(body,index,fur){
    const a=k%4,row=Math.floor(k/4)
    part(head,0x897872,side*(.069+.003*a-.004*row),-.057-.014*row+.003*a,-.331+.018*a+.009*row,.006,.005,.006,oval)
   }
-  const eye=group(head,side*.083,.052,-.164)
-  eye.rotation.y=-side*.69;eye.rotation.z=side*.3
+  const eye=group(head,side*.082,.054,-.169)
+  eye.rotation.y=-side*.57;eye.rotation.z=side*.245
   const almond=oval.clone(),vertices=almond.attributes.position
   for(let k=0;k<vertices.count;k++)vertices.setY(k,vertices.getY(k)*(1-.89*abs(vertices.getX(k))))
   almond.computeVertexNormals()
-  part(eye,0x1d1820,0,0,0,.073,.038,.028,almond)
-  part(eye,index===1||index===4||index===2&&side<0?0x99602e:0x74b7ce,0,0,-.012,.035,.029,.011,oval)
-  part(eye,0x10121a,0,.001,-.017,.02,.024,.009,oval)
-  part(eye,0xfefeff,-.007,.006,-.023,.008,.008,.004,oval).material.emissive.setHex(0xffffff)
+  part(eye,0x1d1820,0,0,0,.071,.041,.031,almond)
+  part(eye,index===1||index===4||index===2&&side<0?0xb87438:0x7ecde5,-side*.003,0,-.011,.039,.034,.011,oval)
+  part(eye,0x10121a,-side*.003,.001,-.015,.021,.025,.006,oval)
+  part(eye,0xfefeff,-.007,.007,-.018,.007,.007,.003,oval).material.emissive.setHex(0xffffff)
   batchParts(eye);eyes.push(eye)
-  const ear=group(head,side*.093,.142,.026)
-  ear.scale.y=.94+.048*sin(index)
-  const outer=new T.LatheGeometry([[.006,-.057],[.073,-.026],[.084,.015],[.063,.075],[.031,.143],[.01,.175],[.001,.179]].map(([x,y])=>new T.Vector2(x,y)),12)
-  part(ear,fur,0,0,0,1,1,.68,outer)
-  part(ear,0xf7e6cb,0,.02,-.022,.79,.78,.69,outer)
-  part(ear,0x80565c,0,.039,-.045,.54,.54,.38,outer)
-  for(let i=0;i<9;i++){
-   const x=(i-4)*.007
-   part(ear,i%2?0xf4dfc4:0xdcb49b,x,.043+.008*cos(4*i),-.062,.009,.043+.017*sin(3*i),.012,cone).rotation.z=x*14
-  }
-  batchParts(ear)
+  const ear=group(head,side*.1,.139,.019)
+  ear.scale.y=.96+.055*sin(index*3.1+side*.25)
+  huskyEar(ear,side,cap,vary)
   ears.push(ear)
   part(head,cream.getHex(),side*.134,-.009,.014,.092,.137,.204,oval).rotation.z=side*.45
   coat(head,0xf6f2ec,side*.143,-.01,.025,.113,.172,.211,450,-.47)
@@ -581,7 +668,7 @@ for(let i=0;i<6;i++){
  // level behind the withers and draw the flank up behind the last rib.
  const stock=[1.035,1.01,.98,1.025,.955,.975][i]
  const rib=[
-  [-.566,.036,.016,.051],[-.529,.048,.109,.134],
+  [-.566,.036,.001,.002],[-.529,.048,.109,.134],
   [-.46,.067,.166,.212],[-.37,.059,.193,.249],
   [-.29,.023,.199,.252],[-.202,.004,.194,.247],
   [-.105,.001,.183,.23],[.001,.021,.165,.201],
@@ -602,7 +689,7 @@ for(let i=0;i<6;i++){
  for(let a of [-1,1]){
  // Padded X-back webs converge at the tug loop above the base of the tail.
 
- ribbon(body,[[a*.195,.081,-.35],[a*.175,.055,-.435],[a*.138,.004,-.49],[a*.081,-.021,-.532],[0,-.037,-.551]],i<2?0xaa381e:0x34495b)
+ ribbon(body,[[a*.195,.081,-.35],[a*.175,.055,-.435],[a*.138,.004,-.505],[a*.081,-.021,-.541],[0,-.037,-.555]],i<2?0xaa381e:0x34495b)
  const web=[[a*.196,-.012,-.355],[a*.196,.103,-.278],[a*.153,.163,-.192],[a*.087,.209,-.105],[0,.224,-.025],[-a*.083,.193,.077],[-a*.145,.119,.193],[-a*.16,.115,.30],[-a*.117,.122,.403],[0,.104,.47]]
  ribbon(body,web.map(([x,y,z])=>[x*stock,y,z]),i<2?0xbb4228:i<4?0x285765:0xc55731)
  ribbon(body,[[a*.194,.046,-.272],[a*.174,.19,-.321],[a*.105,.274,-.34],[0,.309,-.365]],0x572829)
@@ -614,7 +701,7 @@ for(let i=0;i<6;i++){
  }}
 
  const throat=group(body,0,.117,-.34)
- pelt(throat,[[-.37,0,.043,.06],[-.28,.008,.127,.137],[-.193,.012,.147,.162],[-.113,.008,.164,.18],[-.054,-.009,.179,.183],[.034,-.027,.134,.145]],fur)
+ pelt(throat,[[-.37,0,.043,.06],[-.28,.008,.127,.137],[-.193,.012,.147,.162],[-.113,.008,.164,.18],[-.054,-.009,.179,.183],[.034,-.027,.134,.145]],fur,false,true)
  const tug=group(body,0,.104,.47)
  part(tug,brass,0,0,0,1,1,1,new T.TorusGeometry(.023,.005,6,12)).rotation.x=PI/2
  let tail=group(body,0,.063,.409)
@@ -973,7 +1060,7 @@ for(const obj of [sled,hut,...landmarks.map(item=>item.obj)])casts(obj)
 for(const dog of dogs){
  dog.body.traverse(m=>{
   if(m.isMesh&&m.material.isMeshLambertMaterial){
-   m.castShadow=m.isSkinnedMesh||(m.material===hairMaterial&&!!m.geometry.index)||m.parent===dog.head
+   m.castShadow=m.isSkinnedMesh||(m.material===hairMaterial&&!!m.geometry.index)||(m.parent===dog.head&&!!m.geometry.index)
    m.receiveShadow=true
   }
  })
@@ -1358,8 +1445,10 @@ function frame(now){
  const blink=clamp01(1-abs((clock+i*.91)%(3.73+i*.18)-1.4)*12)
  for(let j=0;j<2;j++){
   dog.eyes[j].scale.y=.87-.81*blink
-  dog.ears[j].rotation.z=(j?1:-1)*(-.103-.033*rest-.25*alert*(i%2===j?1:.24))
-  dog.ears[j].rotation.x= .07+.29*stride+.048*sin(2*p-.85+.3*j)*stride+.18*alert
+  const twitch=Math.exp(-(((clock+i*1.31+j*.37)%(4.6+.27*i)-.34)**2)*61)
+  dog.ears[j].rotation.y=(j?1:-1)*(-.17-.38*twitch-.11*alert+.074*sin(clock*2.4+i+j))-.23*head.rotation.y
+  dog.ears[j].rotation.z=(j?1:-1)*(-.112-.17*twitch-.033*rest-.25*alert*(i%2===j?1:.24))
+  dog.ears[j].rotation.x= .086+.34*stride+.22*twitch+.067*sin(2*p-.85+.3*j)*stride+.18*alert
  }
  head.rotation.y=-side*.73*glance+clamp(angle-ahead.a-(back===0?lean*.25:0),-.55,.55)+.26*sin(clock+i*4)*(1-stride)+side*alert*(.35-.24*stride)-.048*sin(p)*stride
  const greet=(1-stride)*Math.max(0,(dog.greeting||0)-clock)/2.3
@@ -1462,9 +1551,9 @@ function frame(now){
  camera.rotateZ(viewRoll)
  if(teamView){
   const front=trail.at(-1),yaw=heading*.63+follow(1.1).a*.37
-  const distance=camera.aspect<.85?3.45:2.45
-  camera.position.set(front.x+distance*sin(yaw)+.43*cos(yaw),.98,-front.d-distance*cos(yaw)+.43*sin(yaw))
-  camera.lookAt(front.x,.61,-front.d)
+  const distance=Math.max(2.34,1.02+1.19/camera.aspect)
+  camera.position.set(front.x+distance*sin(yaw)+.32*cos(yaw),1.08,-front.d-distance*cos(yaw)+.32*sin(yaw))
+  camera.lookAt(front.x,.65,-front.d)
  }
  const freeLook=teamView||!home.hidden||abs(smooth.yaw)>.002||abs(smooth.pitch)>.002
  if(renderer.isWebGLRenderer){
@@ -1475,7 +1564,7 @@ function frame(now){
   if(abs(camera.fov-targetFov)>.001){camera.fov=targetFov;camera.updateProjectionMatrix()}
   if(freeLook){
    const at=teamView?trail.at(-1):focus
-   const pivot=new T.Vector3(at.x,teamView?.61:camera.aspect<.85?.62:.34,-at.d)
+   const pivot=new T.Vector3(at.x,teamView?.65:camera.aspect<.85?.62:.34,-at.d)
    const offset=camera.position.clone().sub(pivot)
    const spherical=new T.Spherical().setFromVector3(offset)
    spherical.theta+=smooth.yaw
