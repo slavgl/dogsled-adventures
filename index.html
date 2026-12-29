@@ -1,6 +1,6 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>The Last Mail Run</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><link rel="icon" href="postmark.svg"><link rel="manifest" href="site.webmanifest"><meta name="theme-color" content="#142134"><meta name="release" content="AD6D40586B8BE419"><title>The Last Mail Run</title>
 
-<link rel="icon" href="data:,">
+
 <style>
 *{box-sizing:border-box;touch-action:none;user-select:none;-webkit-tap-highlight-color:transparent}
 :root{--ink:#142134;--cream:#fff5de;--gold:#ffd69a;--line:#ffe4be66}
@@ -107,12 +107,19 @@ button:active,button.on{background:#ffcf8f;color:var(--ink);transform:translateY
 <div><svg viewBox="0 0 64 40"><path d="M2 23 19 6l11 10 8-11 22 18M12 13l6 2 4-3 6 6m4-5 6 3 5-4m-21 9 10-7 11 7m-18-2v9h14v-9M4 28h56M8 32h22m4 0h16m-30 4h20"/></svg>Otter Lake</div>
 <div><svg viewBox="0 0 64 40"><path d="M4 29 15 18l6 6 4-3m15 3 9-8 12 13M2 33h60M11 12l37-4 3-5h3l-1 9-18 4-12 12h-5l7-11-14-1Q5 15 11 12ZM24 10l-6-6h5l10 6"/></svg>Airstrip</div>
 <div><svg viewBox="0 0 64 40"><path d="M3 34h58M14 19l18-14 18 14-3 2L32 10 17 21ZM18 21v13h28V21M28 34V22h8v12M42 13V5h4v11M21 23h4v4h-4Zm18 0h4v4h-4ZM8 34V12l-5 9h10l-5-9M5 21l-4 7h13l-4-7m46 13V14l-5 9h10l-5-9m-3 9-3 6h12l-3-6"/></svg>Birch Lodge</div>
-</div><div id="hint">Hold Hike to run. Release to slow down. Haw turns left and Gee turns right.</div><button id="go" disabled>Open in Chrome with JavaScript enabled</button><div id="choices"><button id="mute" aria-pressed="false">Sound on</button><button id="restart" hidden>Restart run</button></div></section>
+</div><div id="hint">Hold Hike to run. Release to slow down. Haw turns left and Gee turns right.</div><button id="go" disabled>Open in Chrome with JavaScript enabled</button><div id="choices"><span id="offline" hidden style="font-size:11px;color:#f8deb3">✓ Offline ready</span><button id="mute" aria-pressed="false">Sound on</button><button id="restart" hidden>Restart run</button></div></section>
 <script>
 window.onerror=function(message){document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
 document.getElementById('go').textContent='Loading trail…'
 </script>
-<script src="fallback.js?v=217851F4"></script><script src="three.js?v=13767D37"></script><link rel="icon" href="data:,"><script src="scene.js?v=BA41FBB2"></script><script src="run.js?v=EE326A02"></script><script src="journey.js?v=46DD0E40"></script></html>
+<script src="fallback.js?v=217851F42F"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=BA41FBB2FC"></script><script src="run.js?v=EE326A0289"></script><script src="journey.js?v=46DD0E40AE"></script><script>
+if('serviceWorker' in navigator){
+ navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(()=>{
+  const status=document.getElementById('offline')
+  if(status)status.hidden=false
+ }).catch(()=>{})
+}
+</script></html>
 
 
 
