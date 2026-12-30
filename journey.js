@@ -138,6 +138,8 @@ function finishJourney(){
    if(best!==Infinity)result+=' · New best'
   }else result+=' · Best '+format(best)
  }catch{}
+ const routeNames=junctions.map(f=>f.chosen<0?f.left:f.right)
+ result+='<br><span class="routeResult">'+routeNames.join('  ·  ')+'  ·  '+cleanTurns+' clean turn'+(cleanTurns===1?'':'s')+'</span>'
  hint.innerHTML='<strong>'+(count===3?'All mail delivered':'Welcome to Birch Lodge')+'</strong>'+result
 }
 function deliver(){
@@ -313,7 +315,7 @@ let crossing=-1
 function wildlife(dt,now){
  if(s<240)crossing=-1
  if(!foxHome.visible)return
- if(s>Math.min(278,280-v)&&crossing<0)crossing=0
+ if(s>Math.min(279,287-v*1.71)&&crossing<0)crossing=0
  if(crossing>=0)crossing+=dt
  const t=Math.max(0,crossing),distance=Math.min(12.1,t*6.55)
  const run=T.MathUtils.smoothstep(t,0,.16)*(1-T.MathUtils.smoothstep(t,1.55,1.84))
@@ -501,7 +503,7 @@ frozenWall.onBeforeCompile=shader=>{
  `)
 }
 const twigGeo=new T.SphereGeometry(.5,6,3)
-for(const [d,r,h] of [[18,-5.7,5.3],[44,6,7],[76,5.7,5],[118,5.5,5],[148,-6,7],[201,6,6],[269,5.9,7],[302,-5.9,5],[331,-6,6],[365,6,7],[406,-6,4],[478,5.7,6],[516,-6,7],[570,6,6]]){
+for(const [d,r,h] of [[18,-5.7,5.3],[44,6,7],[76,5.7,5],[118,5.5,5],[148,-6,7],[201,6,6],[269,5.9,7],[302,-5.9,5],[331,-6,6],[365,6,7],[406,-6,4],[478,-6,6],[516,-6,7],[570,6,6]]){
  const fir=roadside(d,r),boughs=group(fir)
  part(fir,0x503d31,0,h*.43,0,.35,h*1.24,.35,cone)
  for(let k=0;k<6;k++){
@@ -582,7 +584,7 @@ lantern(camp,-1.48,1.14,1.99)
 part(camp,trim,-1.48,.33,1.99,.085,1.61,.085)
 for(let i=0;i<6;i++)part(camp,bark,1.48+.21*(i%3),.08+.2*Math.floor(i/3),1.92,.2,.2,.89,new T.CylinderGeometry(.5,.5,1,8).rotateX(PI/2))
 finishScenery(camp)
-for(const [d,r,label] of [[29,4.1,'OTTER LAKE'],[202,-4.4,'NORTH PASS'],[306,4.2,'ICE CROSSING'],[512,4.2,'BIRCH LODGE']]){
+for(const [d,r,label] of [[29,4.1,'OTTER LAKE'],[306,4.2,'ICE CROSSING'],[512,4.2,'BIRCH LODGE']]){
  const post=roadside(d,r)
  post.rotation.y=-Math.sign(r)*.49
  part(post,trim,0,.79,0,.155,2,.145)
@@ -597,6 +599,109 @@ for(const [d,r,label] of [[29,4.1,'OTTER LAKE'],[202,-4.4,'NORTH PASS'],[306,4.2
  const face=new T.Mesh(cards,new T.MeshBasicMaterial({map:lettering}))
  face.position.set(0,1.52,.097);face.scale.set(1.91,.5,1);post.add(face)
  finishScenery(post)
+}
+// Two signed forks. The centre islands stay clear until both lanes
+// have room for a full team. Poles follow the outer shoulders.
+for(const f of junctions){
+ const side=Math.sign(f.width)
+ for(const dir of [-1,1]){
+  const d=f.start+4
+  const post=roadside(d,dir*4.96+splitAt(d)*.5)
+  post.rotation.y=-dir*.42
+  part(post,trim,0,.92,0,.13,2.12,.13)
+  part(post,cedar,0,1.62,0,2.75,.86,.18)
+  part(post,cap,0,2.07,0,2.86,.14,.26,ball)
+  const map=texture(512,(c,n)=>{
+   c.fillStyle='#392c25';c.fillRect(0,0,n,n)
+   c.strokeStyle='#dcac70';c.lineWidth=6;c.strokeRect(6,13,500,486)
+   c.scale(1,3.25);c.fillStyle='#fff0c8';c.textAlign='center';c.font='bold 43px Georgia'
+   c.fillText((dir<0?'← ':'')+(dir<0?f.left:f.right).toUpperCase()+(dir>0?' →':''),256,72,463)
+   c.font='bold 29px system-ui';c.fillStyle='#fac281'
+   c.fillText((dir<0?'HAW':'GEE')+'   /   '+(f===junctions[0]?(dir<0?'SLICK':'CLIMB'):(dir<0?'NARROW':'STEEP')),256,122)
+  })
+  map.anisotropy=8
+  const sign=new T.Mesh(cards,new T.MeshBasicMaterial({map}))
+  sign.scale.set(2.67,.79,1);sign.position.set(0,1.62,.106);post.add(sign)
+  finishScenery(post)
+ }
+ for(let d=f.start+12;d<f.end-5;d+=13){
+  const pole=roadside(d,splitAt(d)+side*4.63)
+  part(pole,trim,0,.42,0,.094,1.33,.094)
+  part(pole,0x2d7292,0,1,0,.143,.34,.143)
+  part(pole,0xffedd3,0,1.03,0,.147,.067,.147)
+  finishScenery(pole)
+  if(abs(splitAt(d))>11.7){
+   const island=roadside(d,.5*splitAt(d))
+   for(let k=0;k<6;k++){
+    const w=.75+.65*cos(k*1.83)**2
+    part(island,0x555567,sin(k*2),-.12,k*.56-1.4,w*1.4,w*.96,w,ball).rotation.z=.36*sin(k)
+    part(island,snowWhite,sin(k*2),w*.26,k*.56-1.4,w*1.28,.42,w,ball).rotation.z=.29*sin(k)
+   }
+   finishScenery(island)
+  }
+ }
+}
+for(const obstacle of obstacles){
+ const {d,lane,side,kind}=obstacle
+ const X=courseX(d,lane)
+ const mound=landmark(d,X,lane?altRise(d):0)
+ obstacle.mound=mound;obstacle.ground=mound.position.y
+ // Low snow-covered debris yields under the runners. A striped wand
+ // marks the inner edge, leaving the opposite half of the trail open.
+ for(let j=0;j<11;j++){
+  const r=.3+j*.348,xx=X+side*r,y=surfaceHeight(xx,d)-mound.position.y
+  const a=.26+.15*sin(j*2)**2+.043*j
+  const z=.16*cos(j*2.4)
+  const tint=kind==='Rockfall'?0x53596a:kind==='Broken ice'?0x74b1cb:0xe1e9fa
+  part(mound,tint,side*r,y+.04,z,1.01,a*1.26,1.02+sin(j)**2,twigGeo).rotation.z=.19*sin(j)
+  part(mound,snowWhite,side*r,y+a*.48,z,.92,.22,.89,twigGeo)
+ }
+ if(kind==='Log'){
+  beam(mound,bark,[side*.59,.26,.35],[side*4,.55,-.17],.31)
+  beam(mound,cap,[side*.59,.433,.35],[side*4,.723,-.17],.112,.34)
+  for(let j=0;j<4;j++)beam(mound,trim,[side*(1.3+j*.62),.41,0],[side*(1.1+j*.63),.68+.23*sin(j)**2,.06],.073)
+ }
+ const r=side*1.12
+ part(mound,trim,r,.62,0,.056,1.29,.056)
+ for(let j=0;j<4;j++)part(mound,j%2?0xf29b2d:0x45281c,r,.81+.136*j,0,.14,.137,.14)
+ part(mound,0xd04b22,r+side*.27,1.16,0,.49,.27,.043)
+ finishScenery(mound)
+}
+// A snow fence marks the exposed edge of the high trail.
+for(let d=425;d<455;d+=3){
+ const a=courseX(d,1)+3.48,b=courseX(d+3,1)+3.48
+ const fence=roadside(d,a-path(d))
+ const rise=surfaceHeight(b,d+3)-fence.position.y
+ part(fence,cedar,0,.48,0,.138,1.41,.138)
+ part(fence,cap,0,1.19,0,.19,.08,.19,ball)
+ for(const y of [.42,.93])beam(fence,cedar,[0,y,0],[b-a,y+rise,-3],.081,.113)
+ beam(fence,cap,[0,1,0],[b-a,1+rise,-3],.065,.144)
+ finishScenery(fence)
+}
+// A fractured lip of rock, with snow settling only on its upper shelves.
+const slate=new T.DodecahedronGeometry(.5,0)
+const stones=new T.BufferGeometry().copy(slate)
+const coords=stones.attributes.position
+for(let i=0;i<coords.count;i++){
+ const X=coords.getX(i),Y=coords.getY(i),Z=coords.getZ(i)
+ coords.setXYZ(i,X*(1+.17*sin(17*Z+Y))+.23*Y,Y*(.86+.27*cos(14*X)),Z*(1+.19*sin(Y*8)))
+}
+stones.computeVertexNormals()
+stones.setIndex(Array.from({length:coords.count},(_,i)=>i))
+for(const d of [425,431,450,456]){
+ for(const side of [-1,1]){
+  const ledge=roadside(d,side*4.18)
+  for(let i=0;i<9;i++){
+   const a=i*2.36+d*side,w=.59+1.36*sin(a)**2
+   const z=i*.56-2.16,xx=side*(.23+.76*cos(2.13*a))
+   const yy=surfaceHeight(ledge.position.x+xx,d-z)-ledge.position.y
+   const pitch=.28*sin(a*.72)
+   const stone=part(ledge,i%2?0x626579:0x707587,xx,yy-.06,z,w*1.18,w*.96,w*1.25,stones)
+   stone.rotation.set(.17*cos(a),a,pitch)
+   part(ledge,snowWhite,xx,yy+w*.29,z,w*1.18,w*.44,w*1.41,ball).rotation.z=pitch
+  }
+  finishScenery(ledge)
+ }
 }
 // Ravens lift from the verge as the leaders approach.
 const rookery=roadside(112,3.1)
@@ -666,6 +771,15 @@ const valleyHaze=[91,172,221,320,538,598].map((d,i)=>{
  return {veil,d}
 })
 function alongTrail(now){
+ for(const o of obstacles){
+  if(!o.mound.visible)continue
+  const hit=o.hit?T.MathUtils.smoothstep(time-o.struck,0,.17):0
+  const solid=o.kind==='Log'||o.kind==='Rockfall'
+  o.mound.scale.y=1-(solid?.17:.79)*hit
+  o.mound.position.y=o.ground-.14*hit
+  o.mound.rotation.y=solid?o.side*.45*hit:0
+  o.mound.position.x=courseX(o.d,o.lane)+hit*o.side*(solid?1.15:.79)
+ }
  for(let i=0;i<needles.length;i++)needles[i].map=firs[i].map
  for(const {veil,d} of valleyHaze){
   const dist=abs(d-s)
@@ -698,7 +812,7 @@ function alongTrail(now){
  herd.forEach(({obj,d,legs,head},i)=>{
   if(!obj.visible)return
   const f=clamp01((s-202)/64)
-  const X=path(d)-7.4-i*1.39-4.5*f
+  const X=courseX(d,1)-5.6-i*1.03-2.8*f
   obj.position.set(X,surfaceHeight(X,d),-d)
   head.rotation.z=.38+.42*sin(now*1.37+i)
   legs.forEach((l,k)=>l.rotation.z=(k?1:-1)*.24*sin(now*4.8+i)*Math.min(1,v*.2)*sin(f*PI))

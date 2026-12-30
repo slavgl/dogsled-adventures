@@ -1104,7 +1104,7 @@ function exhale(dog,dt,i){
 const spray=new Float32Array(3*540).fill(-30),velocities=new Float32Array(spray.length)
 let nextParticle=0
 function kick(origin,angle,amount,force,side=0){
- const ice=1-T.MathUtils.smoothstep(abs(-origin.z-316),3,5)
+ const ice=iceAt(-origin.z,ridingLane(-origin.z))
  amount=Math.ceil(amount*(1-.86*ice));force*=1-.56*ice
  for(let k=0;k<amount;k++){
   let n=nextParticle*3
@@ -1585,7 +1585,88 @@ cameraButton.onclick=()=>{
  cameraButton.title=teamView?'Return to sled':'See the team'
 }
 let trail,heading,lean=0,turnRate=0,viewYaw=0,viewRoll=0
+// The player's heading is never corrected to a centreline. A fork locks
+// once the two drivable envelopes separate, and unlocks at the merge.
+const obstacles=[
+ [91,0,1,'Drift'],[125,0,-1,'Log'],[235,1,-1,'Broken ice'],
+ [248,0,1,'Log'],[274,0,-1,'Drift'],[337,0,1,'Drift'],
+ [442,0,-1,'Rockfall'],[444,1,1,'Drift'],[547,0,-1,'Log'],[572,0,1,'Drift']
+].map(([d,lane,side,kind])=>({d,lane,side,kind,hit:false}))
+const corners=[61,111,224,261,322,429,463,535,566]
+let roughAt=-20,tipTimer=0,foxBrake=false,slip=0,rollRisk=0,impactKick=0,cleanTurns=0,turnIndex=0,dirty=false,feedback='',expires=0
+function pulse(ms){
+ if(!reduceMotion&&navigator.vibrate&&navigator.userActivation?.hasBeenActive)navigator.vibrate(ms)
+}
+function messageOnTrail(label,seconds=1.65){feedback=label;expires=time+seconds}
+function ridingLane(d){
+ const f=junction(d)
+ return Number(!!f&&f.chosen===Math.sign(f.width))
+}
+function roadOffset(X,d){return X-courseX(d,laneAt(X,d))}
+function obstacleAhead(d){
+ return obstacles.find(o=>o.d>=d-1.4&&o.d<d+24&&o.lane===ridingLane(o.d))
+}
+function terrainEvents(front,dt){
+ const f=junction(front.d),gap=splitAt(front.d)
+ if(f&&!f.chosen&&abs(gap)>=6.9){
+  f.chosen=front.x<path(front.d)+gap*.5?-1:1
+  messageOnTrail(f.chosen<0?f.left:f.right,1.9)
+  pulse(16)
+ }
+ selectedLane.value=ridingLane(s+4)
+ const off=leadOffset(),danger=obstacleAhead(front.d)
+ if(danger&&!danger.hit&&abs(front.d-danger.d)<1.3&&off*danger.side>-.45){
+  danger.hit=true;dirty=true;impactKick=1
+  danger.struck=time
+  const p=new T.Vector3(front.x+.58*danger.side,0,-front.d)
+  kick(p,heading,65,1.45,danger.side)
+  v*=danger.kind==='Drift'?.49:.32
+  slip*=.2
+  messageOnTrail(danger.kind+'  ·  Lost speed',1.42);pulse(42)
+ }
+ // A committed hard turn can lift a runner. Brake or unwind the turn
+ // to settle it before the sled drops into the powder.
+ tipTimer=rollRisk>.77?tipTimer+dt:Math.max(0,tipTimer-dt*2)
+ if(tipTimer>.32){
+  v*=.41;tipTimer=rollRisk=0;impactKick=1;dirty=true
+  messageOnTrail('Runner caught  ·  Slow into bends');pulse(52)
+ }
+ if(abs(off)>2.46&&v>4&&s-roughAt>6){roughAt=s;pulse(12)}
+ if(front.d>=274&&front.d<293&&v<7)foxBrake=true
+ if(front.d>287&&front.d<293&&!foxBrake&&v>7&&crossing>=0&&crossing<1.57){
+  v=Math.max(6.9,v-dt*12)
+ }
+ const corner=corners[turnIndex]
+ if(corner!==undefined&&front.d>=corner-12){
+  if(abs(off)>1.55||rollRisk>.56||v<3.6)dirty=true
+  if(front.d>=corner+6){
+   if(!dirty){cleanTurns++;messageOnTrail('Clean turn  ·  '+cleanTurns,1.05)}
+   turnIndex++;dirty=false
+  }
+ }
+ impactKick*=Math.exp(-dt*5)
+}
+function trailCue(front,returning){
+ const off=leadOffset(),d=front.d
+ if(abs(off)>3.48&&!returning)return off>0?'← Haw to return':'Gee to return →'
+ if(stopped)return 'Tap Hike to set off'
+ if(junctions.some(f=>!f.chosen&&d>=f.start-24&&d<f.end))return '' 
+ if(d>273&&d<294&&crossing<1.65)return 'Fox crossing  ·  Ease off'
+ const o=obstacleAhead(d)
+ if(o&&!o.hit&&o.d>d)return o.kind+' · '+Math.ceil(o.d-d)+' m  '+(o.side>0?'← Haw':'Gee →')
+ if(rollRisk>.62)return 'Brake  ·  Sled tipping'
+ if(abs(off)>2.55)return 'Deep snow'
+ if(time<expires)return feedback
+ if(d>420&&d<464&&!ridingLane(d))return 'Narrow gorge  ·  Hold your line'
+ if(iceAt(d,ridingLane(d))>.5)return 'Ice  ·  Brake early'
+ return ''
+}
 function resetTrail(){
+ for(const f of junctions)f.chosen=0
+ for(const o of obstacles){o.hit=false;o.struck=-10}
+ roughAt=-20;tipTimer=0;foxBrake=false
+ selectedLane.value=slip=rollRisk=impactKick=cleanTurns=turnIndex=expires=0
+ dirty=false;feedback=''
  trail=[]
  for(let i=-30;i<=74;i++){
   let d=i/10
@@ -1606,30 +1687,41 @@ function follow(back){
  return trail[0]
 }
 function advance(dt,steer){
- let front=trail.at(-1),offset=front.x-path(front.d)
+ let front=trail.at(-1),offset=roadOffset(front.x,front.d)
  let old=heading
- // Smooth a press, but release holds the new heading immediately.
+ const ice=iceAt(front.d,ridingLane(front.d))
+ // The leaders keep their heading on release. Momentum continues sideways
+ // briefly on ice, and countersteering or braking settles the runners.
+ const speed=clamp01(v/11)
+ const brake=keys.ArrowDown||brakeTap>0
+ const yawGrip=1-.21*ice*speed-.11*speed*speed+.12*Number(!!brake)
  if(!steer)turnRate=0
- else turnRate+=(steer*(.96+.14*clamp((v-6)/6,0,1))-turnRate)*(1-Math.exp(-dt*15))
+ else turnRate+=(steer*yawGrip*(.96+.14*clamp((v-6)/6,0,1))-turnRate)*(1-Math.exp(-dt*15))
  heading=clamp(heading+turnRate*dt,-1.13,1.13)
  let change=heading-old
  lean+=(change/dt-lean)*Math.min(1,dt*6)
- let step=v*dt/Math.hypot(1,gradeAt(front.d)*cos(heading))
- let nextOffset=front.x+step*sin(heading)-path(front.d+step*cos(heading))
+ slip+=(-turnRate*speed*speed*(.061+.245*ice)-slip)*(1-Math.exp(-dt*(brake?10:6-3.7*ice)))
+ const travelAngle=clamp(heading+slip,-1.16,1.16)
+ const load=v*abs(lean)*(1+.32*ice)
+ rollRisk+=(clamp01((load-4.3)/4.8)-rollRisk)*(1-Math.exp(-dt*5))
+ const step=v*dt/Math.hypot(1,gradeAt(front.d)*cos(travelAngle))
+ const nextX=front.x+step*sin(travelAngle),nextD=front.d+step*cos(travelAngle)
+ let nextOffset=roadOffset(nextX,nextD)
  if(step<.00001 || (abs(nextOffset)>3.65 && abs(nextOffset)>=abs(offset))){
   // Preserve the last moving tangent while the leaders pivot in deep snow.
   if(step>.00001)v=0
   dx=0
   return
  }
- trail.push({x:front.x+step*sin(heading),d:front.d+step*cos(heading),a:heading,length:front.length+step})
+ trail.push({x:nextX,d:nextD,a:travelAngle,length:front.length+step})
  while(trail[1].length<front.length-10)trail.shift()
  let base=follow(7.4)
  dx=(base.x-x)/dt;x=base.x;s=Math.min(600,base.d)
 }
+function bankDepth(X,d){return surfaceHeight(X,d)-driveY(d)}
 function leadOffset(){
  let lead=trail.at(-1)
- return lead.x-path(lead.d)
+ return roadOffset(lead.x,lead.d)
 }
 // Adjust only render resolution if sustained frame times miss the budget.
 let last=performance.now(),sampleSeconds=0,sampleFrames=0
@@ -1658,28 +1750,35 @@ function frame(now){
  brakeTap=Math.max(0,brakeTap-dt)
  const edge=abs(off)
  const leader=trail.at(-1)
- const lateral=sin(heading)-cos(heading)*(path(leader.d+.4)-path(leader.d))/.4
+ const lane=laneAt(leader.x,leader.d)
+ const lateral=sin(heading+slip)-cos(heading+slip)*(courseX(leader.d+.4,lane)-courseX(leader.d,lane))/.4
  const towardBank=Math.sign(off)*lateral
  // Average the pull across the wheel dogs, leaders and runner contact.
- const grade=(elevation(leader.d)-elevation(s))/7.4
+ const grade=(driveY(leader.d)-driveY(s))/7.4
  const gravity=9.81*grade/Math.hypot(1,grade)
- const cruise=11-(gravity>0?1.93:1.34)*gravity
+ const ice=iceAt(s,ridingLane(s))
+ const cruise=11+1.5*ice-(gravity>0?1.93:1.34)*gravity
+ const drag=rollRisk*rollRisk*7+impactKick*2
  let target=brake?0:keys.ArrowUp?cruise:driving?(launch?5.9:6.8)-1.32*gravity:0
  // A command changes pace, never direction. Runners drag more in loose snow.
- const loose=T.MathUtils.smoothstep(edge,2.14,3.44)
+ const tight=(1-ridingLane(leader.d))*T.MathUtils.smoothstep(leader.d,416,429)*(1-T.MathUtils.smoothstep(leader.d,454,469))
+ const loose=T.MathUtils.smoothstep(edge,2.14-.94*tight,3.44-.58*tight)
  target=Math.min(target,cruise+(2.35-cruise)*loose,Math.max(.24,Math.sqrt(6.3*(600-s))))
  if(towardBank>.015&&edge>1.55){
   const room=Math.max(0,3.64-edge)/towardBank
   target=Math.min(target,Math.sqrt(room*10))
   if(room<.035)target=0
  }
- const iceGrip=1-.32*(1-T.MathUtils.smoothstep(abs(s-316),2.9,5.1))
+ const iceGrip=1-.41*ice
  const coasting=!driving&&!brake&&edge<2.55&&v>.25&&v*v<6.3*(600-s)
  if(coasting){
-  v=Math.max(0,v-dt*((1.02+.14*v)*iceGrip+gravity+loose*2.35))
+  v=Math.max(0,v-dt*((1.02+.14*v)*iceGrip+gravity+loose*2.35+drag))
  }else{
   const decel=brake?5.8*iceGrip+gravity:target===0?1.02+.14*v+loose*2.35:5.5
-  v+=clamp(target-v,-dt*decel,dt*(3.4+.9*Number(!!keys.ArrowUp)-gravity))
+  const accel=3.4+.9*Number(!!keys.ArrowUp)-gravity
+  // Carry speed over short rises. Hard banking scrubs speed.
+  const rolling=driving&&!brake&&edge<1.5&&target>=cruise-.01&&s<572
+  v=Math.max(0,v+clamp(target-v,-dt*(rolling?1.1+Math.max(0,gravity):decel),dt*accel)-dt*drag)
  }
  if(target===0&&v<.04)v=0
  for(let t=dt;t>0;t-=.016){
@@ -1688,6 +1787,7 @@ function frame(now){
   advance(step,direction)
   nudgeLeft=Math.max(0,nudgeLeft-step)
  }
+ terrainEvents(trail.at(-1),dt)
  stopped=v===0
  phase+=dt*2*PI*Math.min(v/1.64,1.36+v*.092)
  soundFrame()
@@ -1699,14 +1799,26 @@ function frame(now){
  $('#pace').textContent=Math.round(v*3.6)
  $('#needle').setAttribute('stroke-dasharray',Math.min(170,v*11.25)+' 227')
  const nose=trail.at(-1)
- const returning=abs(nose.x+sin(heading)-path(nose.d+cos(heading)))<abs(leadOffset())
- $('#cue').textContent=abs(leadOffset())>3.48&&!returning?(leadOffset()>0?'← Haw to return':'Gee to return →'):stopped?'Tap Hike to set off':abs(leadOffset())>2.55?'Deep snow':''
+ const returning=abs(roadOffset(nose.x+sin(heading),nose.d+cos(heading)))<abs(leadOffset())
+ const pending=junctions.find(f=>!f.chosen&&nose.d>=f.start-26&&nose.d<f.end)
+ const guide=$('#forkGuide')
+ guide.hidden=!pending||mode!=='running'||framing
+ if(!guide.hidden){
+  const dist=Math.ceil(pending.start-nose.d)
+  if(guide.dataset.meters!==pending.start+'/'+dist){
+   guide.dataset.meters=pending.start+'/'+dist
+   guide.innerHTML='<small>'+(dist>0?'FORK IN '+dist+' M':'STEER ONTO A TRAIL')+'</small>← '+pending.left+' &nbsp; · &nbsp; '+pending.right+' →'
+  }
+ }
+ $('#cue').textContent=trailCue(nose,returning)
  let base=follow(7.4),stride=Math.min(1,v/1.65)
  const stern=follow(8.16),bow=follow(6.64)
  base.a=Math.atan2(bow.x-stern.x,bow.d-stern.d)
  impressions.prepare(s)
  sled.position.set(x,surfaceHeight(x,s),-s);alignToSlope(sled,s,base.a)
- const vibration=reduceMotion?0:Math.min(v/10,1)*(.62*sin(s*3.61)+.26*sin(s*7.12)+.12*cos(s*9.06))
+ sled.rotation.z+=Math.sign(lean)*rollRisk*.18
+ sled.position.y+=rollRisk*.058+impactKick*.048
+ const vibration=reduceMotion?0:Math.min(v/10,1)*(1+.7*T.MathUtils.smoothstep(abs(leadOffset()),2,3.4))*(.62*sin(s*3.61)+.26*sin(s*7.12)+.12*cos(s*9.06))
  const load=clamp((gradeAt(s+1)-gradeAt(s-1))*7,-1,1)
  cargo.position.y=.007*vibration+.004*abs(load)
  cargo.rotation.z=-.023*lean+.009*vibration
@@ -1741,18 +1853,18 @@ function frame(now){
  const alert=clamp01(1-abs((clock*(.57+i*.017)+i*2.4)%6-2.2)*2.6)
 
  const hitch=follow(back+1.135)
- let mid=new T.Vector3(hitch.x,elevation(hitch.d)+.55+.017*sin(phase+i-i%2),-hitch.d)
+ let mid=new T.Vector3(hitch.x,driveY(hitch.d)+.55+.017*sin(phase+i-i%2),-hitch.d)
  const lane=side*(.606+stride*(.035*sin(clock*.98+i)+.022*sin(p)))
  const lead=(.094*sin(clock*(.86+i*.059)+i*2.4)+.024*sin(p-.45))*stride
  root.position.set(pos.x+lane*cos(angle)+lead*sin(angle),0,-pos.d+lane*sin(angle)-lead*cos(angle))
- const onBank=abs(root.position.x-path(-root.position.z))>2
+ const onBank=abs(root.position.x-driveX(-root.position.z))>2
  if(onBank){
-  const level=snowHeight(root.position.x,-root.position.z)
-  const fore=snowHeight(root.position.x+.35*sin(angle),-root.position.z+.35*cos(angle))
-  const aft=snowHeight(root.position.x-.35*sin(angle),-root.position.z-.35*cos(angle))
+  const level=bankDepth(root.position.x,-root.position.z)
+  const fore=bankDepth(root.position.x+.35*sin(angle),-root.position.z+.35*cos(angle))
+  const aft=bankDepth(root.position.x-.35*sin(angle),-root.position.z-.35*cos(angle))
   root.position.y=(level*.5+.25*(fore+aft))*.9
  }
- root.position.y+=elevation(-root.position.z)
+ root.position.y+=driveY(-root.position.z)
  alignToSlope(root,-root.position.z,angle)
  body.rotation.z=-clamp((ahead.a-angle)*.65+(back===0?lean*.07:0),-.21,.21)*stride
 
@@ -1888,8 +2000,8 @@ function frame(now){
   leg.position.z=z+sweep
   const height=body.position.y-.018+socketRoll+body.rotation.z*leg.position.x-body.rotation.x*leg.position.z
   const lx=lateral*root.scale.x,lz=(z-reach-.03)*root.scale.z
-  const footSurface=onBank?snowHeight(root.position.x+lx*cos(angle)-lz*sin(angle),-root.position.z-lx*sin(angle)-lz*cos(angle)):0
-  const groundDelta=(footSurface-(root.position.y-elevation(-root.position.z)))/root.scale.y
+  const footSurface=onBank?bankDepth(root.position.x+lx*cos(angle)-lz*sin(angle),-root.position.z-lx*sin(angle)-lz*cos(angle)):0
+  const groundDelta=(footSurface-(root.position.y-driveY(-root.position.z)))/root.scale.y
   const drop=height-clamp(groundDelta-Math.min(.032,footSurface*.14),-.13,.19)-.037-stride*lift*(.14+(rear?.071:.108)*gallop+.012*dog.shape[4])
   const across=lateral-leg.position.x-body.position.x-body.rotation.y*(z-reach)-body.rotation.z*drop
   const bank=clamp(Math.atan2(across,drop),-.32,.32)
@@ -1925,22 +2037,22 @@ function frame(now){
  viewYaw+=(aim-viewYaw)*(1-Math.exp(-dt*8.8))
  viewRoll+=(-.026*(focus.a-base.a)-viewRoll)*(1-Math.exp(-dt*5))
  const camA=viewYaw
- camera.position.set(x-3.05*sin(camA),elevation(s-3.05*cos(camA))+2.66+sin(phase*2)*.008*stride,3.05*cos(camA)-s)
- camera.lookAt(x+4.9*sin(viewYaw), elevation(s+4.9*cos(viewYaw))+(camera.aspect<.85?.62:.34),-4.9*cos(viewYaw)-s)
+ camera.position.set(x-3.05*sin(camA),driveY(s-3.05*cos(camA))+2.66+sin(phase*2)*.008*stride,3.05*cos(camA)-s)
+ camera.lookAt(x+4.9*sin(viewYaw), driveY(s+4.9*cos(viewYaw))+(camera.aspect<.85?.62:.34),-4.9*cos(viewYaw)-s)
  camera.rotateZ(viewRoll)
  if(teamView){
   const front=trail.at(-1),yaw=heading*.63+follow(1.1).a*.37
   const distance=Math.max(2.34,1.02+1.19/camera.aspect)
-  camera.position.set(front.x+distance*sin(yaw)+.32*cos(yaw),elevation(front.d+distance*cos(yaw))+1.08,-front.d-distance*cos(yaw)+.32*sin(yaw))
-  camera.lookAt(front.x,elevation(front.d)+.65,-front.d)
+  camera.position.set(front.x+distance*sin(yaw)+.32*cos(yaw),driveY(front.d+distance*cos(yaw))+1.08,-front.d-distance*cos(yaw)+.32*sin(yaw))
+  camera.lookAt(front.x,driveY(front.d)+.65,-front.d)
  }
  if(driverView){
   camera.position.copy(sled.localToWorld(new T.Vector3(.035*lean,1.51+.024*vibration,1.13)))
-  camera.lookAt(x+6*sin(viewYaw),elevation(s+6*cos(viewYaw))+.58,-6*cos(viewYaw)-s)
+  camera.lookAt(x+6*sin(viewYaw),driveY(s+6*cos(viewYaw))+.58,-6*cos(viewYaw)-s)
   camera.rotateZ(viewRoll-.022*lean)
  }else if(!teamView&&!reduceMotion){
   camera.position.y+=.017*vibration
-  camera.rotateZ(-.019*lean)
+  camera.rotateZ(-.019*lean-.045*rollRisk*Math.sign(lean)+impactKick*.023*sin(time*34))
  }
  if(autoPan&&framing){orbit.yaw+=cameraDt*.24;updateCameraButtons()}
  const freeLook=teamView||!home.hidden||abs(smooth.yaw)>.002||abs(smooth.pitch)>.002
@@ -1959,7 +2071,7 @@ function frame(now){
   }
   if(freeLook&&(!driverView||abs(smooth.yaw)+abs(smooth.pitch)>.0001)){
    const at=teamView?trail.at(-1):focus
-   const pivot=new T.Vector3(at.x,elevation(at.d)+(teamView?.65:camera.aspect<.85?.62:.34),-at.d)
+   const pivot=new T.Vector3(at.x,driveY(at.d)+(teamView?.65:camera.aspect<.85?.62:.34),-at.d)
    const offset=camera.position.clone().sub(pivot)
    const spherical=new T.Spherical().setFromVector3(offset)
    spherical.theta+=smooth.yaw
@@ -2041,7 +2153,7 @@ function frame(now){
 }
 
 
-if(renderer.isWebGLRenderer)hint.innerHTML='Haw left · Gee right · Hold Hike to run<br>Brake at the two posts to deliver mail'
+if(renderer.isWebGLRenderer)hint.innerHTML='Hold Hike · Steer with Haw and Gee<br>Choose a trail at each fork · Brake at both posts'
 go.textContent='Start run →'
 go.disabled=false
 window.onerror=null
