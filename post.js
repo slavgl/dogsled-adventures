@@ -1205,6 +1205,6 @@ const winterPost=(()=>{
    else if(time-treeStop>2&&time<4)$('#cue').textContent='Enter the gold circle · Tap for map'
   }
  }
- return {update,cameraShot}
+ return {update,cameraShot,villager}
 })()
 requestAnimationFrame(frame)

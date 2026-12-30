@@ -128,48 +128,98 @@ const winterLife=(()=>{
  function birdScene(root,owl){
   const birds=[],post=group(root)
   if(owl){
-   rod(post,wood,0,1.02,0,.2,2.26)
-   rod(post,red,0,1.89,0,.212,.21)
-   oval(post,0xfaffff,0,2.16,0,.26,.086,.269)
+   rod(post,wood,0,1.02,0,.192,2.254)
+   for(let k=0;k<10;k++)rod(post,k%2?0x85513a:0x512e24,.089*cos(k*.628),1.03,.089*sin(k*.628),.022,2.143)
+   rod(post,0x673921,0,1.919,0,.222,.15)
+   part(post,wood,0,2.078,0,.473,.093,.26)
+   oval(post,0xecf1fd,0,2.119,0,.503,.09,.323)
    batchParts(post)
   }
+  // Primaries overlap the wrist and spread into a fan on the downstroke.
+  function vane(parent,color,tip,x,y,z,length,width,sweep,side){
+   const f=sculpt(parent,[[0,0,.009,width*.26],[length*.37,.009,.014,width],[length*.76,.01,.011,width*.79,tip],[length*.96,.004,.006,width*.34,tip],[length,0,.001,.001,tip]],color,color,8,.003)
+   f.position.set(x,y,z)
+   f.rotation.y=(side<0?PI:0)+side*sweep
+   return f
+  }
+  const snow=0xeeeade
   for(let j=0;j<(owl?1:5);j++){
-   const g=group(root),wings=[],head=group(g,0,.165,.074)
-   const plumage=owl?0xf9f5e7:j%2?0x743f28:0x412d2a
-   oval(g,plumage,0,0,0,.291,.44,.349).rotation.x=owl?.27:1
-   oval(g,owl?cream:iron,0,-.12,-.246,.207,.061,.397)
-   oval(head,plumage,0,0,0,.319,.296,.29)
-   oval(head,owl?iron:0xda9451,0,-.042,.142,.052,.076,.082)
-   for(const q of [-1,1]){
-    if(owl)oval(head,0xfffbe7,.064*q,.012,.112,.152,.174,.082)
-    oval(head,owl?0xffaf21:iron,.064*q,.005,.155,.056,.058,.023)
-    oval(head,iron,.064*q,.005,.168,.03,.038,.014)
-    for(let n=0;n<4;n++)oval(g,owl?0x746558:cream,q*.06,.068-n*.05,.152,.052,.017,.026).rotation.z=q*.39
-    const w=group(g,.105*q,.074,0)
-    oval(w,plumage,q*.199,0,0,.501,.086,.313)
-    for(let i=0;i<9;i++){
-     const f=oval(w,owl?(i%2?0xd6d0c8:0xfff7e6):i%2?0x573929:0x302326,q*(.27+.041*i),0,.076-i*.032,.427-i*.013,.038,.081)
-     f.rotation.y=q*(.19+i*.072)
+   const g=group(root),wings=[],feet=group(g),head=group(g,0,owl?.149:.101,owl?.054:.163)
+   const plumage=owl?0xd8d7d2:j%2?0x884e35:0x503538
+   const belly=owl?0xfff8e6:0xba8558,primary=owl?0xbabbbd:0x332832
+   const body=sculpt(g,[[-.31,-.166,.013,.014],[-.203,-.096,.087,.092],[-.128,-.043,.139,.146],[-.038,0,.18,.163],[.054,.018,.174,.156],[.131,.027,.129,.109],[.175,.08,.043,.059]],plumage,belly,24,.018)
+   body.rotation.y=-PI/2
+   for(let k=-3;k<=3;k++)vane(g,plumage,primary,.014*k,-.11,-.147,.316-.004*k*k,.036,PI/2+k*.134,1).rotation.x=-.39
+   if(owl){
+    sculpt(head,[[-.164,0,.006,.006],[-.134,.018,.092,.104],[-.088,.02,.144,.143],[0,.012,.16,.154],[.097,.009,.137,.134],[.15,0,.071,.073],[.162,0,.007,.006]],snow,0xe7e3d7,28,.018)
+    for(let i=0;i<13;i++){
+     const a=PI*(i/12-.5)
+     oval(head,i%2?snow:0xcfcfca,.13*sin(a),.046+.093*cos(a),.067,.026,.033,.071).rotation.z=-a
     }
-    batchParts(w);wings.push(w)
+   }else{
+    oval(head,plumage,0,.009,0,.184,.203,.236)
+    oval(head,iron,0,-.044,.063,.131,.117,.12)
    }
+   for(const q of [-1,1]){
+    if(owl){
+     oval(head,0xbcb8ac,q*.063,.006,.111,.158,.185,.085).rotation.z=-q*.18
+     oval(head,0xfffaeb,q*.061,.003,.12,.15,.164,.09)
+     oval(head,0x463b32,q*.06,.019,.162,.068,.065,.023)
+     oval(head,0xfbbf20,q*.06,.021,.171,.055,.054,.018)
+     oval(head,0x1e1921,q*.06,.021,.179,.032,.039,.01)
+     oval(head,0xffffff,q*.06-.006,.031,.185,.009,.009,.006)
+     oval(head,0xfef8e6,q*.062,.054,.173,.106,.028,.022).rotation.z=q*.197
+    }else{
+     oval(head,iron,q*.074,.024,.061,.038,.038,.039)
+     oval(head,red,q*.071,.053,.053,.052,.024,.075)
+    }
+    for(let i=0;i<5;i++){
+     const y=.091-i*.045,w=(owl?.079:.064)+.027*sin(i*.98)
+     const z=owl?.152-.008*(i-1)**2:.17-.007*i*i
+     curve(g,owl?0x817361:0xc69266,.006,[[q*(w-.023),y,z],[q*w,y-.009,z-.01],[q*(w+.018),y-.006,z-.023]],.45)
+    }
+    oval(feet,belly,q*.054,-.173,0,.086,.122,.098)
+    for(let k=-1;k<=1;k++)curve(feet,iron,.009,[[q*.058+k*.016,-.201,.018],[q*.058+k*.019,-.205,.064],[q*.058+k*.019,-.23,.072]],.28)
+    const arm=group(g,q*.109,.077,-.026),hand=group(arm,q*.302,.012,-.028)
+    oval(arm,plumage,.144*q,0,-.009,.382,.091,.259)
+    for(let k=0;k<8;k++){
+     vane(arm,plumage,primary,.038*q*k,0,-.046,.23+.014*k,.044,1.26-k*.068,q)
+     oval(arm,k%2?primary:plumage,.04*q*k,.035,-.049,.038,.028,.124).rotation.y=q*.34
+    }
+    for(let k=0;k<10;k++)vane(hand,plumage,primary,.014*q*k,-.002*k,-.011*k,.458-.0021*k*k,.043,.052+.114*k,q)
+    for(let k=0;k<7;k++)vane(hand,plumage,plumage,.009*q*k,.021,-.012*k,.276-.002*k*k,.044,.109+.142*k,q)
+    batchParts(arm);batchParts(hand);wings.push({arm,hand,q})
+   }
+   curve(head,owl?0x282127:0x5e4735,.029,[[0,.004,owl?.14:.082],[0,-.018,owl?.191:.156],[0,-.058,owl?.18:.15]],.14)
    batchParts(head);batchParts(g)
-   g.scale.setScalar(owl?1.22:.72+j*.047)
-   birds.push({g,wings,head})
+   g.scale.setScalar(owl?1.22:.714+j*.047)
+   batchParts(feet);birds.push({g,wings,head,feet})
   }
   return (e,t,now)=>{
    post.position.set(e.u,floor(e,e.u,0),0)
-   birds.forEach(({g,wings,head},i)=>{
-    const flight=Math.max(0,t-i*.105),f=ease(flight,0,.36)
-    const start=e.u+i*.32*e.sign,z=i*.38
-    const height=owl?2.46:.105
-    g.position.set(start-e.sign*flight*(owl?4.8:3+i*.7),floor(e,start,z)+height+f*(owl?.41:1.34)+flight*(owl?1.29:1.86+i*.35)+.105*f*sin(15*flight),z-flight*(owl?7:2+i))
-    g.rotation.set(1.2*f,(PI+.58*e.sign)*f,.22*f*e.sign,'YXZ')
-    head.rotation.y=(1-f)*(.73*sin(now*1.6)-.49*e.sign)
-    head.rotation.x=-f*.74
-    wings.forEach((w,j)=>{
-     w.rotation.z=(j?1:-1)*((1-f)*-1.19+f*(.19+.82*sin(flight*(owl?16:29)+i)))
-     w.rotation.y=(j?1:-1)*(1-f)*.88
+   birds.forEach(({g,wings,head,feet},i)=>{
+    const flight=Math.max(0,t-i*.108),f=ease(flight,0,.332),fold=1-f
+    const phase=flight*(owl?16:32+i*.52)
+    const flap=owl?1-.86*ease(flight,.96,1.59)+.69*ease(flight,2.84,3.21):1
+    const start=e.u+i*.295*e.sign,z=i*.282
+    const forward=flight*(.36+.64*f)
+    const spread=(owl?.52:.18+.248*i)*e.sign
+    const y=owl?2.407:.112
+    g.position.set(start-Math.sin(spread)*forward*8,floor(e,start,z)+y+f*(owl?.32:.772)+forward*(owl?1.18:2.31+i*.26)+.062*f*flap*sin(phase),z-forward*8*cos(spread))
+    g.rotation.set((owl?-.14:.23)+f*.61,(-PI+spread)*ease(flight,0,.54),.16*f*e.sign*sin(2.2*flight),'YXZ')
+    head.rotation.y=fold*(.49*sin(now*1.6)-.49*e.sign)
+    head.rotation.x=-f*.56+.065*cos(now*2.31)
+    feet.rotation.x=f*.71;feet.position.y=.034*f
+    wings.forEach(({arm,hand,q})=>{
+     arm.rotation.order='ZXY'
+     arm.rotation.z=q*(fold*-.56+f*(.175+.764*flap*sin(phase)))
+     arm.rotation.y=q*(1.46*fold+.09)
+     arm.scale.x=.675+.325*f
+     arm.rotation.x=fold*.53
+     hand.rotation.z=q*f*(.38*flap*sin(phase-.92)-.065)
+     hand.rotation.y=q*(.094+f*.26*flap*(1+cos(phase)))
+     hand.scale.x=.157+.843*f
+     hand.rotation.x=.59*fold
     })
    })
    if(t>0&&t<.25&&!owl&&!e.burst){
@@ -178,57 +228,151 @@ const winterLife=(()=>{
    return [birds[0].g,owl?.41:.29]
   }
  }
- // Small jointed rigs share a walk cycle but retain staggered foot phases.
+ // Sweep a continuous, colour-graded section through a spine. In local
+ // coordinates the spine runs in XY, the transverse direction is Z.
+ const winterIvory=0xeee2ce
+ function sculpt(g,rows,base,under=base,n=16,grain=.009,coat=0){
+  const pos=[],col=[],idx=[],bone=new T.CatmullRomCurve3(rows.map(([x,y])=>new T.Vector3(x,y,0)))
+  const samples=2*(rows.length-1),c=new T.Color(),dark=new T.Color(),pale=new T.Color(under)
+  for(let j=0;j<=samples;j++){
+   const t=j/samples,v=bone.getPoint(t),dir=bone.getTangent(t)
+   const k=Math.min(rows.length-2,Math.floor(j/2)),a=rows[k],b=rows[k+1],f=j/2-k
+   const h=a[2]+(b[2]-a[2])*f,w=a[3]+(b[3]-a[3])*f
+   dark.setHex(a[4]??base).lerp(c.setHex(b[4]??base),f)
+   for(let l=0;l<n;l++){
+    const angle=2*PI*l/n,y=sin(angle),z=cos(angle)
+    const edge=sin(19*angle+t*14)+.55*cos(angle*37-t*33)
+    const r=1+edge*grain
+    pos.push(v.x-dir.y*y*h*r,v.y+dir.x*y*h*r,z*w*r)
+    c.copy(dark).lerp(pale,1-ease(y+.057*edge,-.81,-.19)).multiplyScalar((.89+.12*y)*(1+grain*6*edge))
+    col.push(c.r,c.g,c.b)
+    const u=j*n+l,q=j*n+(l+1)%n
+    if(j)idx.push(u-n,u,q-n,q-n,u,q)
+   }
+  }
+  // Interpolate within each surface quad, growing the guard hairs back
+  // from the muzzle and down the bib. Vertex colour follows the undercoat.
+  if(coat){
+   let seed=3711
+   const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
+   for(let i=0;i<(coat===2?820:480);i++){
+    const j=1+Math.floor(random()*(samples-2)),l=Math.floor(random()*n)
+    const a=(j*n+l)*3,b=(j*n+(l+1)%n)*3
+    const f=random(),r=random(),angle=(l+r)*2*PI/n
+    const y=sin(angle),z=cos(angle)
+    const sample=k=>(1-f)*((1-r)*pos[a+k]+r*pos[b+k])+f*((1-r)*pos[a+n*3+k]+r*pos[b+n*3+k])
+    const x=sample(0),h=sample(1),w=sample(2)
+    const length=coat===2?.041+.046*random():.018+.039*random(),off=pos.length/3
+    const direction=coat===2?-.84:-.23+.36*y
+    pos.push(x,h-.006*z,w+.006*y,x,h+.006*z,w-.006*y,x+length*(coat===2?.25:1),h+direction*length,w+length*z*.27)
+    const shade=.69+.57*random()
+    for(let k=0;k<3;k++)col.push(col[a]*shade,col[a+1]*shade,col[a+2]*shade)
+    idx.push(off,off+2,off+1)
+   }
+  }
+  const geo=new T.BufferGeometry()
+  geo.setIndex(idx);geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+  geo.setAttribute('color',new T.Float32BufferAttribute(col,3));geo.computeVertexNormals()
+  const mesh=new T.Mesh(geo,enamelPaint);g.add(mesh);return mesh
+ }
+ // Smooth, tapered tines, leather traces and hand-bent runners.
+ function curve(g,color,width,pts,tip=1){
+  const path=new T.CatmullRomCurve3(pts.map(a=>new T.Vector3(...a)))
+  const m=pts.length*3,geo=new T.TubeGeometry(path,m,width,7,false),p=geo.attributes.position
+  for(let j=0;j<=m;j++){
+   const v=path.getPointAt(j/m),k=1+(tip-1)*j/m
+   for(let l=j*8;l<j*8+8;l++)p.setXYZ(l,v.x+(p.getX(l)-v.x)*k,v.y+(p.getY(l)-v.y)*k,v.z+(p.getZ(l)-v.z)*k)
+  }
+  return part(g,color,0,0,0,1,1,1,geo)
+ }
  function runner(parent,kind,i){
   const deer=kind==='herd',dog=kind==='post',g=group(parent),body=group(g)
-  const fur=deer?[0x926344,0x685046,0x594039][i%3]:[0x535360,0x857469,0x38363b,0x605652][i%4]
-  const pale=deer?0xe7d6bd:dog?0xfff8ea:0xb7aca0,legs=[]
-  const coat=(...args)=>oval(body,...args)
-  coat(fur,0,.89,0,1.53,.68,.54)
-  coat(pale,-.11,.79,0,1.27,.41,.45)
-  coat(fur,-.42,.99,0,.71,.76,.56)
-  const h=deer?1.62:1.215
-  coat(pale,-.625,(h+.94)/2,0,.485,deer?1:.645,.465).rotation.z=.5
-  coat(fur,-.53,(h+1.08)/2,0,.517,deer?.905:.58,.47).rotation.z=.54
-  const head=group(body,-.81,h,0)
-  oval(head,fur,0,0,0,.49,.405,.397)
-  oval(head,pale,-.22,-.067,0,.397,.209,.24)
-  oval(head,iron,-.399,-.044,0,.106,.102,.15)
-  const tail=group(body,.584,.96,0)
-  oval(tail,deer?pale:fur,.237,-.088,0,deer?.35:.69,.207,.172).rotation.z=-.46
-  if(!deer)oval(tail,dog?pale:iron,.53,-.238,0,.287,.153,.142).rotation.z=-.46
+  const fur=deer?[0x926344,0x705247,0x594138][i%3]:[0x535360,0x857469,0x38363b,0x605652][i%4]
+  const pale=deer?0xe3d4b9:dog?0xfff7e9:0xbab2a2,legs=[]
+  const saddle=deer?0x594133:dog?0x31333d:0x48403d
+  sculpt(body,[[-.795,.98,.023,.024],[-.68,.985,.232,.153],[-.51,.932,.363,.244],[-.315,.916,.367,.262],[-.075,.918,.304,.214],[.171,.959,.236,.172],[.394,.98,.265,.21],[.57,.97,.264,.235],[.695,.975,.211,.179],[.783,.979,.078,.061]],fur,pale,24,.014,1)
+  sculpt(body,[[-.59,1.179,.008,.01],[-.39,1.193,.113,.154],[.094,1.124,.082,.128],[.524,1.167,.074,.152],[.681,1.147,.008,.012]],saddle,fur,18,.015,1)
+  const h=deer?1.654:1.264
+  sculpt(body,[[-.454,.927,.138,.122,fur],[-.527,1.057,.249,.224,fur],[-.59,1.141,.26,.217,deer?0xad9274:fur],[-.687,deer?1.364:1.199,.201,.181],[-.809,h,.153,.146],[-.854,h+.06,.088,.087]],deer?pale:fur,fur,22,.014,2)
+  const head=group(body,-.832,h,0)
+  sculpt(head,deer?
+   [[-.536,-.134,.038,.064],[-.467,-.128,.099,.104],[-.296,-.071,.103,.112],[-.172,.008,.154,.143],[-.063,.045,.17,.151],[.051,.053,.143,.135],[.132,.019,.067,.085]]:
+   [[-.443,-.055,.02,.043],[-.354,-.058,.083,.077,pale],[-.239,-.041,.085,.089],[-.162,.008,.143,.142],[-.063,.021,.177,.165],[.063,.015,.168,.165],[.147,-.025,.084,.118]],fur,pale,22,.014,1)
+  const muzzle=deer?-.508:-.42,chin=deer?-.116:-.045
+  oval(head,0x241e20,muzzle,chin,0,deer?.129:.083,.087,deer?.179:.107)
+  curve(head,0x392824,.01,[[muzzle,chin-.04,0],[muzzle+.049,chin-.056,.073],[muzzle+.13,chin-.057,.075]],.42)
+  const tail=group(body,.666,1.04,0)
+  if(deer)sculpt(tail,[[0,0,.07,.064],[.103,-.052,.099,.082],[.152,-.175,.067,.062],[.148,-.221,0,0]],pale)
+  else sculpt(tail,[[0,0,.061,.066],[.163,-.03,.094,.088],[.356,-.144,.113,.105],[.552,-.261,.098,.081],[.722,-.313,.057,.056,dog?pale:saddle],[.812,-.316,0,0]],fur,dog?pale:0x847564,18,.024)
   for(const q of [-1,1]){
-   oval(head,iron,-.141,.027,q*.144,.061,.061,.049)
+   const z=q*(deer?.132:.129)
+   oval(head,saddle,-.181,.047,z,.112,.075,.042).rotation.z=.24
+   oval(head,0x1e1717,-.179,.049,z*1.113,.056,.048,.029)
+   oval(head,0xffebbc,-.194,.059,z*1.21,.012,.012,.009)
    if(deer){
-    oval(head,fur,.086,.161,.217*q,.137,.164,.271).rotation.x=-q*.54
+    const ear=sculpt(head,[[0,0,0,0],[.076,.055,.057,.031],[.133,.104,.045,.022],[.197,.135,0,0]],fur,pale,10)
+    ear.position.set(.012,.135,q*.113);ear.rotation.y=-q*1.12
     if(i%4!==0){
-     const tip=[.26,.715,.39*q]
-     beam(head,cream,[0,.14,.08*q],tip,.048)
-     beam(head,cream,tip,[-.106,.89,.442*q],.034)
-     for(let k=0;k<3;k++)beam(head,cream,[.18-k*.1,.751+.042*k,.40*q], [.131-k*.16,.993+.056*k,.483*q],.029)
-     beam(head,cream,[.099,.362,.2*q],[-.22,.51,.228*q],.036)
+     const ant=group(head,.022,.144,q*.09)
+     ant.scale.setScalar(.78+.225*cos(2.38*i))
+     ant.rotation.x=q*.34
+     curve(ant,0xb3946c,.037,[[0,0,0],[.154,.23,.044],[.315,.42,.055],[.308,.599,.082],[.138,.768,.124],[-.108,.853,.169]],.19)
+     curve(ant,0xc5a979,.024,[[.092,.145,.033],[-.039,.257,.024],[-.217,.317,.042],[-.298,.427,.048]],.1)
+     for(let k=0;k<3;k++)curve(ant,0xd7ba8a,.023,[[.242-k*.093,.691+k*.04,.118+k*.024],[.234-k*.124,.844+k*.056,.164],[.157-k*.144,.96+k*.033,.171]],.07)
+     batchParts(ant)
     }
-   }else part(head,fur,.042,.206,q*.106,.142,.258,.142,cone).rotation.x=.19*q
-   for(const end of [-1,1]){
-    const upper=group(g,.49*end,.877,q*.153),lower=group(upper,0,-.409,0)
-    oval(upper,fur,0,-.096,0,end===1?.375:.295,.672,.226)
-    oval(lower,deer?iron:pale,0,-.18,0,.117,.544,.111)
-    oval(lower,iron,-.037,-.402,0,.194,.124,.132)
-    batchParts(lower);batchParts(upper);legs.push({upper,lower,q,end})
+   }else{
+    const ear=group(head,.022,.108,.103*q)
+    ear.rotation.x=.29*q;ear.rotation.z=-.117
+    sculpt(ear,[[0,0,.079,.064],[0,.087,.082,.055],[-.021,.17,.037,.032],[-.032,.219,.004,.005]],fur,saddle,12)
+    oval(ear,0xae766a,-.066,.107,0,.043,.118,.064);batchParts(ear)
+    oval(head,pale,-.157,.1,.118*q,.112,.049,.058).rotation.z=.22
+    oval(head,pale,-.223,-.041,q*.082,.149,.085,.049)
    }
-   if(dog)beam(body,red,[-.48,1.21,q*.1],[-.23,.664,q*.255],.059)
+   for(const end of [-1,1]){
+    const rear=end>0,upper=group(g,.477*end,.91,q*.152),lower=group(upper,0,-.361,0)
+    const ankle=group(lower,0,-.357,0),foot=group(ankle,0,-.219,0)
+    const top=rear?.173:.134,slim=deer?.034:.045
+    sculpt(upper,[[0,.201,.023,.036],[0,.079,top*.91,.116],[0,-.072,top,.125],[-end*.022,-.196,top*.81,.102],[0,-.342,.073,.067],[0,-.403,.038,.043]],fur,fur,12)
+    sculpt(lower,[[0,.052,.041,.04],[0,-.021,.071,.074],[.018*end,-.128,.065,.062],[.011*end,-.226,slim*1.16,slim*1.11],[0,-.349,slim*1.19,slim*1.24],[0,-.388,.025,.021]],fur,deer?saddle:pale,12)
+    sculpt(ankle,[[0,.04,.012,.019],[0,-.012,slim*1.11,slim*1.19],[.004,-.121,slim*.85,slim*.92],[0,-.22,slim*1.07,slim*1.13]],deer?saddle:pale,deer?iron:pale,10)
+    sculpt(foot,[[-.128,-.016,.012,.022],[-.091,-.005,.044,.053],[-.023,0,.053,.058],[.028,0,.043,.043],[.055,0,.015,.018]],deer?iron:pale,deer?iron:pale,10)
+    batchParts(lower);batchParts(upper);legs.push({upper,lower,ankle,foot,q,end})
+   }
+   if(dog){
+    curve(body,0xad381c,.028,[[-.54,1.286,0],[-.519,1.16,q*.217],[-.507,.95,q*.255],[-.518,.689,q*.19]])
+    curve(body,iron,.021,[[-.495,1.146,q*.22],[-.164,1.11,q*.207],[.219,1.143,q*.172],[.574,1.227,q*.04]])
+   }
   }
   batchParts(body);batchParts(head)
-  g.scale.setScalar((deer?1:dog?.64:.755)*(.93+.08*sin(i*17)))
-  shadow(g,2.14,.82,.47)
-  return {g,pose(p){
-   body.position.y=.047*sin(2*p);head.rotation.y=.13*cos(p*.34)
-   tail.rotation.z=.16*cos(p);tail.rotation.y=.22*sin(p)
-   for(const {upper,lower,q,end} of legs){
-    const phase=p+q*1.57+(end>0?2.96:0)
-    upper.rotation.z=.69*sin(phase)
-    lower.rotation.z=-.57*Math.max(0,-cos(phase))
-    upper.position.y=.877-.177*sin(phase)**2+.142*Math.max(0,-cos(phase))
+  g.scale.setScalar((deer?1:dog?.642:.766)*(.985+.074*sin(i*17)))
+  shadow(g,2.18,.87,.47)
+  return {g,pose(p,stride=1,now=0){
+   const breath=.008*sin(2.7*now+i)
+   const lift=(deer?.043:.064)*sin(2*p-.56)*stride
+   body.position.y=lift+breath;body.rotation.z=-.057*stride*cos(p)
+   head.rotation.y=.13*cos(p*.34+i)+.23*(1-stride)*sin(now*1.4+i)
+   head.rotation.z=.051*stride*sin(2*p+.8)+.08*cos(now*1.7+i)
+   tail.rotation.z=(dog?.37:.035)+.162*cos(p)*stride;tail.rotation.y=.194*sin(p)+.091*sin(4*now+i)
+   for(const {upper,lower,ankle,foot,q,end} of legs){
+    const phase=p+q*1.57+(end>0?(dog?2.23:2.69):0)
+    // Linear stance keeps the paw behind as the chest advances.
+    const cycle=((phase/(2*PI)+.25)%1+1)%1
+    const duty=dog?.213:deer?.326:.307
+    const liftAt=clamp01((cycle-duty)/(1-duty))
+    const contact=cycle<duty?cycle/duty:1-ease(liftAt,0,1)
+    const reach=stride*.796*(contact-.5)-.028*end
+    const rise=Math.sin(PI*liftAt)**1.65
+    // The hind stifle points forward, the hock back. Keep the pad
+    // parallel to the ground until toe-off, then curl it under the leg.
+    const heel=(end>0?-.26:-.055)+stride*(.18*sin(phase)+.44*rise)
+    const dx=reach-.219*sin(heel),down=.812+lift*.38-.171*stride*rise-.219*cos(heel)
+    const bend=end*Math.acos(clamp((dx*dx+down*down-.361**2-.357**2)/(.722*.357),-1,1))
+    upper.position.y=down+.219*cos(heel)+.049+.173*stride*rise
+    upper.rotation.z=Math.atan2(dx,down)-Math.atan2(.357*sin(bend),.361+.357*cos(bend))
+    lower.rotation.z=bend
+    ankle.rotation.z=heel-upper.rotation.z-bend
+    foot.rotation.z=-heel+.35*stride*rise
    }
   }}
  }
@@ -242,7 +386,7 @@ const winterLife=(()=>{
    g.traverse(m=>{
     if(!m.isMesh)return
     const key=m.geometry===shadowPlane?'contact':
-     (m.geometry.attributes.position.count<200?'part'+index:
+     (m.geometry.attributes.position.count<200?'part'+index+'-'+(i%4===0):
      'coat'+(i%3)+'-'+Number(i%4===0)+'-'+index)
     index++
     if(!batches.has(key))batches.set(key,[])
@@ -269,63 +413,65 @@ const winterLife=(()=>{
   const pack=Array.from({length:herd?24:4},(_,i)=>runner(root,herd?'herd':'wolves',i))
   const upload=herd?herdInstances(root,pack):null
   return (e,t,now)=>{
-   const dist=Math.max(0,t)*(herd?6.7:5.9)
+   const run=ease(t,0,.65),dist=(t<.65?.65*((t/.65)**3-.5*(t/.65)**4):t-.325)*(herd?6.7:5.9)
    pack.forEach(({g,pose},i)=>{
     if(herd){
-     const u=e.sign*(21-dist+(i%6)*3.3+1.1*sin(i*41)),z=(Math.floor(i/6)-1.5)*4+1.21*cos(i*1.8)
+     const u=e.sign*(20-dist+(i%6)*3.17+1.12*sin(i*41)+1.79*sin(3.8*Math.floor(i/6))+.52*cos(dist*.16+i)),z=(Math.floor(i/6)-1.5)*4+1.41*cos(i*1.8)+.42*sin(now*1.8+i)
      g.visible=true
      g.position.set(u,floor(e,clamp(u,-38,38),z),z);g.rotation.y=e.sign===1?0:PI
     }else{
-     const z=clamp(15-dist+i*2.88,-24,24),u=e.path[0].u+1.19*cos(i*4)
+     const z=clamp(15-dist+i*2.88,-24,24),u=e.path[0].u+1.19*cos(i*4)+.39*sin(i+dist*.23)
      g.visible=true
-     g.position.set(u,floor(e,u,z),z);g.rotation.y=-PI/2
+     g.position.set(u,floor(e,u,z),z);g.rotation.y=-PI/2-.094*cos(i+dist*.23);g.rotation.z=Math.atan2(floor(e,u,z+.57)-floor(e,u,z-.57),1.14)
     }
-    pose(dist*(herd?2.23:3.18)+i*1.73)
+    pose(dist*(herd?2.59:3.14)*(1+.037*sin(i*9))+i*1.73,run,now)
    })
    if(upload)upload()
    return [herd?root:pack[0].g,0]
   }
  }
  function person(g,seated){
-  const coat=seated?red:pine,torso=group(g,0,seated?.62:1.01,0)
-  oval(torso,coat,0,.072,0,.585,.826,.438)
-  rod(torso,iron,0,-.081,0,.51,.066).scale.z=.425
-  oval(torso,0xe0a278,0,.584,.04,.269,.346,.296)
-  oval(torso,0x674331,0,.486,.094,.244,.184,.203)
-  oval(torso,0xe1a37c,0,.568,.19,.069,.072,.071)
-  oval(torso,iron,0,.746,0,.384,.256,.36)
-  oval(torso,0x855542,0,.698,0,.405,.135,.405)
-  oval(torso,cream,0,.413,0,.49,.159,.448)
-  for(let j=0;j<3;j++)oval(torso,cream,0,.28-.116*j,.215,.037,.037,.037)
-  for(const q of [-1,1]){
-   oval(torso,iron,.057*q,.608,.166,.032,.034,.023)
-   oval(torso,0x855542,.156*q,.599,0,.097,.239,.219)
-   const foot=seated?.41:0
-   beam(g,iron,[q*.146,torso.position.y-.095,0],[q*.156,.434,foot],.183)
-   beam(g,iron,[q*.156,.434,foot],[q*.156,.14,foot],.172)
-   oval(g,0x452b21,q*.156,.133,foot+.064,.197,.209,.331)
+  const actor=winterPost.villager({root:g,X:0,D:0,color:seated?0xa34024:0x1c5e5e},seated?2:4,0,0)
+  const {root,body,head,limbs,boots,breath}=actor
+  root.position.set(0,0,0);root.scale.setScalar(1)
+  const arms=limbs.map(l=>l.upper)
+  for(const {upper,lower,q} of limbs){
+   upper.rotation.set(-.44,0,q*.17);lower.rotation.x=-.91
   }
-  const arms=[-1,1].map(q=>{
-   const arm=group(torso,.248*q,.303,0)
-   oval(arm,coat,0,-.18,0,.195,.467,.212)
-   oval(arm,cream,0,-.37,0,.184,.102,.192)
-   oval(arm,iron,0,-.47,0,.151,.21,.164)
-   arm.rotation.x=-.98;batchParts(arm);return arm
-  })
-  batchParts(torso)
-  return {torso,arms}
+  if(seated){
+   body.position.y=.52
+   boots.forEach((b,j)=>{
+    b.position.set(j?.16:-.16,.442,.327);b.scale.y=.58
+    const thigh=group(root,b.position.x,.452,.064)
+    sculpt(thigh,[[0,-.187,.099,.101],[0,.014,.132,.111],[0,.247,.11,.094],[0,.341,.062,.068]],0x313344).rotation.x=PI/2
+    oval(root,0x452a1f,b.position.x,.078,.408,.212,.144,.317)
+   })
+  }
+  return {arms,torso:body,limbs,animate(now,turn,fade){
+   const u=(now*.57)%1
+   head.rotation.set(.047*sin(now*1.94)+.12*Number(seated),turn,.052*cos(now*2.26))
+   breath.position.set(.055*u,.043+.181*u,.21+.42*u)
+   breath.scale.setScalar(.087+.31*u);breath.material.opacity=fade*.31*sin(PI*u)
+   body.position.y=(seated?.52:.78)+.008*cos(now*2.8)
+  }}
  }
  function traffic(root){
-  const team=group(root),sledder=group(team,0,0,-1.01),{arms,torso}=person(sledder,false)
+  const team=group(root),sledder=group(team,0,.096,-1.01),visitor=person(sledder,false),{arms,torso}=visitor
   for(const q of [-1,1]){
-   beam(team,wood,[q*.34,.068,-1.37],[q*.34,.068,1.14],.062)
-   beam(team,wood,[q*.34,.068,1.14],[q*.34,.342,1.52],.066)
+   curve(team,0x8d492b,.046,[[q*.34,.068,-1.4],[q*.34,.068,.2],[q*.34,.075,1.052],[q*.34,.211,1.43],[q*.34,.4,1.55]])
+   for(let j=0;j<5;j++)beam(team,wood,[q*.34,.09,j*.341-.387],[q*.34,.484,j*.341-.387],.051)
+   part(team,wood,q*.19,.083,-.914,.282,.063,.81)
    beam(team,wood,[q*.34,.115,-.45],[q*.34,1.036,-.62],.081)
    beam(team,red,[q*.34,.492,-.46],[q*.34,.39,1.24],.055)
   }
   beam(team,wood,[-.388,1.036,-.62],[.388,1.036,-.62],.086)
   part(team,wood,0,.233,.369,.776,.213,1.83)
-  oval(team,red,0,.42,.369,.78,.678,1.695)
+  part(team,pine,0,.473,.141,.65,.459,1.074,pack)
+  part(team,red,0,.488,.873,.638,.33,.431,pack)
+  for(const j of [-1,1])part(team,wood,0,.479,.144+j*.369,.671,.48,.073,pack)
+  curve(team,cream,.026,[[-.342,.342,1.481],[0,.387,1.574],[.342,.342,1.481]])
+  lamp(team,-.362,.737,.644)
+  shadow(team,1.68,3.79,.54)
   for(const z of [.17,.66])part(team,cream,0,.639,z,.67,.101,.056)
   const pair=Array.from({length:4},(_,i)=>{
    const r=runner(root,'post',i)
@@ -340,20 +486,37 @@ const winterLife=(()=>{
    m.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),b.clone().sub(a).normalize())
   }
   return (e,t,now)=>{
-   const z=-29+Math.min(64,t*8.4),u=e.path[0].u
+   const z=-29+Math.min(64,Math.max(0,t-.14*ease(t,0,.28))*8.4),u=e.path[0].u
    team.position.set(u,floor(e,u,z),z)
    team.rotation.x=-Math.atan((floor(e,u,z+.88)-floor(e,u,z-.88))/1.76)
-   torso.rotation.y=-e.sign*.48
+   const hello=ease(t,1.8,2.64)*(1-ease(t,4.59,5.51))
+   visitor.animate(now,-e.sign*.6*hello,e.fade)
+   torso.rotation.y=-e.sign*.21*hello
+   torso.rotation.z=.046*sin(now*4.6)
+   torso.rotation.x=.12+.034*sin(now*7.31)
+   visitor.limbs.forEach(({upper,lower,q})=>{
+    const wave=q===-e.sign?hello:0
+    upper.rotation.x=-.24-.31*wave
+    lower.rotation.x=-.94+.47*wave
+    lower.rotation.z=q*wave*(.75+.48*sin(now*8.61))
+   })
    arms[0].rotation.z=-.16;arms[1].rotation.z=.16
-   arms[e.sign>0?0:1].rotation.z=-e.sign*ease(t,2.1,2.6)*(1-ease(t,4.85,5.55))*(2.46+.38*sin(now*11))
+   arms[e.sign>0?0:1].rotation.z=-e.sign*ease(t,2.1,2.6)*(1-ease(t,4.85,5.55))*(1.69+.13*sin(now*6))
    let a=new T.Vector3(u,team.position.y+.46,z+1.36)
    for(let j=0;j<2;j++){
     const b=z+3.1+j*2.06,p=new T.Vector3(u,floor(e,u,b)+.47,b)
     connect(lines[3*j],a,p)
     for(let k=0;k<2;k++){
      const i=2*j+k,r=pair[i],w=u+(k-.5)*1.05
-     r.g.position.set(w,floor(e,w,b),b);r.pose(t*17+i*2.23)
-     connect(lines[3*j+1+k],a,new T.Vector3(w,r.g.position.y+.48,b))
+     r.g.position.set(w,floor(e,w,b),b);r.pose(t*17.9+i*2.23,ease(t,0,.28),now)
+     r.g.rotation.z=Math.atan2(floor(e,w,b-.48)-floor(e,w,b+.48),.96)
+     const plant=Math.floor(t*5.73+i*.71)
+     if(t>.28&&r.plant!==plant){
+      const [X,D]=world(e,w,b-.27)
+      scatterPowder(X,r.g.position.y+.04,-D,.129,4,.44)
+     }
+     r.plant=plant
+     connect(lines[3*j+1+k],a,new T.Vector3(w,r.g.position.y+.682,b-.24))
     }
     a=p
    }
@@ -372,55 +535,138 @@ const winterLife=(()=>{
   rod(g,iron,u,y-.144,z,.24,.048)
  }
  function fishing(root){
-  const g=group(root),human=group(g,0,0,-.94),{arms,torso}=person(human,true)
-  rod(g,wood,0,.211,-.94,.6,.42)
-  rod(g,0xcce6ed,0,.034,.51,1.07,.083)
-  rod(g,0x133e51,0,.083,.51,.86,.036)
-  lamp(g,.756,.209,.21)
+  const g=group(root),human=group(g,0,0,-.94),angler=person(human,true)
+  rod(g,wood,0,.208,-.94,.565,.41)
+  for(const y of [.074,.328])rod(g,iron,0,y,-.94,.577,.037)
+  rod(g,0xcce6ed,0,.006,.51,1.07,.079)
+  rod(g,0x123644,0,.045,.51,.86,.015)
+  for(let k=0;k<19;k++){
+   const a=k*2*PI/19
+   oval(g,k%2?0xceebff:0xeeeeff,.493*cos(a),.047,.51+.49*sin(a),.143+.076*sin(k*34),.066+.062*cos(k*14),.169)
+  }
+  lamp(g,.756,.213,.211);shadow(g,1.48,1.61,.52).position.z=-.86
+  const bucket=group(g,-.69,0,-.49)
+  rod(bucket,0x4d6976,0,.181,0,.393,.369)
+  rod(bucket,iron,0,.368,0,.36,.026)
+  curve(bucket,iron,.014,[[-.19,.31,0],[-.148,.502,0],[0,.58,0],[.148,.502,0],[.19,.31,0]])
   const pole=group(g,.24,.64,-.53)
-  beam(pole,wood,[0,0,0],[-.23,.497,1.066],.036)
-  const line=rod(pole,iron,-.23,-.023,1.066,.011,1.04)
-  const fish=group(g,.01,0,.51)
-  oval(fish,0x486960,0,0,0,.126,.427,.125)
-  oval(fish,cream,.016,0,0,.119,.354,.104)
-  part(fish,0x873f24,0,-.207,0,.146,.143,.037,cone)
-  for(const q of [-1,1])oval(fish,iron,0,.121,q*.049,.029,.029,.029)
-  batchParts(fish);batchParts(g);batchParts(human)
+  curve(pole,wood,.022,[[0,0,-.123],[0,.164,.227],[0,.271,.532],[0,.307,.819],[0,.269,1.041]],.23)
+  oval(pole,iron,0,.023,.109,.061,.108,.122)
+  const line=rod(g,iron,0,0,0,.009,1)
+  line.userData.moving=true
+  const fish=group(g,.01,0,.51),tail=group(fish,0,-.163,0)
+  sculpt(fish,[[-.22,0,.018,.021],[-.109,0,.062,.043],[.024,.002,.091,.049],[.136,0,.073,.046],[.216,0,.018,.021]],0x456e69,0xc5c6a3).rotation.z=PI/2
+  for(const q of [-1,1]){
+   oval(tail,0xa05c39,.038*q,-.095,0,.068,.166,.043).rotation.z=.46*q
+   oval(fish,iron,0,.145,q*.046,.026,.026,.026)
+   oval(fish,0xb67a4b,.021,-.017,.051*q,.041,.113,.022).rotation.z=.45
+  }
+  const rings=[0,1].map(()=>part(g,0x8fbbbe,0,.056,.51,1,1,1,new T.TorusGeometry(1,.024,4,32)))
+  rings.forEach(r=>{r.rotation.x=PI/2;r.userData.moving=true})
+  batchParts(fish);batchParts(g);batchParts(human);batchParts(bucket)
   return (e,t,now)=>{
    g.position.set(e.u,floor(e,e.u,0),0);g.rotation.y=-e.sign*.82
    t%=9.4
-   const catchFish=ease(t,1.34,2.06)*(1-ease(t,3.57,4.29))
-   pole.position.y=.64+.29*catchFish+.022*sin(now*4)
-   line.scale.y=1.04-.382*catchFish;line.position.y=.497-line.scale.y*.5
-   fish.position.y=pole.position.y+.28-line.scale.y;fish.visible=catchFish>.34
-   fish.rotation.z=sin(now*24)*.46
-   arms[1].rotation.x=-.98-.78*catchFish;torso.rotation.x=.18-.24*catchFish
+   const lift=ease(t,1.33,2.17)*(1-ease(t,3.55,4.43)),tug=.032*sin(now*4.56)
+   angler.animate(now,.22+.48*lift,e.fade)
+   angler.torso.rotation.x=.21-.294*lift+tug
+   const {upper,lower}=angler.limbs[1]
+   upper.rotation.x=-.263-.45*lift
+   lower.rotation.x=-.822-.22*lift+tug
+   angler.limbs[0].lower.rotation.x=-.51-.43*lift
+   pole.position.copy(g.worldToLocal(lower.localToWorld(new T.Vector3(0,-.332,.034))))
+   pole.rotation.set(-.26*lift+tug,-.257,0)
+   const tip=g.worldToLocal(pole.localToWorld(new T.Vector3(0,.269,1.041)))
+   const top=.032+.798*lift
+   fish.position.set(tip.x,top-.194,tip.z);fish.visible=lift>.01
+   fish.rotation.z=sin(now*18)*.28;tail.rotation.z=sin(now*23)*.59
+   line.position.set(tip.x,(top+tip.y)/2,tip.z);line.scale.y=Math.max(.001,tip.y-top)
+   rings.forEach((r,i)=>r.scale.setScalar(.049+.343*((now*.64+i*.5)%1)))
    return [g,.04]
   }
  }
+ // Tensioned canvas panels with a sagging ridgeline, pegged seams
+ // and scalloped hems. Vertex colour also carries the warm lantern light.
+ function canvasTent(tent,amber){
+  const material=amber?0xc37b49:0x4d7873
+  const panel=(q,u,v)=>{
+   const belly=sin(PI*u)*sin(PI*v)
+   return [q*(1.24*u+.072*belly),1.87*(1-u)-.132*belly-.046*sin(PI*v)+.031*sin(18*v+2*u)*u,2.84*(v-.5)]
+  }
+  for(const q of [-1,1]){
+   const pos=[],rgb=[],idx=[],c=new T.Color()
+   for(let a=0;a<=12;a++)for(let b=0;b<=20;b++){
+    const u=a/12,v=b/20,i=a*21+b
+    pos.push(...panel(q,u,v))
+    c.setHex(material).lerp(new T.Color(0xffb34c),.44*sin(u*PI)*v*v).multiplyScalar(.92-.38*u+.09*sin(19*v+u*3))
+    if(a===0)c.setHex(0xfff6e7)
+    rgb.push(c.r,c.g,c.b)
+    if(a&&b)idx.push(...(q===1?[i-22,i-21,i-1,i-1,i-21,i]:[i-22,i-1,i-21,i-1,i,i-21]))
+   }
+   const geo=new T.BufferGeometry()
+   geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+   geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3));geo.setIndex(idx);geo.computeVertexNormals()
+   tent.add(new T.Mesh(geo,enamelPaint))
+   for(const v of [0,.5,1]){
+    curve(tent,0x513626,.019,[0,.25,.5,.75,1].map(u=>panel(q,u,v)))
+    beam(tent,cream,panel(q,.53,v),[q*1.71,.086,(v-.5)*3.27],.012)
+    rod(tent,wood,q*1.71,.108,(v-.5)*3.27,.051,.281)
+   }
+   for(let i=0;i<5;i++)oval(tent,0xe6effd,1.22*q,-.017,i*.62-1.23,.53,.27+.134*sin(i*3.7),1.03)
+   for(const end of [-1,1]){
+    beam(tent,wood,[q*1.29,0,end*1.46],[-q*.156,2.067,end*1.46],.064)
+    const cloth=new T.BufferGeometry()
+    cloth.setAttribute('position',new T.Float32BufferAttribute([0,1.86,end*1.406,q*1.24,0,end*1.411,q*.64,0,end*1.407,q*.061,1.14,end*1.422],3))
+    cloth.setIndex(q*end>0?[0,3,1,3,2,1]:[0,1,3,3,1,2]);cloth.computeVertexNormals()
+    part(tent,material,0,0,0,1,1,1,cloth)
+   }
+   curve(tent,material,.057,[[0,1.82,1.466],[q*.134,1,1.469],[q*.477,.42,1.473],[q*.624,.037,1.472]])
+  }
+  const back=new T.BufferGeometry()
+  back.setAttribute('position',new T.Float32BufferAttribute([-1.23,0,-1.38,1.23,0,-1.38,0,1.846,-1.38],3))
+  back.setIndex([0,1,2,2,1,0]);back.computeVertexNormals()
+  part(tent,0x543224,0,0,0,1,1,1,back)
+  part(tent,0x452f29,0,.064,0,2.27,.093,2.79)
+  oval(tent,red,-.364,.148,.223,.563,.342,1.79)
+  lamp(tent,.49,.321,.986);shadow(tent,4.47,4.43,.69)
+  for(const z of [-1.46,1.46])rod(tent,cream,0,1.861,z,.162,.092)
+  batchParts(tent)
+ }
  function fireScene(root,tracks){
-  const g=group(root),flames=[],smoke=[]
+  const g=group(root),flames=[],smoke=[],coals=[],billow=[],parking=[]
   if(!tracks){
    for(const q of [-1,1]){
-    const tent=group(g,q*1.79,0,-2.07)
-    tent.rotation.y=-q*.38
-    for(const side of [-1,1]){
-     part(tent,q===1?0xae532a:0x577068,side*.607,.879,0,2.32,.088,2.89).rotation.z=-side*.996
-     beam(tent,wood,[side*1.29,0,1.46],[-side*.156,2.03,1.46],.084)
-    }
-    for(let j=0;j<19;j++)part(tent,j>11?0xc38954:iron,0,.048+j*.094,1.37,2.27-j*.119,.098,.067)
-    lamp(tent,.84,.25,1.77);batchParts(tent)
+    const tent=group(g,q*2.23,0,-2.44)
+    tent.rotation.y=-q*.433
+    canvasTent(tent,q===1);parking.push(tent)
    }
-   for(let i=0;i<10;i++)oval(g,0x605556,.573*cos(i*.63),.078,.573*sin(i*.63),.366,.261,.366)
-   for(const q of [-1,1])beam(g,wood,[q*.14,.13,-.413],[-q*.14,.26,.413],.158)
-   for(const q of [-1,1])beam(g,iron,[q*.77,0,0],[0,1.53,0],.044)
-   rod(g,iron,0,1.21,0,.032,.514)
-   oval(g,iron,0,.839,0,.534,.422,.477);rod(g,wood,0,1.038,0,.408,.054)
-   beam(g,iron,[.168,.883,0],[.422,1.013,0],.081)
-   for(let i=0;i<8;i++){
-    const flame=part(g,red,.214*sin(i*2.4),.379,.213*cos(i*2.4),.24,.45,.21,cone)
-    flame.material=i%2?light:new T.MeshBasicMaterial({color:0xf5611d})
-    flames.push(flame)
+   shadow(g,2.86,2.87,.59)
+   for(let i=0;i<12;i++){
+    const a=i*PI/6
+    oval(g,i%2?0x655757:0x847464,.594*cos(a),.064,.594*sin(a),.319,.194+.068*cos(i*2.1),.366).rotation.z=.181*sin(i*6)
+   }
+   for(let i=0;i<7;i++){
+    const a=i*2.4
+    curve(g,0x49251c,.076,[[.463*cos(a),.128,.463*sin(a)],[0,.208,0],[-.421*cos(a),.161,-.421*sin(a)]])
+    oval(g,0xd14a18,.286*cos(a),.213,.286*sin(a),.166,.068,.161).material=light
+   }
+   for(let i=0;i<3;i++){
+    const a=2*PI*i/3
+    curve(g,wood,.032,[[.882*sin(a),0,.882*cos(a)],[0,1.44,0],[-.126*sin(a),1.67,-.126*cos(a)]])
+   }
+   rod(g,iron,0,1.213,0,.019,.486);rod(g,cream,0,1.481,0,.132,.09)
+   oval(g,iron,0,.767,0,.546,.368,.499)
+   rod(g,0x614c3c,0,.918,0,.429,.051);rod(g,wood,0,.964,0,.092,.056)
+   curve(g,iron,.016,[[-.231,.806,0],[-.183,1.031,0],[0,1.129,0],[.183,1.031,0],[.231,.806,0]])
+   curve(g,iron,.062,[[.183,.77,0],[.348,.836,0],[.384,.917,0],[.442,.958,0]],.53)
+   const embers=new T.MeshBasicMaterial({color:0xf9661d})
+   for(let i=0;i<11;i++){
+    const flame=sculpt(g,[[0,0,.065,.051],[.018,.099,.091,.073],[-.031,.224,.055,.036],[.027,.334,.028,.019],[.047,.433,.001,.001]],0xffce70)
+    flame.material=i%2?light:embers
+    flame.position.set(.2*sin(i*2.4),.193,.21*cos(i*2.4))
+    flame.userData.moving=true;flames.push(flame)
+    const spark=oval(g,cream,0,0,0,.018,.043,.018)
+    spark.material=light;spark.userData.moving=true;coals.push(spark)
    }
    for(let i=0;i<6;i++){
     const puff=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xe5cdb4,transparent:true,depthWrite:false}))
@@ -432,7 +678,24 @@ const winterLife=(()=>{
    flames.forEach(f=>f.userData.moving=true)
   }else{
    // An abandoned courier's cache at the end of the winding tracks.
-   part(g,wood,0,.331,0,1.21,.629,.742)
+   shadow(g,2.31,1.719,.56)
+   part(g,0x391e19,0,.331,0,1.21,.629,.742)
+   for(let j=0;j<6;j++){
+    part(g,j%2?0x9d552e:0x804424,0,.07+j*.102,0,1.236,.095,.761)
+    for(const q of [-1,1])oval(g,0xdeb46c,.421*q,.079+j*.102,.417,.039,.039,.032)
+   }
+   for(const q of [-1,1]){
+    oval(g,0xf4f5ff,.521*q,.011,.177,.694,.262,.822)
+    part(g,0xc89248,q*.418,.593,.424,.183,.176,.035)
+   }
+   for(let i=0;i<2;i++){
+    const ski=group(g,.736+i*.17,0,-.3)
+    ski.rotation.z=-.18-i*.129
+    curve(ski,wood,.042,[[0,-.2,0],[0,1.52,0],[0,1.712,.05],[0,1.798,.16]])
+    for(let k=0;k<3;k++)rod(ski,k===1?cream:red,0,1.36+k*.044,0,.096,.044)
+    part(ski,iron,0,.68,.059,.079,.23,.077)
+    batchParts(ski)
+   }
    part(g,red,0,.718,0,1.27,.198,.789)
    for(const q of [-1,1])part(g,iron,.415*q,.437,0,.098,.851,.812)
    part(g,cream,0,.509,.391,.421,.216,.054)
@@ -440,19 +703,34 @@ const winterLife=(()=>{
    oval(g,0xf8faff,-.186,.826,-.026,1.009,.153,.748)
    lamp(g,.433,1.006,0)
    rod(g,wood,-.884,.93,-.154,.078,2.04)
-   part(g,red,-.576,1.708,-.154,.561,.342,.027)
+   for(let i=0;i<12;i++){
+    const cloth=part(g,i===3?cream:red,-.858+i*.046,1.708,-.154,.049,.314,.023)
+    cloth.userData.moving=true;billow.push(cloth)
+   }
   }
   batchParts(g)
-  const prints=tracks?Array.from({length:48},()=>oval(root,0x8696b1,0,0,0,.219,.031,.351)):[]
+  const prints=tracks?Array.from({length:48},()=>{
+   const m=group(root)
+   oval(m,0x8796af,0,0,.096,.151,.031,.169)
+   oval(m,0x93a2b9,0,0,-.067,.182,.029,.232)
+   for(let j=0;j<3;j++)part(m,0xa9bada,0,.012,j*.052-.127,.143,.013,.018)
+   oval(m,0xe5edff,.096,.021,0,.049,.062,.313)
+   batchParts(m);return m
+  }):[]
   return (e,t,now)=>{
    if(tracks){
+    billow.forEach((m,i)=>{
+     m.position.z=-.154+.076*sin(i*.506-now*6)*i/12
+     m.position.y=1.706+.033*sin(i*.421-now*5.1)*i/12
+     m.rotation.y=-.49*cos(i*.506-now*6)*i/12
+    })
     const last=e.path.at(-1)
     g.position.set(last.u,last.y,last.z);g.rotation.y=-e.sign*.72
     if(!e.laid){
      prints.forEach((m,i)=>{
       const p=e.path[i>>1],q=e.path[(i>>1)+1],u=p.u+(i%2?.5:0)*(q.u-p.u)+(i%2?.11:-.11)
       const z=p.z+(i%2?.5:0)*(q.z-p.z)
-      m.position.set(u,floor(e,u,z)+.027,z);m.rotation.y=Math.atan2(q.u-p.u,q.z-p.z)
+      m.position.set(u,floor(e,u,z)+.027,z);m.rotation.set(Math.atan((q.y-p.y)/1.32),Math.atan2(p.u-q.u,p.z-q.z)+(i%2?.092:-.092),0,'YXZ')
      })
      e.laid=true
     }
@@ -468,7 +746,20 @@ const winterLife=(()=>{
     return [prints[0],-.1]
    }
    g.position.set(e.u,floor(e,e.u,0),0);g.rotation.y=-e.sign*.86
-   flames.forEach((f,i)=>{f.scale.y=.5+.194*sin(now*11+i*1.27);f.rotation.z=.22*cos(now*13+i)})
+   if(!e.pitched){
+    parking.forEach(tent=>{
+     const {x,z}=tent.position,a=g.rotation.y
+     tent.position.y=floor(e,e.u+x*cos(a)+z*sin(a),z*cos(a)-x*sin(a))-g.position.y
+    })
+    e.pitched=true
+   }
+   flames.forEach((f,i)=>{
+    f.scale.y=.72+.324*sin(now*11+i*1.27)+.16*cos(now*17+i)
+    f.rotation.z=-.16+.204*cos(now*13+i)
+    const k=(now*.74+i*.382)%1
+    coals[i].position.set(.22*sin(i)+k*k*.49,.347+k*1.37,.19*cos(i)+.086*sin(9*k+i))
+    coals[i].scale.setScalar(.026*(1-k))
+   })
    smoke.forEach((p,i)=>{
     const u=(now*.31+i/6)%1
     p.material.opacity=e.fade*(i===6?.67+.11*sin(now*11):.42*sin(PI*u))
@@ -478,21 +769,35 @@ const winterLife=(()=>{
   }
  }
  function snowFront(root){
-  const fog=[]
+  const fog=[],windVeil=texture(256,(ctx,n)=>{
+   const a=ctx.createImageData(n,n)
+   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const u=(i-128)/128,v=(j-128)/128
+    const noise=.56*landNoise(i,j,58,19)+.3*landNoise(i,j,26,8)+.14*landNoise(i,j,9,87)
+    const k=(j*n+i)*4
+    a.data[k]=a.data[k+1]=a.data[k+2]=255
+    a.data[k+3]=Math.max(0,1-u*u-v*v)**2*minAlpha(noise)
+   }
+   function minAlpha(v){return Math.min(255,Math.max(0,512*v-64))}
+   ctx.putImageData(a,0,0)
+  })
   for(let i=0;i<26;i++){
-   const patch=new T.Sprite(new T.SpriteMaterial({map:soft,transparent:true,depthWrite:false}))
+   const patch=new T.Sprite(new T.SpriteMaterial({map:windVeil,transparent:true,depthWrite:false}))
    root.add(patch);fog.push(patch)
   }
   return (e,t,now)=>{
-   const y=floor(e,0,0)
-   drift=e.fade*(1-ease(Math.hypot(x-e.X,s-e.D),5,46))
+   const y=floor(e,0,0),front=6*sin(now*.37)
+   const dx=x-e.X,dd=s-e.D
+   drift=e.fade*(1-ease(Math.hypot(dx*cos(e.a)-dd*sin(e.a),dx*sin(e.a)+dd*cos(e.a)+front),6,49))
    snowfall.forEach((l,i)=>l.uniforms.density.value=density[i]*(1+drift*1.17))
    fog.forEach((p,i)=>{
-    const b=(now*.062+i*.618)%1
+    const low=i%3===0,b=(now*(low?.136:.065)+i*.618)%1
     p.material.color.copy(scene.fog.color)
-    p.material.opacity=.51*sin(b*PI)*e.fade
-    p.position.set(132*(b-.5),y+3+5*cos(i*34),20*sin(i*26))
-    p.scale.set(72,29,1)
+    const u=125*(b-.5),z=front+21*sin(i*26+.07*now)
+    p.material.opacity=(low?.66:.39)*sin(b*PI)*e.fade*(.87+.13*cos(i*3.2+now*2))
+    p.material.rotation=low?.05:.21*sin(i*11+now*.34)
+    p.position.set(u,low?floor(e,u,z)+.51:y+5+5*cos(i*34+now*.24),z)
+    p.scale.set(low?37:79,low?3.3+sin(now+i):32,1)
    })
    return [root,-.17]
   }

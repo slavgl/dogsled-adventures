@@ -421,7 +421,14 @@ function woodlandAnimal(hare){
    part(ear,tip,-.033,.054,0,.092,.132,.111,ball)
   }
   const eye=group(head,hare?-.081:-.315,hare?.031:.065,side*(hare?.073:.17))
-  part(eye,0x1c1515,0,0,0,.046,.044,.043,ball)
+  part(eye,hare?0x987258:0x362016,0,.002,0,.059,.051,.042,ball)
+  part(eye,0x1c1515,-.007,0,.007*side,.043,.041,.042,ball)
+  if(hare){
+   for(let j=-1;j<=1;j++)beam(head,0xb2a6a2,[-.118,-.028,.055*side],[-.178,-.017+j*.021,.137*side],.0018)
+  }else{
+   part(head,0x291c17,-.589,-.029,.051*side,.042,.032,.041,ball)
+   part(head,0x35201b,-.269,-.069,.19*side,.137,.186,.088,ball)
+  }
   part(eye,0xffe7c1,-.012,.009,side*.016,.011,.011,.011,ball)
   if(!hare)part(head,0x875331,-.294,.112,side*.165,.099,.042,.093,ball)
   for(const end of [-1,1]){
@@ -452,9 +459,10 @@ function forestMotion(e,dt,now){
  const {X,D,a,sign}=e,t=Math.max(0,e.t)
  const ease=T.MathUtils.smoothstep
  // Seven bounds, each with a brief compression at paw contact.
- const hops=Math.min(7,t*3.85),p=hops%1,air=Math.sin(PI*p)
+ const hops=Math.min(7,t*3.85),p=hops%1
+ const flight=clamp01((p-.105)/.83),air=4*flight*(1-flight)
  const walk=ease(t,0,.89)*(1-ease(t,4.75,5.65))
- const distance=hare?1.73*(hops-.085*sin(2*PI*p)):Math.min(mooseTravel,e.moved+walk*dt*1.4)
+ const distance=hare?1.73*(Math.floor(hops)+flight):Math.min(mooseTravel,e.moved+walk*dt*1.4)
  e.moved=distance
  const offset=hare?5.87-distance:-mooseStart-distance,ahead=hare?sign*distance*.15:0
  const px=X+offset*cos(a)+ahead*sin(a),pd=D-offset*sin(a)+ahead*cos(a)
@@ -463,18 +471,33 @@ function forestMotion(e,dt,now){
  const slope=Math.atan2(surfaceHeight(px+r*cos(a),pd-r*sin(a))-surfaceHeight(px-r*cos(a),pd+r*sin(a)),2*r)
  root.visible=true;root.position.set(px,surfaceHeight(px,pd)+.012,-pd)
  root.rotation.set(0,-a,slope,'YXZ')
+ const plant=Math.floor(hare?hops:stride/PI)
+ if(plant>0&&plant!==e.print){
+  e.print=plant
+  scatterPowder(px,root.position.y+.051,-pd,hare?.084:.163,hare?3:6,hare?.39:.54)
+ }
  body.position.y=bob-.023+.007*sin(now*2.61)
  body.rotation.x=hare?0:.055*walk*sin(stride)
- body.rotation.z=hare?-.38*air*cos(PI*p):.028*walk*cos(stride)
+ body.rotation.z=hare?-.37*air*cos(PI*flight)-.053*sin(2*PI*p):.028*walk*cos(stride)
  body.rotation.y=hare?-sign*.15:0
  head.rotation.y=sign*(.38+.24*sin(now*1.54))*(1-ease(t,0,.54))
  head.rotation.z=(hare?-.09:.27)+.085*sin(now*2.7)-.32*ease(t,0,.42)*(1-ease(t,1.2,2.5))
  ears.forEach((ear,i)=>ear.rotation.z=hare?-.24-.97*air+.15*cos(now*5+i):.08*sin(now*4+i))
  for(const {side,end,leg,lower} of feet){
   const phase=stride+side*1.57+(end===1?2.28:0)
-  leg.rotation.z=hare?end*air*(.54+.85*cos(PI*p)):.48*walk*sin(phase)
-  lower.rotation.z=hare?-.52*air:-.42*walk*Math.max(0,-cos(phase))
-  if(!hare)leg.position.y=.857-bob-.094*walk*sin(phase)**2+.102*walk*Math.max(0,-cos(phase))
+  if(hare){
+   const hind=end>0
+   leg.rotation.z=air*(hind?.39+1.25*cos(PI*flight):-.23+.81*cos(PI*flight))
+   lower.rotation.z=air*(hind?-.74:.22)*sin(2*PI*flight)
+   leg.position.y=.213-.031*air
+  }else{
+   const u=((phase/(2*PI)+.25)%1+1)%1,k=clamp01((u-.52)/.48)
+   const reach=.855*walk*((u<.52?u/.52:1-ease(k,0,1))-.5)
+   const lift=.114*walk*sin(PI*k)
+   leg.rotation.z=Math.asin(reach/.855)
+   lower.rotation.z=-.39*sin(PI*k)*walk
+   leg.position.y=.851-bob-.855*(1-cos(leg.rotation.z))+lift-side*.013*walk*sin(stride)
+  }
  }
 }
 let sightings=[],nextAnimal=0,previousKind=''
@@ -542,7 +565,11 @@ function visit(dt,now){
   const attention=1-ramp(dist,16,35)
   neck.rotation.z=.42*(1-attention)+.052*sin(now*1.91)+.061*walk*cos(beat-.4)
   neck.rotation.y=sign*(.16+attention*1.03)*(1-.94*walk)+.071*sin(now)
-  neck.rotation.x=.07*cos(now*1.4)
+  neck.rotation.x=.07*cos(now*1.4)+.044*walk*sin(beat-.63)
+  if(walk>.4&&e.lastPrint!==Math.floor(beat/PI)){
+   e.lastPrint=Math.floor(beat/PI)
+   scatterPowder(px+.56*cos(a),bull.position.y+.089,-pd+.56*sin(a),.128,4,.53)
+  }
   for(const {ear,side} of mooseEars){
    ear.rotation.x=side*(.83+.26*sin(now*2+side))
    ear.rotation.z=-.25+.41*attention+.27*Math.pow(Math.max(0,sin(now*4+side)),14)
@@ -556,7 +583,7 @@ function visit(dt,now){
    const floor=surfaceHeight(px+footX*cos(a)-side*.217*sin(a),pd-footX*sin(a)-side*.217*cos(a))
    const down=clamp(1.25+bull.position.y+tilt*footX-floor-.183*walk*fold,.86,1.23)
    const reach=footX-limb*.639
-   const flex=-limb*Math.acos(clamp((reach*reach+down*down-.67**2-.57**2)/(2*.67*.57),-1,1))
+   const flex=limb*Math.acos(clamp((reach*reach+down*down-.67**2-.57**2)/(2*.67*.57),-1,1))
    const hip=Math.atan2(reach,down)-Math.atan2(.57*sin(flex),.67+.57*cos(flex))
    thigh.position.y=1.27+Math.max(0,down-Math.sqrt(Math.max(.1,1.24**2-reach**2)))*-1
    thigh.rotation.z=hip-limb*.142
@@ -570,8 +597,12 @@ function wildlife(dt,now){
  if(freeRoam)visit(dt,now)
 }
 function animateFox(now,event){
- const t=Math.max(0,crossing),distance=Math.min(12.1,t*6.55)
- const run=T.MathUtils.smoothstep(t,0,.16)*(1-T.MathUtils.smoothstep(t,1.55,1.84))
+ const t=Math.max(0,crossing)
+ // Integrate the same acceleration envelope that drives the gait, so the
+ // fox gathers its legs before the first bound and settles over its paws.
+ const eased=(u,w)=>u<=0?0:u>=w?u-.5*w:w*((u/w)**3-.5*(u/w)**4)
+ const distance=12.1*(eased(t,.22)-eased(t-1.59,.38))/1.67
+ const run=T.MathUtils.smoothstep(t,0,.22)*(1-T.MathUtils.smoothstep(t,1.59,1.97))
  const offset=5.87-distance,phase=distance*2.81
  const {X,D,a:yaw,sign}=event
  const ahead=sign*distance*.15
@@ -580,7 +611,11 @@ function animateFox(now,event){
  const height=run*(-.027-.058*cos(2*phase-1.49))
  fox.rotation.z=run*.116*cos(phase-.79)
  fox.position.set(offset,bank+height+.54*(1-cos(fox.rotation.z)),-ahead)
- foxShadow.position.set(offset,bank+.018,-ahead)
+ foxShadow.position.set(offset,bank+.066,-ahead)
+ if(run>.23&&event.lastBound!==Math.floor(beat*2)){
+  event.lastBound=Math.floor(beat*2)
+  scatterPowder(X+offset*cos(yaw)+ahead*sin(yaw),bank+.084,-D+offset*sin(yaw)-ahead*cos(yaw),.084,5,.36)
+ }
  fox.rotation.y=-sign*.15
  vixen.rotation.y=sign*((1-run)*(1.19+.21*sin(now*2))+.17*run)
  vixen.rotation.z=.09*cos(phase)*run+.047*sin(now*2.8)
