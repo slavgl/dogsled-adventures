@@ -118,6 +118,8 @@ for(let side of [-1,1])beam(letter,0xb29978,[0,0,.009],[side*.21,.13,.009],.007)
 letter.visible=false
 let lastPost=null,sentTime=0,activePost
 function resetJourney(){
+ if(rescueRun)searchParty.reset()
+ seenSites.clear();siteNotice.hidden=true
  impressions.reset()
  lastPost=activePost=null
  letter.visible=false
@@ -141,9 +143,11 @@ function finishJourney(){
  }catch{}
  const routeNames=routeID!=='mail'?[routeTitle]:junctions.map(f=>f.chosen<0?f.left:f.right)
  result+='<br><span class="routeResult">'+routeNames.join('  ·  ')+'  ·  '+cleanTurns+' clean turn'+(cleanTurns===1?'':'s')+'</span>'
+ result+='<br><span class="routeResult">'+seenSites.size+' of '+sites.length+' landmarks visited</span>'
  hint.innerHTML='<strong>'+(count===3?'All mail delivered':'Welcome to Birch Lodge')+'</strong>'+result
 }
 function deliver(){
+ if(rescueRun){searchParty.act();return}
  if(!activePost||activePost.sent||mode!=='running'||v!==0)return
  lastPost=activePost;lastPost.sent=true;sentTime=weatherTime.value
  postSound(lastPost.side)
@@ -159,6 +163,7 @@ function updateJourney(dt){
  animateOutposts(now,dt)
  wildlife(dt,now)
  alongTrail(now)
+ recordSites()
  lake.material.color.setRGB(1-.87*polar.value,1-.78*polar.value,1-.6*polar.value)
  dogName.hidden=now>=petUntil||mode==='paused'||v>0
  lanterns.forEach((o,i)=>o.material.opacity=(.27+.42*polar.value)*(.92+.08*sin(now*5.7+i)))
@@ -173,6 +178,7 @@ function updateJourney(dt){
   }
  }
  deliveryBtn.hidden=true;activePost=null
+ if(rescueRun){searchParty.update(dt);return}
  if(mode!=='running')return
  const next=posts.find(p=>!p.sent&&p.d-s<46&&p.d-s>=-4)
  const hit=lastPost&&elapsed<2.8
@@ -529,7 +535,7 @@ for(const [d,r,h] of [[18,-5.7,5.3],[44,6,7],[76,5.7,5],[118,5.5,5],[148,-6,7],[
 }
 // Frozen cascade on the shaded face of the pass.
 const cascade=landmark(435,path(435))
-for(let k=0;!lakeRun&&k<56;k++){
+for(let k=0;ridgeRun&&k<56;k++){
  const z=(k-28)*.16,at=435-z
  const offset=-(6.16+.51*cos(k*.39)+.48*sin(k*1.84))
  const X=path(at)+offset,baseY=surfaceHeight(X,at)-elevation(435)
@@ -622,37 +628,6 @@ for(const f of junctions){
    finishScenery(island)
   }
  }
-}
-for(const obstacle of obstacles){
- const {d,lane,side,kind}=obstacle
- const X=courseX(d,lane)
- const mound=landmark(d,X,lane?altRise(d):0)
- obstacle.mound=mound;obstacle.ground=mound.position.y
- // Low snow-covered debris yields under the runners. A striped wand
- // marks the inner edge, leaving the opposite half of the trail open.
- // Scattered slabs, small rock fans and rounded drifts each have
- // a different silhouette. Keep the inner edge by the warning wand.
- for(let j=0;j<10;j++){
-  const r=.39+.37*j,z=.61*sin(2.32*j+d),xx=X+side*r
-  const y=surfaceHeight(xx,d-z)-mound.position.y
-  const size=.38+.52*sin(j*4.23+d)**2+.04*j
-  if(kind==='Drift'){
-   part(mound,snowWhite,side*r,y-.14,z*.62,1.6*size,.94*size,1.96*size,ball)
-  }else if(kind==='Broken ice'){
-   const slab=group(mound,side*r,y+.08,z)
-   slab.rotation.set(.36*cos(j),.53*sin(d+j),side*(.16+.63*sin(j*3.57)))
-   part(slab,j%2?0x6db7d5:0x93cfe3,0,0,0,.72*size,.26*size,1.23*size,pack)
-   part(slab,cap,0,.13*size,0,.69*size,.061,1.19*size,pack)
-  }else{
-   part(mound,j%2?0x53596a:0x706971,side*r,y+.07,z,size,.84*size,size,twigGeo).rotation.y=j
-   part(mound,snowWhite,side*r,y+.37*size,z,.8*size,.23*size,.81*size,ball)
-  }
- }
- const r=side*1.12
- part(mound,trim,r,.62,0,.056,1.29,.056)
- for(let j=0;j<4;j++)part(mound,j%2?0xf29b2d:0x45281c,r,.81+.136*j,0,.14,.137,.14)
- part(mound,0xd04b22,r+side*.27,1.16,0,.49,.27,.043)
- finishScenery(mound)
 }
 // A snow fence marks the exposed edge of the high trail.
 for(let d=425;!lakeRun&&d<455;d+=3){
@@ -780,7 +755,7 @@ if(lakeRun){
    part(island,snowWhite,X,w*.33,Z,w*1.44,.64,w*1.22,ball)
   }
   part(island,cap,0,.33,0,7.7,1.32,7.2,ball)
-  if(d===54||d===269||d===505){
+  if(d===54){
    for(let j=0;j<6;j++){
     const radius=1.42-.109*j
     part(island,j%2?0xb33d28:0xffefd6,0,1.4+j*1.11,0,1,1,1,new T.CylinderGeometry(radius-.11,radius,1.12,12))
@@ -850,7 +825,193 @@ if(ridgeRun){
   finishScenery(sock);windsocks.push(sock)
  }
 }
+// Keep the route-specific scenery out of the other routes' visibility pass.
+for(const obj of [bull,foxHome,bridge,mailRelay,...herd.map(h=>h.obj)])obj.userData.offRoute=routeID!=='mail'
+pond.userData.offRoute=!lakeRun
+camp.userData.offRoute=rookery.userData.offRoute=!ridgeRun
+const sightAtlas={
+ rescue:[],
+ mail:[[68,'Moose Bend'],[143,'Alder Mill'],[294,'Fox Hollow'],[493,'Midnight Express'],[550,'Birch Bells']],
+ ridge:[[59,'Eagle Tramway'],[112,'Raven Roost'],[174,'North Star Observatory'],[353,'Fire Lookout'],[435,'Crystal Falls']],
+ lake:[[54,'Harbour Light'],[187,'Anglers Cove'],[324,'The Icebound Star'],[390,'Glacier Airfield'],[491,'Blue Ice Arch']]
+}
+const sites=sightAtlas[routeID],seenSites=new Set(),siteNotice=document.createElement('div')
+siteNotice.id='sighting';siteNotice.hidden=true;siteNotice.setAttribute('role','status')
+document.body.append(siteNotice)
+let noticeUntil=0
+const journals={}
+for(const b of $('#routes').children){
+ const id=b.dataset.route
+ if(id==='rescue'){
+  const label=document.createElement('small')
+  label.textContent='Search'
+  try{if(localStorage.getItem('yukon-rescue'))label.textContent='✓ Safe'}catch{}
+  b.append(label);continue
+ }
+ let saved=[]
+ try{saved=JSON.parse(localStorage.getItem('yukon-sites-'+id)||'[]')}catch{}
+ const visited=new Set(sightAtlas[id].filter(([d])=>Array.isArray(saved)&&saved.includes(d)).map(([d])=>d))
+ const count=document.createElement('small')
+ b.append(count)
+ const update=()=>count.textContent=(visited.size===sightAtlas[id].length?'✓ ':'')+visited.size+'/'+sightAtlas[id].length+' sights'
+ journals[id]={visited,update};update()
+}
+function recordSites(){
+ if(mode==='running'){
+  for(const [d,name] of sites){
+   if(s<d-29||s>d||seenSites.has(d))continue
+   seenSites.add(d)
+   const {visited,update}=journals[routeID]
+   const first=!visited.has(d)
+   visited.add(d);update()
+   try{localStorage.setItem('yukon-sites-'+routeID,JSON.stringify([...visited]))}catch{}
+   siteNotice.textContent=name
+   siteNotice.dataset.label=(first?'Discovered':'Landmark')+'  ·  '+seenSites.size+' / '+sites.length
+   noticeUntil=time+2.55
+  }
+ }
+ siteNotice.hidden=mode!=='running'||time>=noticeUntil||framing||stopped
+}
+const movingSites=[]
+function gable(root,y,w,depth){
+ for(const a of [-1,1]){
+  part(root,0x512f2a,a*w*.25,y,0,w*.65,.19,depth).rotation.z=-a*.67
+  part(root,cap,a*w*.25,y+.13,0,w*.66,.17,depth+.09).rotation.z=-a*.67
+ }
+}
+function windowLight(root,x,y,z,w,h){
+ part(root,0x482f2d,x,y,z,w+.19,h+.18,.12)
+ part(root,0xffdc8e,x,y,z+.07,w,h,.04).material=lampGlass
+ part(root,trim,x,y,z+.11,.054,h,.06)
+ part(root,trim,x,y,z+.11,w,.064,.06)
+}
+if(routeID==='mail'){
+ // The mill wheel turns independently of the mill and its frozen flume.
+ const mill=roadside(143,-9.3)
+ mill.rotation.y=.66
+ part(mill,0x9c3826,0,1.52,0,5.6,5,4.4)
+ for(let i=0;i<19;i++)part(mill,0x743426,i*.3-2.7,1.87,2.21,.055,4.2,.06)
+ gable(mill,4.1,6.56,5.39)
+ for(let i=0;i<9;i++)part(mill,0x933222,0,4+i*.13,2.15,5.4-i*.61,.18,.14)
+ windowLight(mill,-1.49,2.4,2.27,1.23,1.56)
+ part(mill,trim,-1.7,4.9,-1,.77,3.27,.79)
+ part(mill,cap,-1.7,6.53,-1,.93,.16,.92)
+ const wheel=group(mill,1.35,1.62,2.92)
+ for(let i=0;i<18;i++){
+  const a=i*PI/9
+  for(const z of [-.36,.36]){
+   part(wheel,0x64351b,1.7*cos(a),1.7*sin(a),z,.17,.64,.13).rotation.z=a
+   if(i%2===0)beam(wheel,cedar,[0,0,z],[1.7*cos(a),1.7*sin(a),z],.118)
+  }
+  part(wheel,wood,1.76*cos(a),1.76*sin(a),0,.37,.11,.94).rotation.z=a
+ }
+ part(wheel,steel,0,0,0,.44,.44,1.65,ball)
+ finishScenery(wheel);finishScenery(mill)
+ movingSites.push(now=>wheel.rotation.z=now*.38)
+ const chapel=roadside(550,-8.9)
+ chapel.rotation.y=.67
+ part(chapel,0xb94734,0,1.34,0,4.5,4.9,6)
+ gable(chapel,4,5.57,7)
+ for(const a of [-1,1])windowLight(chapel,a*1.52,2.12,3.04,.65,1.42)
+ part(chapel,0x803329,0,2.4,3.02,1.77,6.9,1.82)
+ part(chapel,trim,0,1,3.95,1.19,2.27,.14)
+ for(const a of [-1,1])for(const b of [-1,1])part(chapel,white,.76*a,6.62,3+.76*b,.18,1.85,.18)
+ part(chapel,0x284254,0,9,3,3.31,3.85,3.31,new T.ConeGeometry(.5,1,4).rotateY(PI/4))
+ const bell=group(chapel,0,7.28,3)
+ part(bell,0xc58034,0,-.86,0,1,1,1,new T.CylinderGeometry(.24,.61,.92,14))
+ part(bell,trim,0,-1.39,0,.19,.25,.19,ball)
+ lantern(chapel,0,2.66,4.22)
+ finishScenery(bell);finishScenery(chapel)
+ movingSites.push(now=>bell.rotation.z=.38*sin(2.4*now))
+}
+if(ridgeRun){
+ const dome=roadside(174,10)
+ part(dome,0x586575,0,1.3,0,1,1,1,new T.CylinderGeometry(3.4,3.75,5,24))
+ for(let j=0;j<16;j++){
+  const a=j*PI/8
+  part(dome,0xffcd88,3.52*sin(a),2.67,3.52*cos(a),.85,.74,.1).rotation.y=a
+ }
+ part(dome,steel,0,3.89,0,1,1,1,new T.CylinderGeometry(3.85,3.85,.44,24))
+ const scope=group(dome,0,4.06,0)
+ for(const side of [-1,1]){
+  const shell=new T.SphereGeometry(3.49,24,12,side<0?.18:PI+.18,PI-.36,0,PI/2)
+  part(scope,cap,0,0,0,1,1,1,shell).rotation.y=PI/2
+ }
+ part(scope,steel,0,0,0,6.41,6.42,6.41,ball)
+ const tube=group(scope,0,0,0)
+ tube.rotation.x=-.66
+ for(const [z,r,h,tint] of [[2.2,.51,5.7,0x37485e],[4.81,.62,.42,0xc4cdd7],[5.04,.48,.05,0x193854]]){
+  part(tube,tint,0,0,z,1,1,1,new T.CylinderGeometry(r,r,h,20)).rotation.x=PI/2
+ }
+ beacon(dome,3.53,4,0,0xff3123,.19)
+ finishScenery(tube);finishScenery(scope);finishScenery(dome)
+ movingSites.push(now=>scope.rotation.y=-.81+.69*sin(now*.26))
+ const tower=roadside(353,-8.2)
+ tower.rotation.y=.51
+ for(const a of [-1,1])for(const b of [-1,1]){
+  beam(tower,cedar,[a*2.14,-2,b*2.14],[a*1.48,8,b*1.48],.29)
+  for(let j=0;j<2;j++){
+   const r=2-.23*j
+   beam(tower,wood,[a*r,j*4,b*r],[-a*(r-.23),4+j*4,b*(r-.23)],.14)
+  }
+ }
+ part(tower,trim,0,8,0,5.55,.31,5.55)
+ part(tower,0xad3922,0,9.23,0,4.16,2.32,4.16)
+ for(let j=0;j<4;j++){
+  const face=group(tower);face.rotation.y=j*PI/2
+  for(let i=-1;i<=1;i++)windowLight(face,i*1.33,9.49,2.09,1.13,1.2)
+  finishScenery(face)
+ }
+ part(tower,cap,0,11.14,0,1,1,1,new T.CylinderGeometry(.24,4.09,1.77,4).rotateY(PI/4))
+ part(tower,steel,0,12.98,0,.11,3.1,.11)
+ beacon(tower,0,14.5,0,0xff3311,.23)
+ finishScenery(tower)
+}
+if(lakeRun){
+ const ship=roadside(324,-11)
+ ship.rotation.set(.06,.92,-.13)
+ // A listing packet schooner. Taper the planks towards bow and stern.
+ for(let j=0;j<19;j++){
+  const z=(j-9)*.62,r=1-(z/6.2)**2
+  part(ship,0x64342a,0,.41+.52*(1-r),z,4.2*r,2.18,.69)
+  part(ship,0xbe743a,0,1.32+.52*(1-r),z,4.24*r,.17,.7)
+  part(ship,cap,0,1.57+.52*(1-r),z,4.31*r,.23,.76)
+  if(j%2)for(const a of [-1,1])part(ship,brass,a*2.1*r,.83,z,.098,.3,.33,ball)
+ }
+ part(ship,0x86472a,0,2.22,-3.26,2.55,1.41,2.55)
+ part(ship,cap,0,3,-3.26,2.88,.27,2.75)
+ windowLight(ship,0,2.41,-1.96,1.79,.68)
+ for(const z of [-1.58,2.12]){
+  const h=z<0?10.6:8.15
+  beam(ship,wood,[0,1.5,z],[0,h,z],.16)
+  for(const a of [-1,1]){
+   beam(ship,trim,[a*1.83,1.49,z],[0,h-.53,z],.034)
+   beam(ship,trim,[0,2.17,z+a*3.48],[0,h-.53,z],.037)
+  }
+  for(let i=0;i<2;i++){
+   const y=h-1.71-i*2.14
+   part(ship,wood,0,y,z,5.4-i*.7,.13,.13)
+   part(ship,0xd9cdb7,0,y-.18,z,5.27-i*.7,.47,.49,ball)
+  }
+  lantern(ship,0,h,z)
+ }
+ finishScenery(ship)
+ const arch=landmark(491,path(491))
+ for(let j=0;j<25;j++){
+  const a=PI*j/24,X=8.95*cos(a),y=9.8*sin(a)
+  const size=2.4+.65*cos(j*2.4)+1.57*cos(a)**4
+  part(arch,j%3?0x83c6dd:0xafddec,X,y,.28*sin(j),size,3.34,3.73,stones).rotation.z=a
+  part(arch,cap,X,y+.35*size,0,size*1.18,.91,3.44,ball)
+  if(j>5&&j<19){
+   const h=1.16+.71*sin(7*j)
+   part(arch,0xbce8fa,X,y-.97-h*.32,1,.46,h,.49,cone).rotation.x=PI
+  }
+ }
+ finishScenery(arch)
+}
+
 function routeMotion(now){
+ for(const move of movingSites)move(now)
  for(const light of harbour)light.material.opacity=.31+.64*Math.max(0,cos(now*1.3))**9
  for(const {car,side,depth,d} of lifts){
   const x=side*20*sin(.235*now+d)
@@ -865,15 +1026,6 @@ function routeMotion(now){
 
 function alongTrail(now){
  routeMotion(now)
- for(const o of obstacles){
-  if(!o.mound.visible)continue
-  const hit=o.hit?T.MathUtils.smoothstep(time-o.struck,0,.17):0
-  const solid=o.kind==='Rockfall'
-  o.mound.scale.y=1-(solid?.17:.79)*hit
-  o.mound.position.y=o.ground-.14*hit
-  o.mound.rotation.y=solid?o.side*.45*hit:0
-  o.mound.position.x=courseX(o.d,o.lane)+hit*o.side*(solid?1.15:.79)
- }
  for(let i=0;i<needles.length;i++)needles[i].map=firs[i].map
  for(const {veil,d} of valleyHaze){
   const dist=abs(d-s)
@@ -921,4 +1073,284 @@ function alongTrail(now){
  }
 }
 
+// Search coordinates use metres east and north. No route progress gates.
+function makeSearchParty(){
+ for(const {obj} of landmarks)obj.userData.offRoute=true
+ for(const p of posts)p.tick.hidden=true
+ const routeLabel=$('#readout small')
+ const compass=document.createElement('button')
+ compass.setAttribute('aria-label','Toggle valley map')
+ compass.id='compass'
+ compass.innerHTML='<canvas width="428" height="480"></canvas><span></span>'
+ document.body.append(compass)
+ const chart=compass.firstChild,ctx=chart.getContext('2d')
+ const call=document.createElement('button')
+ call.id='callDogs';call.textContent='Call out'
+ document.body.append(call)
+ let expanded=false
+ compass.onclick=()=>{expanded=!expanded;compass.classList.toggle('chart',expanded)}
+ const journal=[],markers=[]
+ let picked,flare,wreck,survivor,homeBase,stage,reply,called,info,until,near,mileage,storm,field,teamClock,trackEnd
+ const at=(X,D)=>{
+  const obj=group(field,X,surfaceHeight(X,D),-D)
+  return {X,D,obj}
+ }
+ const range=o=>Math.hypot(o.X-x,o.D-s)
+ const bearing=o=>Math.atan2(o.X-x,o.D-s)
+ const azimuth=a=>['N','NE','E','SE','S','SW','W','NW'][(Math.round(a*4/PI)%8+8)%8]
+ function tell(str,seconds=3){info=str;until=time+seconds}
+ // One-time scenery, repositioned for each search.
+ field=group(scene)
+ homeBase=at(0,-13)
+ const lodge=homeBase.obj
+ lodge.rotation.y=PI
+ part(lodge,0x8a3021,0,1.39,0,6.6,4.74,5)
+ gable(lodge,3.87,7.9,6.5)
+ for(let i=0;i<9;i++)part(lodge,0x852f21,0,3.64+i*.16,2.44,6.6-i*.71,.19,.16)
+ part(lodge,trim,0,1.3,2.51,1.45,2.7,.17)
+ for(let a of [-1,1])windowLight(lodge,2.1*a,1.96,2.54,1.63,1.62)
+ lantern(lodge,0,3.13,2.98)
+ part(lodge,steel,-2.2,4,0,.27,5.74,.27)
+ beacon(lodge,-2.2,6.94,0,0xffaa49,.32)
+ finishScenery(lodge)
+ flare=at(0,0)
+ const cache=flare.obj
+ for(let a of [-1,1]){
+  part(cache,0x963622,a*.95,.69,0,2.7,.1,3.65).rotation.z=-a*.79
+  part(cache,cap,a*.95,.8,0,2.72,.11,3.72).rotation.z=-a*.79
+ }
+ for(let i=0;i<15;i++)part(cache,0xbd632a,0,i*.114,1.79,3.54-.23*i,.12,.087)
+ part(cache,trim,0,.69,1.87,.91,1.41,.07)
+ part(cache,wood,2.45,1.24,1.5,.12,3.12,.12)
+ part(cache,0xd43517,3,2.39,1.5,1.12,.52,.11)
+ lantern(cache,1.19,1,2.06);finishScenery(cache)
+ const flareLight=beacon(cache,2.45,2.88,1.5,0xff4318,.52)
+ const smoke=Array.from({length:16},()=>{
+  const puff=new T.Sprite(new T.SpriteMaterial({map:soft,transparent:true,color:0xe75132,depthWrite:false}))
+  cache.add(puff);return puff
+ })
+ wreck=at(0,0)
+ const ruin=group(wreck.obj,0,.62,0)
+ ruin.rotation.set(.13,-.71,1.22)
+ for(const a of [-1,1]){
+  part(ruin,cedar,a*.58,0,0,.1,.12,3.5)
+  beam(ruin,wood,[a*.58,0,-1.7],[a*.58,.47,-2.15],.1)
+  for(const z of [-1,1])part(ruin,wood,a*.56,.43,z,.09,1.02,.12)
+  part(ruin,trim,a*.56,.91,0,.11,.1,2.88)
+ }
+ for(let j=0;j<11;j++)part(ruin,wood,0,.22,j*.23-1.12,1.22,.096,.18)
+ part(ruin,0x984827,0,.55,0,.94,.62,1.78,pack)
+ finishScenery(ruin)
+ for(let j=0;j<6;j++)part(wreck.obj,j%2?0xbc3816:0x574327,1.4*sin(j*4),.13,1+j*.49,.52,.39,.77,pack).rotation.y=j
+ lantern(wreck.obj,1.35,.44,1.87)
+ finishScenery(wreck.obj)
+ survivor=at(0,0)
+ const person=group(survivor.obj)
+ part(person,0xc94d21,0,.98,0,.64,.91,.47,pack)
+ part(person,0xf3a82b,0,1.07,0,.66,.12,.48)
+ part(person,0xd4b692,0,1.57,0,.61,.64,.56,ball)
+ part(person,0x794027,0,1.56,.18,.42,.46,.31,ball)
+ part(person,0x192339,0,1.61,.309,.41,.13,.081,pack)
+ part(person,0x942714,0,1.394,.24,.49,.19,.19,pack)
+ const sleeve=group(person,.31,1.32,0)
+ part(sleeve,0xbd431c,0,.31,0,.22,.67,.23,pack)
+ part(sleeve,trim,0,.68,0,.224,.25,.24,ball)
+ part(person,0xb53e1f,-.34,1.02,0,.19,.62,.22,pack)
+ for(const a of [-1,1]){
+  part(person,0x263247,a*.155,.43,0,.259,.81,.29,pack)
+  part(person,trim,a*.155,.099,.048,.27,.21,.41,pack)
+ }
+ finishScenery(person)
+ lantern(survivor.obj,-.62,.45,.23)
+ mailRelay.parent.remove(mailRelay);scene.add(mailRelay)
+ mailRelay.userData.offRoute=true
+ const pawPath=group(field)
+ const dotGeometry=new T.CircleGeometry(1,8).rotateX(-PI/2)
+ const dots=new T.InstancedMesh(dotGeometry,new T.MeshBasicMaterial({color:0x647a9e,transparent:true,opacity:.56,depthWrite:false}),900)
+ pawPath.add(dots)
+ const temp=new T.Object3D()
+ function prints(A,B,left){
+  const length=Math.hypot(A.X-B.X,A.D-B.D),a=Math.atan2(B.X-A.X,B.D-A.D)
+  for(let m=2;m<length-2;m+=.73){
+   const f=m/length,bend=4*sin(f*PI*2)
+   for(let i=0;i<2;i++){
+    const lateral=bend+(i-.5)*(left?1:.47),forward=i*.29
+    const X=A.X+sin(a)*(m+forward)+cos(a)*lateral,D=A.D+cos(a)*(m+forward)-sin(a)*lateral
+    temp.position.set(X,surfaceHeight(X,D)+.026,-D)
+    temp.rotation.y=-a;temp.scale.set(.093,1,left?.42:.137);temp.updateMatrix()
+    if(trackEnd<900)dots.setMatrixAt(trackEnd++,temp.matrix)
+   }
+  }
+ }
+ function place(o,X,D){
+  o.X=X;o.D=D;o.obj.position.set(X,surfaceHeight(X,D),-D)
+ }
+ function reset(){
+  const sign=Math.random()<.5?1:-1
+  place(flare,sign*(38+18*Math.random()),66+9*Math.random())
+  place(wreck,Math.random()<.5?-59:46,130+18*Math.random())
+  place(survivor,(Math.random()<.5?-1:1)*(26+42*Math.random()),188+35*Math.random())
+  trackEnd=0;prints(flare,wreck,true);prints(wreck,survivor,false)
+  dots.count=trackEnd;dots.instanceMatrix.needsUpdate=true;dots.computeBoundingSphere()
+  journal.length=markers.length=0
+  stage=reply=mileage=storm=teamClock=0;called=-20;near=null;picked=false
+  expanded=false;compass.classList.remove('chart')
+  survivor.obj.visible=true
+  tell('Find the red flare · Tap compass for map',5)
+ }
+ function howl(){
+  if(mode!=='running'||picked||time-called<4)return
+  called=time;reply=time+4.1
+  const dist=range(survivor)
+  tell('Howl from '+azimuth(bearing(survivor))+' · '+(dist>110?'Distant':dist>48?'Closer':'Nearby'),3)
+  if(!master||muted||!audio.createStereoPanner)return
+  const pan=audio.createStereoPanner()
+  pan.pan.value=sin(bearing(survivor)-heading);pan.connect(master)
+  for(const [offset,hz,volume] of [[.42,417,.12],[.48,838,.026],[1.21,350,.062]]){
+   const osc=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime+offset
+   osc.frequency.setValueAtTime(hz*.66,t)
+   osc.frequency.exponentialRampToValueAtTime(hz,t+.31)
+   osc.frequency.linearRampToValueAtTime(hz*.96,t+1.12)
+   osc.frequency.exponentialRampToValueAtTime(hz*.63,t+1.83)
+   gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(volume/(1+dist*.012),t+.31)
+   gain.gain.exponentialRampToValueAtTime(.0001,t+1.83)
+   osc.connect(gain).connect(pan);osc.start(t);osc.stop(t+1.85)
+  }
+ }
+ call.onclick=howl
+ function act(){
+  if(mode!=='running'||!near||v!==0)return
+  pulse(25)
+  if(near===homeBase&&picked){
+   centerView();setMode('done')
+   hint.innerHTML='<strong>Everyone made it home</strong>1 musher · 4 dogs · '+Math.round(mileage)+' m<br>'+markers.length+' of 2 clues · '+Math.floor(time/60)+'m '+Math.floor(time%60)+'s'
+   go.textContent='New search →'
+   $('[data-route=rescue] small:last-child').textContent='✓ Safe'
+   try{localStorage.setItem('yukon-rescue','safe')}catch{}
+  }else if(near===survivor){
+   picked=true;survivor.obj.visible=false;stage=3
+   tell('Team following · Return to base',4)
+  }else if(near===wreck){
+   markers.push(wreck);stage=2;tell('Paw prints! Call out for a reply',4)
+  }else if(near===flare){
+   markers.push(flare);stage=Math.max(1,stage);tell('A note · Sled lost '+azimuth(bearing(wreck))+' of camp',4)
+  }
+  near=null
+ }
+ function drawCompass(target,delta){
+  ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,214,240)
+  const gold='#ffdc96'
+  if(expanded){
+   const pos=(X,D)=>[107+X*.72,109-(D-95)*.66]
+   ctx.strokeStyle='#94b5cd36';ctx.lineWidth=1
+   for(let i=0;i<9;i++){
+    ctx.beginPath();ctx.moveTo(25+i*20,11);ctx.lineTo(25+i*20,210)
+    ctx.moveTo(25,11+i*25);ctx.lineTo(186,11+i*25);ctx.stroke()
+   }
+   ctx.fillStyle='#52879f';ctx.beginPath();ctx.ellipse(...pos(40,105),22,31,0,0,PI*2);ctx.fill()
+   ctx.font='bold 10px system-ui';ctx.textAlign='center'
+   ctx.fillStyle=gold;ctx.fillText('N',107,10)
+   ctx.beginPath();ctx.strokeStyle='#b6d5db';ctx.lineWidth=1.6
+   journal.forEach(([X,D])=>ctx.lineTo(...pos(X,D)));ctx.stroke()
+   for(const [o,label] of [[homeBase,'Base'],[flare,'Flare'],[wreck,'Sled']]){
+    if(o===wreck&&stage<1)continue
+    const [u,w]=pos(o.X,o.D)
+    ctx.fillStyle=markers.includes(o)?'#a7dfcc':gold
+    ctx.beginPath();ctx.arc(u,w,3,0,7);ctx.fill();ctx.fillText(label,u,w+14)
+   }
+   ctx.fillStyle='#fff3d4';ctx.fillText('Tap to fold map',107,229)
+   ctx.save();ctx.translate(...pos(x,s));ctx.rotate(heading)
+   ctx.fillStyle='#ff7955';ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(6,6);ctx.lineTo(0,3);ctx.lineTo(-6,6);ctx.fill();ctx.restore()
+  }else{
+   ctx.save();ctx.translate(107,120)
+   for(let i=0;i<32;i++){
+    ctx.rotate(PI/16);ctx.strokeStyle=i%8?'#9db9d1':'#ffebc4';ctx.lineWidth=i%8?2:6
+    ctx.beginPath();ctx.moveTo(0,-91);ctx.lineTo(0,i%8?-83:-75);ctx.stroke()
+   }
+   ctx.rotate(delta);ctx.fillStyle=gold;ctx.beginPath();ctx.moveTo(0,-67);ctx.lineTo(32,43);ctx.lineTo(0,24);ctx.lineTo(-32,43);ctx.fill()
+   ctx.restore()
+  }
+ }
+ function update(dt){
+  const now=weatherTime.value
+  const active=mode==='running'&&!framing
+  compass.hidden=!active;call.hidden=!active||picked
+  const responding=reply>time
+  const target=picked?homeBase:responding||stage===2?survivor:stage===1?wreck:flare
+  const searching=stage===2&&!responding
+  const dist=range(target),delta=angleGap(bearing(target),heading)
+  routeLabel.textContent=picked?'Base camp':responding?'Howl':stage===2?'Search':stage?'Lost sled':'Red flare'
+  $('#meters').textContent=searching?'Listen':Math.ceil(dist)+' m'
+  $('#fill').style.width=(stage+1)*25+'%'
+  const last=journal.at(-1)
+  if(!last||Math.hypot(x-last[0],s-last[1])>2)journal.push([x,s])
+  if(active){
+   mileage+=v*dt
+   call.disabled=time-called<4
+   call.textContent=call.disabled?'Listening…':'Call out'
+   compass.lastChild.textContent=expanded?'':searching?'N':azimuth(bearing(target))
+   drawCompass(target,searching?-heading:delta)
+   near=(picked?[homeBase]:[survivor,wreck,flare]).find(o=>!markers.includes(o)&&Math.min(range(o),Math.hypot(o.X-trail.at(-1).x,o.D-trail.at(-1).d))<13)
+   const edge=abs(x)>89||abs(s-95)>129
+   const prompt=stopped?'Hold Haw or Gee to turn · Hike to go':searching?'Follow paw prints or call out':dist<29?'Brake near '+routeLabel.textContent:abs(delta)>.56?(delta<0?'← Haw':'Gee →')+'  ·  '+routeLabel.textContent:'Explore · Tap compass for map'
+   $('#cue').textContent=near?'':edge&&!picked?'Valley edge · Turn back':time<until?info:prompt
+   if(near){
+    deliveryBtn.hidden=false;deliveryBtn.disabled=!stopped
+    deliveryBtn.textContent=(stopped?'':'Brake · ')+(near===homeBase?'Bring everyone inside':near===survivor?'Help the musher':near===flare?'Read the note':'Inspect the sled')
+   }
+  }
+  storm=T.MathUtils.smoothstep(time,25,85)*(.72+.28*sin(time*.16))
+  scene.fog.far=139-storm*59
+  for(const layer of snowfall){
+   const density=layer.uniforms.density
+   density.base??=density.value;density.value=density.base*(1+1.36*storm)
+  }
+  flareLight.material.opacity=.68+.23*cos(11*now)
+  smoke.forEach((p,i)=>{
+   const u=(i/16+now*.22)%1
+   p.position.set(2.45+u*u*6,2.89+u*14,1.5+.58*sin(7*u+now))
+   p.material.opacity=.8*(1-u);p.scale.setScalar(2+5*u)
+  })
+  sleeve.rotation.z=-.66+.58*sin(now*4.5)
+  survivor.obj.rotation.y=Math.atan2(x-survivor.X,survivor.D-s)
+  mailRelay.visible=true
+  const atTeam=picked?follow(13):{x:survivor.X+2.3,d:survivor.D-2,a:PI*.5}
+  mailRelay.position.set(atTeam.x,surfaceHeight(atTeam.x,atTeam.d),-atTeam.d)
+  mailRelay.rotation.y=-PI/2-atTeam.a
+  teamClock+=picked?dt*v*1.45:0
+  relayDogs.forEach(({feet,dog},i)=>{
+   const f=teamClock+i*2,move=picked?Math.min(1,v/4):0
+   dog.position.y=.032*move*sin(f*2)
+   feet.forEach((foot,k)=>foot.rotation.z=(k?1:-1)*move*.57*sin(f))
+  })
+  if(picked){
+   person.position.set(atTeam.x-2.6*sin(atTeam.a),mailRelay.position.y+.14,-atTeam.d+2.6*cos(atTeam.a))
+   if(person.parent!==scene)scene.add(person)
+   person.rotation.y=PI-atTeam.a;sleeve.rotation.z=2.8
+  }else if(person.parent===scene){
+   survivor.obj.add(person);person.position.set(0,0,0);person.rotation.y=0
+  }
+ }
+ reset()
+ // A north-up field chart keeps all headings playable without WebGL.
+ function flatView(c,w,h){
+  c.fillStyle='#d3e2f1';c.fillRect(0,0,w,h)
+  const scale=Math.min(w/103,h/138)
+  c.save()
+  c.translate(w*.5,h*.52);c.scale(scale,scale);c.translate(-x,s)
+  c.fillStyle='#abc6dc';c.beginPath();c.ellipse(40,-105,31,48,0,0,7);c.fill()
+  c.strokeStyle='#8798ab';c.lineWidth=1;c.strokeRect(-101,-236,202,282)
+  c.beginPath();journal.forEach(([X,D])=>c.lineTo(X,-D));c.stroke()
+  for(const [o,label] of [[homeBase,'Base'],[flare,'Flare'],[wreck,'Sled'],[survivor,'Musher']]){
+   if(o===survivor&&picked||o!==homeBase&&o!==flare&&range(o)>41)continue
+   c.fillStyle='#9d371c';c.fillRect(o.X-1,-o.D-1,2,2)
+   c.font='bold 3px system-ui';c.textAlign='center';c.fillText(label,o.X,-o.D-3)
+  }
+  c.translate(x,-s);c.rotate(heading)
+  c.fillStyle='#173657';c.beginPath();c.moveTo(0,-9);c.lineTo(2,1);c.lineTo(-2,1);c.fill();c.restore()
+ }
+ return {reset,act,update,flatView}
+}
+
+const searchParty=rescueRun?makeSearchParty():null
 requestAnimationFrame(frame)

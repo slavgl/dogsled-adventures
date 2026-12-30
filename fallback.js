@@ -3,6 +3,7 @@ function softwareView(){
  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')
  function render(){
  const w=canvas.width,h=canvas.height,f=Math.min(h*.94,w*1.23),horizon=h*.31
+ if(rescueRun)return searchParty.flatView(ctx,w,h)
  ctx.drawImage(sky,0,0,w,h*.92)
  ctx.fillStyle='#dae6f8';ctx.fillRect(0,horizon,w,h)
  function point(X,Y,d){
@@ -28,16 +29,6 @@ function softwareView(){
   const A=courseX(s+d,1),B=courseX(s+d+1,1)
   for(const [r,l,color] of [[-3.1,3.1,iceAt(s+d,1)>.3?'#81b9dc':'#b5c9e6'],[-.63,-.55,'#809cbe'],[.55,.63,'#809cbe']])
    poly(color,point(A+r,0,d),point(A+l,0,d),point(B+l,0,d+1),point(B+r,0,d+1))
- }
- for(const o of obstacles)if(abs(o.d-s-d)<.45){
-  const cx=courseX(o.d,o.lane)
-  for(let i=0;i<9;i++){
-   const [X,Y,k]=point(cx+(.31+i*.41)*o.side,.08,d)
-   const h=(.19+.15*sin(i*5)**2+.032*i)*k
-   oval(o.kind==='Rockfall'?'#656f85':o.kind==='Broken ice'?'#559bbf':'#acbed9',X,Y,.53*k,h)
-   oval('#eef6ff',X,Y-.66*h,.48*k,h*.49)
-  }
-  stroke(point(cx+o.side,0,d),point(cx+o.side,1.2,d),Math.max(2,24/(d+3)),'#d04b22')
  }
  if(Math.abs(s+d-618)<.01){
  const [X,Y,k]=point(path(600),0,d)

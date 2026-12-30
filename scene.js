@@ -1,7 +1,8 @@
 const routeParams=new URLSearchParams(location.hash.includes('route=')?location.hash.slice(1):location.search)
-const routeID=['ridge','lake'].includes(routeParams.get('route'))?routeParams.get('route'):'mail'
+const routeID=['ridge','lake','rescue'].includes(routeParams.get('route'))?routeParams.get('route'):'mail'
+const rescueRun=routeID==='rescue'
 const ridgeRun=routeID==='ridge',lakeRun=routeID==='lake'
-const routeTitle=ridgeRun?'High Ridge':lakeRun?'Ice Lake':'The Last Mail Run'
+const routeTitle=rescueRun?'The Missing Musher':ridgeRun?'High Ridge':lakeRun?'Ice Lake':'The Last Mail Run'
 const skyClock={value:0}
 const T=THREE,scene=new T.Scene(),camera=new T.PerspectiveCamera(57,1,.06,3500)
 let renderer
@@ -665,6 +666,7 @@ function splitAt(d){
  return f?f.width*Math.pow(Math.max(0,sin(PI*(d-f.start)/(f.end-f.start))),1.26):0
 }
 function path(d){
+ if(rescueRun)return 0
  const q=Math.min(600,d)
  if(ridgeRun)return 8.9*sin(q*.053)-3.22*sin(q*.098)+6*sin(q*.023)
  if(lakeRun)return 11*sin(q*.031)-3.1*sin(q*.068)+2.6*sin(q*.047)
@@ -691,6 +693,7 @@ function courseX(d,lane){return path(d)+(lane?splitAt(d):0)}
 function driveX(d){const f=junction(d);return courseX(d,f&&f.chosen===Math.sign(f.width))}
 function driveY(d){const f=junction(d);return elevation(d)+(f&&f.chosen===Math.sign(f.width)?altRise(d):0)}
 function iceAt(d,lane){
+ if(rescueRun)return 0
  if(lakeRun)return lakeCover(d)
  const smooth=T.MathUtils.smoothstep
  return lane&&d<290?smooth(d,214,222)*(1-smooth(d,247,254)):1-smooth(abs(d-316),2.9,5.1)
@@ -799,6 +802,7 @@ const terrainDetail=(()=>{
 const pondX=path(187)-14
 const pondDistance=(x,d)=>Math.hypot((x-pondX)/10,(d-187)/15)
 function clearTrees(x,d){
+ if(rescueRun)return true
  const delta=x-path(d)
  if(lakeRun&&lakeCover(d)>.03&&abs(delta)<46+6*sin(d*.13))return true
  if(ridgeRun&&abs(delta)<39&&alpineFace(d,Math.sign(delta))<-.21)return true
@@ -822,6 +826,7 @@ const hills=lakeRun?[[250,269,289,1.85],[347,374,402,1.61],[548,572,597,1.33]]:
  [204,220,237,1.29],[237,276,316,5.78],[316,333,358,1.99],
  [404,428,451,2.71],[451,466,485,1.13],[503,552,596,6.53]]
 function elevation(d){
+ if(rescueRun)return 0
  for(const [start,peak,end,rise] of hills){
   if(d<start)break
   if(d<end){
@@ -836,6 +841,13 @@ function gradeAt(d,span=1){
 }
 function surfaceHeight(X,d){return elevation(d)+snowHeight(X,d)}
 function alignToSlope(obj,d,yaw){
+ if(rescueRun){
+  const X=obj.position.x,dx=sin(yaw)*.6,dz=cos(yaw)*.6
+  const pitch=surfaceHeight(X+dx,d+dz)-surfaceHeight(X-dx,d-dz)
+  const bank=surfaceHeight(X+dz,d-dx)-surfaceHeight(X-dz,d+dx)
+  obj.rotation.set(Math.atan(pitch/1.2),-yaw,Math.atan(bank/1.2),'YXZ')
+  return
+ }
  const slope=gradeAt(d)
  obj.rotation.set(Math.atan(slope*cos(yaw)),-yaw,-Math.atan(slope*sin(yaw)),'YXZ')
 }
@@ -907,7 +919,7 @@ function relief(d,r,side){
  }
  return y*(1-creek(d,side*r))-.7*creek(d,side*r)
 }
-const crossSection=[0,.19,.36,.422,.456,.50,.54,.588,.65,.84,1.15,1.52,1.86,2.16,2.46,2.73,3.04,3.36,3.69,4.02,4.38,4.78,...Array.from({length:38},(_,i)=>5.2+.44*i),25,32,43,58,80,112,155,192]
+const crossSection=rescueRun?Array.from({length:97},(_,i)=>2*i):[0,.19,.36,.422,.456,.50,.54,.588,.65,.84,1.15,1.52,1.86,2.16,2.46,2.73,3.04,3.36,3.69,4.02,4.38,4.78,...Array.from({length:38},(_,i)=>5.2+.44*i),25,32,43,58,80,112,155,192]
 const columns=crossSection.length*2-2,rowIndices=columns*6
 const points=[],uv=[],colors=[],depths=[]
 // Rows are half a metre apart. Leave a full fog distance at either end
@@ -917,6 +929,18 @@ for(let j=firstSnowRow;j<=lastSnowRow;j++){
  const d=j*.5,gap=splitAt(d)
  for(let i=0;i<=columns;i++){
   const q=i-columns/2,offset=Math.sign(q)*crossSection[abs(q)]
+  if(rescueRun){
+   const rim=Math.max(abs(offset)-103,abs(d-95)-148)
+   const hill=T.MathUtils.smoothstep(rim,-6,27)*(13+4*sin(.12*d+.14*offset)+2*cos(.36*d-.23*offset))
+   const rolls=1.1*sin(.069*d)*sin(.052*offset)+.47*sin(.117*offset+.075*d)+.22*cos(.19*d-.06*offset)
+   const inlet=Math.hypot((offset-40)/31,(d-105)/48)+.055*cos(d*.28)
+   const ice=1-T.MathUtils.smoothstep(inlet,.87,1.11)
+   points.push(offset,.002+hill+rolls*(1-ice)-.6*ice,-d)
+   uv.push(offset*.1,d*.1)
+   depths.push(1,offset,0,ice)
+   colors.push(.97,.95,1.04)
+   continue
+  }
   const other=offset-gap,second=abs(other)<abs(offset)
   const signed=second?other:offset,side=Math.sign(signed),r=abs(signed)
   const blend=gap?T.MathUtils.smoothstep((offset/gap-.5)*abs(gap),-Math.max(1,abs(gap)*.22),Math.max(1,abs(gap)*.22)):0
@@ -1244,9 +1268,9 @@ function snowHeight(X,d){
  const pos=trailGeo.attributes.position
  const a=j*(columns+1)+columns/2,b=a+columns+1
  const lateral=X-(pos.getX(a)*(1-t)+pos.getX(b)*t),r=abs(lateral)
- if(r<1.86)return 0
+ if(r<1.86&&!rescueRun)return 0
  const sign=Math.sign(lateral)
- let k=13
+ let k=rescueRun?1:13
  while(k<crossSection.length-1&&crossSection[k]<r)k++
  const w=T.MathUtils.clamp((r-crossSection[k-1])/(crossSection[k]-crossSection[k-1]),0,1)
  const u=a+k*sign,v=b+k*sign
@@ -1422,7 +1446,7 @@ for(let j=0;j<320;j++){
  inst(cards,firs[j%3===0?2:0],X,surfaceHeight(X,d)+h*.46-.095,-d,h*.64,h,1)
  shadeUnderTree(X,d,h*1.35)
 }
-for(let s=12;s<600;s+=20)for(let a of [-1,1]){
+for(let s=12;!rescueRun&&s<600;s+=20)for(let a of [-1,1]){
  let x=path(s)+a*4.85
  if(abs(x-path(s)-splitAt(s))<4.6)continue
  let baseY=surfaceHeight(x,s)-.12
@@ -1437,6 +1461,21 @@ for(let i=0;i<850;i++){
  let d=rand()*780-95,side=rand()<.5?-1:1,X=path(d)+side*(8+rand()*31),h=3+rand()*6
  if(clearTrees(X,d)||d<65&&abs(X-path(d))<14)continue
  inst(cards,firs[i%3],X,surfaceHeight(X,d)+h*.475-.14,-d,h*.53,h,1)
+}
+// Stands of spruce with open lanes between them, and a dense outer rim.
+if(rescueRun){
+ const stands=[[-28,23],[46,32],[5,57],[-87,88],[-36,121],[86,137],[0,163],[-84,181],[69,211],[23,226],[-56,-24],[68,-17]]
+ for(let i=0;i<790;i++){
+  const [a,b]=stands[i%stands.length]
+  let X=a+(rand()+rand()-1)*22,d=b+(rand()+rand()-1)*24
+  if(i>245){
+   if(i%2){X=(i%4===1?1:-1)*(106+rand()*13);d=rand()*325-65}
+   else{X=rand()*235-117;d=i%4===0?-53-rand()*12:243+rand()*14}
+  }
+  const h=3+9*rand()
+  inst(cards,firs[i%6],X,surfaceHeight(X,d)+h*.485,-d,h*.51,h,1)
+  if(i<246)shadeUnderTree(X,d,h*.68)
+ }
 }
 for(let {geo,color,items} of Object.values(batches)){
  let mesh=new T.InstancedMesh(geo,color.isMaterial?color:new T.MeshLambertMaterial({color,flatShading:false}),items.length)

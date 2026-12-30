@@ -71,7 +71,7 @@
  })
 })()
 </script>
-<meta name="release" content="1C1906344D46FB2F"><title>The Last Mail Run</title>
+<meta name="release" content="D8BEE077670D68B0"><title>The Last Mail Run</title>
 
 
 <style>
@@ -179,6 +179,20 @@ button:active,button.on{background:#ffcf8f;color:var(--ink);transform:translateY
 #routeBack{border-radius:20px;font:600 12px system-ui;padding:9px 15px}
 section:has(#routes:not([hidden])){gap:10px}
 @media(max-height:510px){#routes button{width:clamp(80px,13vw,102px);font-size:13px}#routes{grid-row:1}#routes small{font-size:8px}}
+#sighting{position:fixed;top:max(15%,88px);left:50%;transform:translateX(-50%);padding:8px 16px;border:1px solid #ffe6b459;border-radius:16px;background:#112439df;color:#fff6e7;pointer-events:none;white-space:nowrap;text-align:center;font:italic bold clamp(14px,4vw,18px) Georgia}
+#sighting:before{display:block;content:attr(data-label);font:700 9px system-ui;text-transform:uppercase;letter-spacing:1.6px;color:#ffda94;margin-bottom:3px}
+@media(max-height:510px){#sighting{top:54px;padding:5px 12px}}
+#routes button{width:clamp(70px,22vw,111px);font-size:clamp(11px,3.48vw,16px);white-space:nowrap}
+#routes small{letter-spacing:.3px}
+#routes [data-route=rescue][aria-pressed=true]{background:#ffbf92;color:#452313}
+@media(max-width:370px){#routes button{font-size:12px}#routes small{font-size:8px}}
+#compass,#callDogs{position:fixed;left:50%;transform:translateX(-50%);border:1px solid #ffe3ac77;background:#10243ee0;color:#ffdf9e;font:700 11px system-ui;z-index:4}
+#compass{top:max(72px,11%);border-radius:50%;width:61px;height:61px;padding:0}
+#compass canvas{display:block;width:100%;height:100%}
+#compass span{position:absolute;top:100%;left:50%;transform:translate(-50%,-3px);text-shadow:0 1px 4px #07101e}
+#compass.chart{width:214px;height:240px;border-radius:18px;background:#0d2037f7;z-index:6}
+#callDogs{top:calc(max(72px,11%) + 78px);border-radius:22px;padding:8px 14px;color:#fff2d9}
+@media(max-height:510px){#compass{top:54px}#callDogs{left:29%;top:65px}}
 </style>
 <header><div>
 <svg id="stamp" viewBox="0 0 48 48" stroke-width="1.5"><circle cx="24" cy="24" r="22"/><circle cx="24" cy="24" r="19" stroke-dasharray="1 3"/><path d="M9 30l9-14 5 7 5-11 11 18H9m9-14 1 9-4-4m13-9 2 10-5-3M14 34h20m-14 4h8"/></svg>
@@ -203,7 +217,7 @@ section:has(#routes:not([hidden])){gap:10px}
 <button id="pan" aria-pressed="false">Orbit shot</button>
 <div id="forkGuide" hidden></div><div id="photoHelp">Drag to orbit · Pinch or scroll to zoom</div><button id="snap" hidden>Save photo ↓</button>
 <button hidden id="delivery"></button><div hidden id="dogName"></div>
-<section><div id="routes" role="group" aria-label="Choose your route"><button data-route="mail">Mail Run<small>Two forks</small></button><button data-route="ridge">High Ridge<small>Steep climbs</small></button><button data-route="lake">Ice Lake<small>Fast ice</small></button></div><div id="daylight" hidden><button id="sunset" aria-pressed="true"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="4"/><path d="M1 10h2m14 0h2M10 1v2m0 14v2M4 4l1 1m10 10 1 1M4 16l1-1M15 5l1-1"/></svg>Sunset</button><button id="aurora" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M15 14A8 8 0 0 1 7 3a8 8 0 1 0 8 11ZM15 2v6m-3-3h6"/></svg>Aurora</button></div><div hidden id="postmarks" aria-label="Delivery record">
+<section><div id="routes" role="group" aria-label="Choose your route"><button data-route="rescue">Rescue<small>Open valley</small></button><button data-route="mail">Mail Run<small>Two forks</small></button><button data-route="ridge">High Ridge<small>Steep climbs</small></button><button data-route="lake">Ice Lake<small>Fast ice</small></button></div><div id="daylight" hidden><button id="sunset" aria-pressed="true"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="4"/><path d="M1 10h2m14 0h2M10 1v2m0 14v2M4 4l1 1m10 10 1 1M4 16l1-1M15 5l1-1"/></svg>Sunset</button><button id="aurora" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M15 14A8 8 0 0 1 7 3a8 8 0 1 0 8 11ZM15 2v6m-3-3h6"/></svg>Aurora</button></div><div hidden id="postmarks" aria-label="Delivery record">
 <div><svg viewBox="0 0 64 40"><path d="M2 23 19 6l11 10 8-11 22 18M12 13l6 2 4-3 6 6m4-5 6 3 5-4m-21 9 10-7 11 7m-18-2v9h14v-9M4 28h56M8 32h22m4 0h16m-30 4h20"/></svg>Otter Lake</div>
 <div><svg viewBox="0 0 64 40"><path d="M4 29 15 18l6 6 4-3m15 3 9-8 12 13M2 33h60M11 12l37-4 3-5h3l-1 9-18 4-12 12h-5l7-11-14-1Q5 15 11 12ZM24 10l-6-6h5l10 6"/></svg>Airstrip</div>
 <div><svg viewBox="0 0 64 40"><path d="M3 34h58M14 19l18-14 18 14-3 2L32 10 17 21ZM18 21v13h28V21M28 34V22h8v12M42 13V5h4v11M21 23h4v4h-4Zm18 0h4v4h-4ZM8 34V12l-5 9h10l-5-9M5 21l-4 7h13l-4-7m46 13V14l-5 9h10l-5-9m-3 9-3 6h12l-3-6"/></svg>Birch Lodge</div>
@@ -212,7 +226,7 @@ section:has(#routes:not([hidden])){gap:10px}
 window.onerror=function(message){document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
 document.getElementById('go').textContent='Loading trail…'
 </script>
-<script src="fallback.js?v=21329BF644"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=2F1BC3637A"></script><script src="run.js?v=B2CFDCA938"></script><script src="journey.js?v=2231726E66"></script></html>
+<script src="fallback.js?v=26469473AE"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=93EFA606B0"></script><script src="run.js?v=7BC973FC55"></script><script src="journey.js?v=1B253F5472"></script></html>
 
 
 
