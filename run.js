@@ -203,6 +203,9 @@ function line(i,a,b,dt){
 const iceTips=new T.Color(0xe3efff)
 function pelt(parent,profile,fur,brush=false,ruffed=false){
  const points=[],colors=[],idx=[],hairs=[],shades=[],norms=[],rows=30,cols=26
+ const dogIndex=dogs.length
+ const bibHeight=[-.09,.26,.08,-.16,-.07,.29][dogIndex]
+ const brushTip=[.61,.43,.67,.51,.66,.37][dogIndex]
  const dark=new T.Color(fur),light=new T.Color(0xf6f6f2)
  function surface(t,a){
   let u=Math.min(profile.length-1.00001,t*(profile.length-1)),i=Math.floor(u),f=u-i
@@ -214,7 +217,13 @@ function pelt(parent,profile,fur,brush=false,ruffed=false){
   const mantle=dogs.length*.81
   const mask=sin(a)+.071*sin(12*t+mantle)+.092*cos(a*5+t*9)+.053*sin(29*t+mantle)
   const shoulder=.16*Math.exp(-((t-.17)**2)*160),breeches=-.23*Math.exp(-((t-.81)**2)*89)
-  let m=brush?clamp01((t-.535)*7-.17*sin(a*4)-.22*sin(a)):T.MathUtils.smoothstep(-.032-mask+shoulder+breeches,-.31,.53)
+  let m=brush?clamp01((t-brushTip)*7-.17*sin(a*4)-.22*sin(a)):T.MathUtils.smoothstep(bibHeight-mask+shoulder+breeches,-.31,.53)
+  if(!brush&&!ruffed){
+   const collar=Math.exp(-(((t-.26-.053*cos(a))/.071)**2))
+   const saddle=Math.exp(-((t-.54)**2)*23)*Math.max(0,sin(a))
+   m=Math.max(m,collar*[.12,.78,.38,.03,.23,.93][dogIndex])
+   m=Math.max(m,saddle*[.03,.1,.18,.01,.04,.28][dogIndex])
+  }
   const grad=dark.clone()
   const silver=.14*(1-Math.max(0,sin(a)))+.016*(1+sin(a*9+17*t))
   grad.lerp(new T.Color(0x97a2b6),silver).lerp(light,m)
@@ -923,7 +932,7 @@ function huskyHead(body,index,fur){
    part(head,0x76675f,side*(.078+.002*a-.003*row),-.057-.014*row+.003*a,-.331+.018*a+.009*row,.0026,.0026,.0026,oval)
   }
   const ear=group(head,side*.119,.125,.018)
-  ear.scale.y=1.209+.072*sin(index*3.1+side*.25)
+  ear.scale.y=[1.135,1.24,1.17,1.26,1.13,1.235][index]+.025*side
   huskyEar(ear,side,cap,vary)
   ears.push(ear)
   part(head,cream.getHex(),side*.134,-.009,.014,.092,.137,.204,oval).rotation.z=side*.45
@@ -991,12 +1000,12 @@ function rigBack(body,brush=false){
  return pieces
 }
 for(let i=0;i<6;i++){
- let root=group(scene),body=group(root,0,.61,0),legs=[],fur=[0x242a35,0x747f8e,0x566374,0x181c25,0x353b49,0x8996a4][i]
+ let root=group(scene),body=group(root,0,.61,0),legs=[],fur=[0x171b25,0x99a4b1,0x736965,0x10151f,0x354253,0xb2b9c3][i]
  shadow(root,1.02,1.66,.47)
 
  // Cross sections from breastbone to tail. Keep the topline almost
  // level behind the withers and draw the flank up behind the last rib.
- const stock=[1.035,1.01,.98,1.025,.955,.975][i]
+ const stock=[1.076,.985,.95,1.05,.933,.993][i]
  const rib=[
   [-.566,.036,.001,.002],[-.529,.048,.109,.134],
   [-.46,.067,.166,.212],[-.37,.059,.193,.249],
@@ -1040,6 +1049,8 @@ for(let i=0;i<6;i++){
  const tug=group(body,0,.104,.47)
  part(tug,brass,0,0,0,1,1,1,new T.TorusGeometry(.023,.005,6,12)).rotation.x=PI/2
  let tail=group(body,0,.063,.409)
+ const plume=[1.06,.9,1.15,.98,1.08,.91][i]
+ tail.scale.set(plume,plume,[.96,1.04,1.03,.92,1.07,.94][i])
  pelt(tail,[[0,0,.048,.047],[.066,.054,.074,.079],[.15,.116,.081,.09],[.236,.15,.098,.097],[.34,.157,.086,.089],[.446,.133,.062,.066],[.523,.096,.026,.035],[.564,.071,.002,.002]],fur,true)
  batchParts(body);batchParts(head)
  
@@ -1228,7 +1239,7 @@ function beam(parent,color,from,to,width,depth=width){
  return obj
 }
 const bark=0x503330,antler=0xb59871,snowWhite=0xf2f5ff,lakeRed=0xb72d1b
-const bull=landmark(68,path(68)+6,.22)
+const bull=landmark(68,path(68)+6,snowHeight(path(68)+6,68)+.09)
 bull.rotation.y=.35
 part(bull,bark,0,1.45,0,2.04,1.09,.79,ball)
 part(bull,0x36272a,-.45,1.83,0,1.14,.62,.77,ball)
@@ -1466,6 +1477,8 @@ function setMode(m){
  if(master)master.gain.setTargetAtTime(0,audio.currentTime,.05)
  muteButton.hidden=m==='running'
  $('#restart').hidden=m!=='paused'
+ $('#routes').hidden=true
+ $('#routeBack').hidden=m!=='done'&&m!=='paused'
 }
 function command(key){
  if(mode!=='running')return
@@ -1488,6 +1501,21 @@ go.onclick=()=>{
  setMode('running')
  try{sound()}catch(e){master=null;audio=null;console.warn('Sound unavailable',e)}
 }
+$('h1').textContent=routeTitle
+let skyPicked=routeParams.has("explicit")
+function switchRoute(id){
+ const next=new URL(location.href)
+ next.hash=new URLSearchParams({route:id,sky:id===routeID||skyPicked?skyMode:id==='lake'?'aurora':'sunset'}).toString()
+ if(skyPicked)next.hash+='&explicit=1'
+ go.disabled=true;go.textContent='Loading trail…'
+ history.replaceState(null,'',next.href)
+ location.reload()
+}
+for(const b of $('#routes').children){
+ b.setAttribute('aria-pressed',String(b.dataset.route===routeID))
+ b.onclick=()=>{if(b.dataset.route!==routeID)switchRoute(b.dataset.route)}
+}
+$('#routeBack').onclick=()=>switchRoute(routeID)
 $('#restart').onclick=()=>{mode='done';go.onclick()}
 pause.onclick=()=>setMode('paused')
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='running')pause.onclick()})
@@ -1587,12 +1615,13 @@ cameraButton.onclick=()=>{
 let trail,heading,lean=0,turnRate=0,viewYaw=0,viewRoll=0
 // The player's heading is never corrected to a centreline. A fork locks
 // once the two drivable envelopes separate, and unlocks at the merge.
-const obstacles=[
- [91,0,1,'Drift'],[125,0,-1,'Log'],[235,1,-1,'Broken ice'],
- [248,0,1,'Log'],[274,0,-1,'Drift'],[337,0,1,'Drift'],
- [442,0,-1,'Rockfall'],[444,1,1,'Drift'],[547,0,-1,'Log'],[572,0,1,'Drift']
-].map(([d,lane,side,kind])=>({d,lane,side,kind,hit:false}))
-const corners=[61,111,224,261,322,429,463,535,566]
+const obstacles=(lakeRun?[[82,0,1,'Broken ice'],[139,0,-1,'Drift'],[231,0,-1,'Broken ice'],[304,0,1,'Broken ice'],[436,0,-1,'Drift'],[531,0,1,'Broken ice']]:
+ ridgeRun?[[64,0,-1,'Rockfall'],[122,0,1,'Drift'],[249,0,-1,'Drift'],[322,0,1,'Rockfall'],[457,0,-1,'Drift'],[561,0,1,'Drift']]:[
+ [91,0,1,'Drift'],[235,1,-1,'Broken ice'],
+ [274,0,-1,'Drift'],[337,0,1,'Drift'],
+ [442,0,-1,'Rockfall'],[444,1,1,'Drift'],[572,0,1,'Drift']
+]).map(([d,lane,side,kind])=>({d,lane,side,kind,hit:false}))
+const corners=ridgeRun?[39,79,122,166,216,270,315,366,427,478,533,575]:lakeRun?[61,125,208,248,321,416,470,538]:[61,111,224,261,322,429,463,535,566]
 let roughAt=-20,tipTimer=0,foxBrake=false,slip=0,rollRisk=0,impactKick=0,cleanTurns=0,turnIndex=0,dirty=false,feedback='',expires=0
 function pulse(ms){
  if(!reduceMotion&&navigator.vibrate&&navigator.userActivation?.hasBeenActive)navigator.vibrate(ms)
@@ -1657,8 +1686,8 @@ function trailCue(front,returning){
  if(rollRisk>.62)return 'Brake  ·  Sled tipping'
  if(abs(off)>2.55)return 'Deep snow'
  if(time<expires)return feedback
- if(d>420&&d<464&&!ridingLane(d))return 'Narrow gorge  ·  Hold your line'
- if(iceAt(d,ridingLane(d))>.5)return 'Ice  ·  Brake early'
+ if(routeID==='mail'&&d>420&&d<464&&!ridingLane(d))return 'Narrow gorge  ·  Hold your line'
+ if(iceAt(d,ridingLane(d))>.5&&(!lakeRun||d<34||abs(slip)>.126))return 'Ice  ·  Brake early'
  return ''
 }
 function resetTrail(){
@@ -1761,7 +1790,7 @@ function frame(now){
  const drag=rollRisk*rollRisk*7+impactKick*2
  let target=brake?0:keys.ArrowUp?cruise:driving?(launch?5.9:6.8)-1.32*gravity:0
  // A command changes pace, never direction. Runners drag more in loose snow.
- const tight=(1-ridingLane(leader.d))*T.MathUtils.smoothstep(leader.d,416,429)*(1-T.MathUtils.smoothstep(leader.d,454,469))
+ const tight=Number(routeID==="mail")*(1-ridingLane(leader.d))*T.MathUtils.smoothstep(leader.d,416,429)*(1-T.MathUtils.smoothstep(leader.d,454,469))
  const loose=T.MathUtils.smoothstep(edge,2.14-.94*tight,3.44-.58*tight)
  target=Math.min(target,cruise+(2.35-cruise)*loose,Math.max(.24,Math.sqrt(6.3*(600-s))))
  if(towardBank>.015&&edge>1.55){
@@ -1769,7 +1798,7 @@ function frame(now){
   target=Math.min(target,Math.sqrt(room*10))
   if(room<.035)target=0
  }
- const iceGrip=1-.41*ice
+ const iceGrip=1-(lakeRun?.35:.41)*ice
  const coasting=!driving&&!brake&&edge<2.55&&v>.25&&v*v<6.3*(600-s)
  if(coasting){
   v=Math.max(0,v-dt*((1.02+.14*v)*iceGrip+gravity+loose*2.35+drag))
@@ -1843,7 +1872,7 @@ function frame(now){
  dog.speed+=(pace-dog.speed)*(1-Math.exp(-dt*8))
  const walking=1-T.MathUtils.smoothstep(dog.speed,1.34,3.1)
  const walkRate=Math.min(pace/(1.52-.46*walking),1.55+pace*.084)
- const rate=walkRate*dog.shape[3]*(1+.026*sin(clock*1.6+i*.93))
+ const rate=walkRate*dog.shape[3]*(1+.039*sin(clock*(1.27+.087*i)+i*.93))
  if(mode==='running')dog.steps+=dt*2*PI*rate
  const p=dog.steps
  const relaxed=1-stride,rest=sin(clock*(1.55+.083*i)+i)
@@ -1896,7 +1925,7 @@ function frame(now){
  tail.position.set(.033*hip-.02*twist,.063-.012*flex,.409-.071*flex)
  dog.tug.position.set(.035*hip+.043*twist,.104-.014*flex,.47-.071*flex)
  tail.rotation.y=(.105+relaxed*.325+glance*.28)*sin(clock*(2.1+.24*i)+i)+.13*sin(p-1.34)*stride*side+side*(.21-.13*stride)-.19*hip
- tail.rotation.x=-.04+dog.shape[4]*.47+.21*stride+.18*sin(p-1.47)*stride+.115*cos(clock*2.5+i)-.31*body.rotation.x
+ tail.rotation.x=[.04,-.31,.13,-.17,-.15,.22][i]+dog.shape[4]*.39+.21*stride+.18*sin(p-1.47)*stride+.115*cos(clock*2.5+i)-.31*body.rotation.x
  // The plume trails pelvic roll and follows through as the dog turns.
  for(const mesh of dog.brushMeshes){
   mesh.morphTargetInfluences[0]=stride*.62*cos(p-1.49)+.24*rest
@@ -2091,6 +2120,7 @@ function frame(now){
  const skyRoom=1-scene.background.repeat.x
  scene.background.offset.x=skyRoom*clamp(.46+.39*(camA-.2),0,1)
  if(mode!=='paused')weatherTime.value+=dt
+ skyClock.value+=framing?0:cameraDt*(reduceMotion?.28:1)
  powder.visible=mode!=='ready'
 
  if(mode==='running'&&v>.1){
@@ -2125,7 +2155,7 @@ function frame(now){
  if(abs(flakes[i])>22)flakes[i]*=-.985
  }
 
- for(let {obj,d} of landmarks)obj.visible=d>s-(freeLook?120:24)&&d<s+116
+ for(let {obj,d} of landmarks)obj.visible=d>s-(freeLook?120:24)&&d<s+139
  animateTrain(dt)
  neck.rotation.z=.28+.37*sin(weatherTime.value*.79)+.22*cos(weatherTime.value*.56)
  neck.rotation.y=.24+.37*sin(weatherTime.value*.63)
@@ -2153,7 +2183,7 @@ function frame(now){
 }
 
 
-if(renderer.isWebGLRenderer)hint.innerHTML='Hold Hike · Steer with Haw and Gee<br>Choose a trail at each fork · Brake at both posts'
+hint.innerHTML=ridgeRun?'Climb the switchbacks · Brake before bends':lakeRun?'Follow the lanterns · Brake early on ice':'Steer at both forks · Brake at both posts'
 go.textContent='Start run →'
 go.disabled=false
 window.onerror=null

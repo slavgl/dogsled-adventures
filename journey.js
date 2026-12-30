@@ -3,8 +3,9 @@ const photoBtn=$('#photo'),snapBtn=$('#snap'),deliveryBtn=$('#delivery'),dogName
 let framing=false,photoReturn,photoTimer,petTap,petUntil=0
 if(renderer.isWebGLRenderer){
  $('#daylight').hidden=photoBtn.hidden=false
+ for(const b of $('#daylight').children)b.setAttribute('aria-pressed',String(b.id===skyMode))
  for(const b of $('#daylight').children)b.onclick=()=>{
-  skyMode=b.id
+  skyPicked=true;skyMode=b.id
   for(const option of $('#daylight').children)option.setAttribute('aria-pressed',String(option===b))
  }
 }
@@ -78,7 +79,7 @@ function lantern(parent,x,y,z){
  glow.scale.setScalar(1.75);lamp.add(glow);lanterns.push(glow)
 }
 function postBox(name,d,side){
- const post=landmark(d,path(d)+side*4.14)
+ const post=landmark(d,path(d)+side*4.14,snowHeight(path(d)+side*4.14,d)-.04)
  post.rotation.y=-side*.52
  part(post,0x764b33,0,1.15,0,.18,2.65,.18)
  part(post,0x533328,0,2.36,.22,.14,.11,.75)
@@ -132,13 +133,13 @@ function finishJourney(){
   el.setAttribute('aria-label',el.textContent+(success?' delivered':' missed'))
  })
  try{
-  const best=Number(localStorage.getItem('yukon-time-'+count))||Infinity
+  const best=Number(localStorage.getItem('yukon-time-'+routeID+'-'+count)||(routeID==='mail'?localStorage.getItem('yukon-time-'+count):null))||Infinity
   if(time<best){
-   localStorage.setItem('yukon-time-'+count,String(time))
+   localStorage.setItem('yukon-time-'+routeID+'-'+count,String(time))
    if(best!==Infinity)result+=' · New best'
   }else result+=' · Best '+format(best)
  }catch{}
- const routeNames=junctions.map(f=>f.chosen<0?f.left:f.right)
+ const routeNames=routeID!=='mail'?[routeTitle]:junctions.map(f=>f.chosen<0?f.left:f.right)
  result+='<br><span class="routeResult">'+routeNames.join('  ·  ')+'  ·  '+cleanTurns+' clean turn'+(cleanTurns===1?'':'s')+'</span>'
  hint.innerHTML='<strong>'+(count===3?'All mail delivered':'Welcome to Birch Lodge')+'</strong>'+result
 }
@@ -181,7 +182,7 @@ function updateJourney(dt){
  if(!hit&&!activePost&&abs(leadOffset())>3.48)return
  $('#cue').textContent=''
  deliveryBtn.hidden=false;deliveryBtn.disabled=!activePost
- deliveryBtn.textContent=hit?'✓  Delivered to '+lastPost.name:activePost?'Deliver to '+next.name+'  →':next.name+'  ·  '+(gap<=15?'Brake to stop':v===0?'Hike '+Math.ceil(gap-12)+' m':gap<11+v*v/11?'Brake now':Math.ceil(gap)+' m')
+ deliveryBtn.textContent=hit?'✓  Delivered to '+lastPost.name:activePost?'Deliver to '+next.name+'  →':next.name+'  ·  '+(gap<=15?'Brake to stop':v===0?'Hike '+Math.ceil(gap-12)+' m':gap<11+v*v/(lakeRun?6.6:11)?'Brake now':Math.ceil(gap)+' m')
 }
 // Wind drives the ice-fishing flag. The edge sewn to the pole stays anchored.
 const signalLights=[]
@@ -391,7 +392,7 @@ neck.add(moosePuff)
 function weather(dt,now){
  const lakeWind=Math.exp(-((s-178)**2)/2200)
  const breeze=.5+.5*sin(now*.78+sin(now*.421))
- gust.value=(.19+.7*lakeWind+.19*(1-cos(s*.057)))*breeze
+ gust.value=(ridgeRun?.62+.59*breeze:(.19+.7*lakeWind+.19*(1-cos(s*.057)))*breeze)
  windShift.value+=dt*gust.value*2.37
  for(let i=0;i<spindrift.length;i++){
   const mist=spindrift[i],period=3.3+i%4*.58
@@ -504,6 +505,7 @@ frozenWall.onBeforeCompile=shader=>{
 }
 const twigGeo=new T.SphereGeometry(.5,6,3)
 for(const [d,r,h] of [[18,-5.7,5.3],[44,6,7],[76,5.7,5],[118,5.5,5],[148,-6,7],[201,6,6],[269,5.9,7],[302,-5.9,5],[331,-6,6],[365,6,7],[406,-6,4],[478,-6,6],[516,-6,7],[570,6,6]]){
+ if(lakeRun&&lakeCover(d)>.18)continue
  const fir=roadside(d,r),boughs=group(fir)
  part(fir,0x503d31,0,h*.43,0,.35,h*1.24,.35,cone)
  for(let k=0;k<6;k++){
@@ -536,6 +538,7 @@ for(const [d,r,h] of [[18,-5.7,5.3],[44,6,7],[76,5.7,5],[118,5.5,5],[148,-6,7],[
  }
 }
 for(const [d,r] of [[54,-5.7],[128,5.5],[219,5.4],[327,6.1],[506,-5.3],[581,-5.7]]){
+ if(lakeRun)continue
  const log=roadside(d,r)
  const dir=Math.sign(r)
  beam(log,bark,[0,.12,0],[dir*2.5,.57,-1.98],.41,.38)
@@ -546,7 +549,7 @@ for(const [d,r] of [[54,-5.7],[128,5.5],[219,5.4],[327,6.1],[506,-5.3],[581,-5.7
 }
 // Frozen cascade on the shaded face of the pass.
 const cascade=landmark(435,path(435))
-for(let k=0;k<56;k++){
+for(let k=0;!lakeRun&&k<56;k++){
  const z=(k-28)*.16,at=435-z
  const offset=-(6.16+.51*cos(k*.39)+.48*sin(k*1.84))
  const X=path(at)+offset,baseY=surfaceHeight(X,at)-elevation(435)
@@ -584,7 +587,7 @@ lantern(camp,-1.48,1.14,1.99)
 part(camp,trim,-1.48,.33,1.99,.085,1.61,.085)
 for(let i=0;i<6;i++)part(camp,bark,1.48+.21*(i%3),.08+.2*Math.floor(i/3),1.92,.2,.2,.89,new T.CylinderGeometry(.5,.5,1,8).rotateX(PI/2))
 finishScenery(camp)
-for(const [d,r,label] of [[29,4.1,'OTTER LAKE'],[306,4.2,'ICE CROSSING'],[512,4.2,'BIRCH LODGE']]){
+for(const [d,r,label] of [[29,4.1,'OTTER LAKE'],[306,4.2,ridgeRun?'SUMMIT':'ICE CROSSING'],[512,4.2,'BIRCH LODGE']]){
  const post=roadside(d,r)
  post.rotation.y=-Math.sign(r)*.49
  part(post,trim,0,.79,0,.155,2,.145)
@@ -656,11 +659,6 @@ for(const obstacle of obstacles){
   part(mound,tint,side*r,y+.04,z,1.01,a*1.26,1.02+sin(j)**2,twigGeo).rotation.z=.19*sin(j)
   part(mound,snowWhite,side*r,y+a*.48,z,.92,.22,.89,twigGeo)
  }
- if(kind==='Log'){
-  beam(mound,bark,[side*.59,.26,.35],[side*4,.55,-.17],.31)
-  beam(mound,cap,[side*.59,.433,.35],[side*4,.723,-.17],.112,.34)
-  for(let j=0;j<4;j++)beam(mound,trim,[side*(1.3+j*.62),.41,0],[side*(1.1+j*.63),.68+.23*sin(j)**2,.06],.073)
- }
  const r=side*1.12
  part(mound,trim,r,.62,0,.056,1.29,.056)
  for(let j=0;j<4;j++)part(mound,j%2?0xf29b2d:0x45281c,r,.81+.136*j,0,.14,.137,.14)
@@ -668,8 +666,8 @@ for(const obstacle of obstacles){
  finishScenery(mound)
 }
 // A snow fence marks the exposed edge of the high trail.
-for(let d=425;d<455;d+=3){
- const a=courseX(d,1)+3.48,b=courseX(d+3,1)+3.48
+for(let d=425;!lakeRun&&d<455;d+=3){
+ const a=courseX(d,1)+4.48,b=courseX(d+3,1)+4.48
  const fence=roadside(d,a-path(d))
  const rise=surfaceHeight(b,d+3)-fence.position.y
  part(fence,cedar,0,.48,0,.138,1.41,.138)
@@ -688,7 +686,7 @@ for(let i=0;i<coords.count;i++){
 }
 stones.computeVertexNormals()
 stones.setIndex(Array.from({length:coords.count},(_,i)=>i))
-for(const d of [425,431,450,456]){
+for(const d of routeID==='mail'?[425,431,450,456]:[]){
  for(const side of [-1,1]){
   const ledge=roadside(d,side*4.18)
   for(let i=0;i<9;i++){
@@ -770,11 +768,114 @@ const valleyHaze=[91,172,221,320,538,598].map((d,i)=>{
  veil.scale.set(54,4.7+i%3,1);scene.add(veil)
  return {veil,d}
 })
+// Ice road beacons and the old harbour light. Each post sits on the
+// actual surface, with a streak of light along the polished ice.
+const lifts=[],windsocks=[],harbour=[]
+if(lakeRun){
+ lake.visible=false
+ for(let d=12;d<550;d+=20){
+  if(lakeCover(d)<.45)continue
+  const side=cos(d*.031)>0?-1:1
+  const lamp=roadside(d,side*4.85)
+  lantern(lamp,0,1.15,0)
+  const streak=new T.Mesh(shadowPlane,new T.MeshBasicMaterial({map:soft,color:0xff963c,transparent:true,opacity:.56,blending:T.AdditiveBlending,depthWrite:false}))
+  streak.position.set(0,.032,1.6);streak.scale.set(.79,1,4.2)
+  lamp.add(streak)
+  finishScenery(lamp.children[0])
+ }
+ for(const [d,side] of [[54,1],[109,-1],[215,1],[269,-1],[311,1],[436,1],[505,-1]]){
+  const island=roadside(d,side*(15+3*sin(d)))
+  for(let j=0;j<11;j++){
+   const w=1.4+1.6*sin(j+d)**2,X=sin(j*1.9)*2.74,Z=cos(j*2.7)*3
+   part(island,0x354862,X,-.1,Z,w*1.3,w,w,stones).rotation.y=j
+   part(island,snowWhite,X,w*.33,Z,w*1.44,.64,w*1.22,ball)
+  }
+  part(island,cap,0,.33,0,7.7,1.32,7.2,ball)
+  if(d===54||d===269||d===505){
+   for(let j=0;j<6;j++){
+    const radius=1.42-.109*j
+    part(island,j%2?0xb33d28:0xffefd6,0,1.4+j*1.11,0,1,1,1,new T.CylinderGeometry(radius-.11,radius,1.12,12))
+   }
+   const iron=0x34303a
+   for(const y of [7.48,8.91])part(island,iron,0,y,0,1,1,1,new T.CylinderGeometry(1.43,1.46,.18,16))
+   part(island,iron,0,9.54,0,3.13,1.18,3.13,cone)
+   part(island,cap,0,9.76,0,2.84,1.09,2.84,cone)
+   for(let j=0;j<8;j++)part(island,iron,.92*cos(j*PI/4),8.2,.92*sin(j*PI/4),.092,1.56,.092)
+   const glass=part(island,0xffba51,0,8.21,0,1.42,1.27,1.42,new T.CylinderGeometry(.5,.5,1,12))
+   glass.material.emissive.setHex(0xffad47)
+   const light=new T.Sprite(new T.SpriteMaterial({color:0xffb853,map:soft,depthWrite:false,transparent:true,blending:T.AdditiveBlending}))
+   light.position.set(0,8.21,1.1);light.scale.setScalar(7.6);island.add(light);harbour.push(light)
+  }else{
+   for(let j=0;j<3;j++){
+    const tree=new T.Mesh(cards,needles[j])
+    tree.rotation.y=-side*.48;tree.position.set(j*1.7-1.7,3.45+.67*j,j-1)
+    tree.scale.set(3+j*.54,5.84+1.34*j,1);island.add(tree)
+   }
+  }
+  finishScenery(island)
+ }
+}
+if(ridgeRun){
+ for(const d of [59,241,461]){
+  const lift=landmark(d,path(d))
+  const depth=(x)=>13.5+.145*x+.0019*x*x
+  for(const side of [-1,1]){
+   const x=side*22,base=surfaceHeight(path(d)+x,d)-elevation(d),top=depth(x)
+   for(const a of [-1,1]){
+    beam(lift,steel,[x+a*1.73,base-2,0],[x+a*.66,top,0],.26)
+    for(let k=0;k<5;k++){
+     const y=base+(top-base)*k/5
+     beam(lift,steel,[x+a*(1.62-.19*k),y,0],[x-a*(1.44-.19*k),y+(top-base)/5,0],.105)
+    }
+   }
+   part(lift,steel,x,top,0,4.8,.36,2.93)
+   part(lift,cap,x,top+.24,0,4.93,.19,2.98)
+   beacon(lift,x,top+.48,.71,0xff3622,.31)
+   for(let k=-22;k<22;k+=2)beam(lift,steel,[k,depth(k),1.01*side],[k+2,depth(k+2),1.01*side],.056)
+   const car=group(lift)
+   beam(car,steel,[0,0,0],[0,-1.64,0],.16)
+   part(car,0xb2271a,0,-2.92,0,2.96,2.55,1.8,pack)
+   part(car,cap,0,-1.56,0,3.12,.25,1.96,pack)
+   for(const a of [-1,1])for(let j=-1;j<=1;j++){
+    const pane=part(car,0xffce80,j*.864,-2.38,.881*a,.74,.94,.101)
+    pane.material.emissive.setHex(0xab6128)
+   }
+   part(car,steel,0,-4.16,0,2.81,.18,1.61)
+   finishScenery(car)
+   lifts.push({car,side,depth,d})
+  }
+  finishScenery(lift)
+ }
+ for(let d=21;d<590;d+=36){
+  const pole=roadside(d,4.46)
+  part(pole,trim,0,1.38,0,.084,3.14,.084)
+  const sock=group(pole,0,2.82,0)
+  for(let j=0;j<6;j++){
+   const stripe=new T.CylinderGeometry(.31-.031*(j+1),.31-.031*j,.268,10)
+   part(sock,j%2?0xffeed1:0xdf4022,.263*j+.13,0,0,1,1,1,stripe).rotation.z=-PI/2
+  }
+  finishScenery(sock);windsocks.push(sock)
+ }
+}
+function routeMotion(now){
+ for(const light of harbour)light.material.opacity=.31+.64*Math.max(0,cos(now*1.3))**9
+ for(const {car,side,depth,d} of lifts){
+  const x=side*20*sin(.235*now+d)
+  car.position.set(x,depth(x),side*1.01)
+  car.rotation.z=.035*sin(now*2.13+d)
+ }
+ for(const sock of windsocks){
+  sock.rotation.z=-.45+.32*gust.value+.081*sin(now*6+sock.parent.position.z)
+  sock.rotation.y=.34*sin(.89*now)+.19*sin(now*2.7+sock.parent.position.z)
+ }
+}
+
 function alongTrail(now){
+ routeMotion(now)
  for(const o of obstacles){
   if(!o.mound.visible)continue
   const hit=o.hit?T.MathUtils.smoothstep(time-o.struck,0,.17):0
-  const solid=o.kind==='Log'||o.kind==='Rockfall'
+  const solid=o.kind==='Rockfall'
   o.mound.scale.y=1-(solid?.17:.79)*hit
   o.mound.position.y=o.ground-.14*hit
   o.mound.rotation.y=solid?o.side*.45*hit:0

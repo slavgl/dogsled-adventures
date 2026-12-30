@@ -1,4 +1,4 @@
-const release='2A74B0055B974594', files=["scene.js?v=BD8AA9D2BA","run.js?v=5488EC5820","fallback.js?v=935A4AC6A1","journey.js?v=5755D94DFB","three.js?v=13767D3750","spruce.png","lunar.jpg","postmark.svg","icon-192.png","icon-512.png","maskable-512.png","apple-touch-icon.png","site.webmanifest"]
+const release='A4F80F80529A474C', files=["scene.js?v=B686D125DC","run.js?v=B2CFDCA938","fallback.js?v=935A4AC6A1","journey.js?v=48024D5C22","three.js?v=13767D3750","spruce.png","lunar.jpg","postmark.svg","icon-192.png","icon-512.png","maskable-512.png","apple-touch-icon.png","site.webmanifest"]
 // Only handle this game. Other GitHub Pages projects can share the origin.
 const keyPrefix='dogsled-adventures-'
 const cacheKey=keyPrefix+release
@@ -26,7 +26,7 @@ self.addEventListener('fetch',event=>{
  const req=event.request
  if(req.method!=='GET')return
  const addr=new URL(req.url)
- addr.search=''
+ addr.search='';addr.hash=''
  if(req.mode==='navigate'&&(addr.href===home||addr.href===url('index.html'))){
   event.respondWith((async()=>{
    const cache=await caches.open(cacheKey)
