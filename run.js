@@ -1173,7 +1173,7 @@ powder.frustumCulled=false;scene.add(powder)
 // a boundary fade. Near flakes soften as they pass the lens.
 const flakes=new Float32Array(3600)
 for(let i=0;i<flakes.length;i++)flakes[i]=rand()*44-22
-const snowMotion={value:0}
+const snowMotion={value:new T.Vector3()},lastSnowCamera=new T.Vector3()
 function snowLayer(count,radius,size,opacity){
  const data=new Float32Array(count*3),detail=new Float32Array(count*3)
  for(let i=0;i<data.length;i++){
@@ -1184,59 +1184,75 @@ function snowLayer(count,radius,size,opacity){
  geo.setAttribute('position',new T.BufferAttribute(data,3))
  geo.setAttribute('variation',new T.BufferAttribute(detail,3))
  const mat=new T.ShaderMaterial({
-  uniforms:{clock:weatherTime,gust,windShift,polar,snowMotion,R:{value:radius},width:{value:size},density:{value:opacity},pixelScale:{value:1}},
+  uniforms:{clock:weatherTime,gust,windShift,polar,snowMotion,lightDir:{value:daylight},R:{value:radius},width:{value:size},density:{value:opacity},pixelScale:{value:1}},
   transparent:true,depthWrite:false,
   vertexShader:`
-   uniform float clock,R,width,pixelScale,density,windShift,gust,snowMotion,polar;
+   uniform float clock,R,width,pixelScale,density,windShift,gust,polar;
+   uniform vec3 snowMotion,lightDir;
    attribute vec3 variation;
-   varying float alpha,softness;
+   varying vec4 flake; varying float resolved;
    varying vec2 axis;
    varying vec3 tint;
    void main(){
-    vec3 p=position;
-    float t=clock*(.64+1.3*variation.x)+variation.y*31.;
-    float flutter=sin(t*2.46+variation.z*14.);
-    float sink=.37+.79*variation.z+.15*variation.x;
-    float eddy=sin(clock*.84+position.z*.24+position.x*.19);
-    p.y-=clock*sink+.064*flutter+.14*gust*eddy;
-    p.x+=gust*.58*eddy*(.54+.46*variation.z);
-    p.x+=clock*.31+windShift*(.56+.78*variation.y)+sin(t)*.36+.11*cos(t*1.61);
-    p.z+=sin(t*1.17)*.26+.065*flutter;
+    // Light clusters sail together in eddies, denser grains fall faster.
+    float seed=variation.y*47.;
+    float mass=variation.z;
+    float t=clock*(.87+1.23*mass)+seed;
+    float roll=sin(1.67*t+variation.x*17.);
+    float sail=1.-mass*.62;
+    float drift=.31*clock+windShift*(.7+.49*sail);
+    float sink=.46+.91*mass;
+    vec3 p=position+vec3(drift,-clock*sink,.12*drift);
     p=mod(p-cameraPosition+R,2.*R)-R;
-    vec4 mv=viewMatrix*vec4(p+cameraPosition,1.);
-    float z=max(.001,-mv.z);
     float extent=max(max(abs(p.x),abs(p.y)),abs(p.z));
-    float diameter=width*(.41+variation.x*variation.x*.97)*pixelScale/z;
-    softness=1.-smoothstep(.46,2.9,z);
-    axis=normalize(vec2(.26+gust+.38*cos(t),sink)+snowMotion*mv.xy*vec2(1.,-1.)/z);
-    gl_PointSize=clamp(diameter*(1.+.54*softness),1.,12.*pixelScale);
-    float light=.79+.17*flutter;
-    float sparkle=pow(max(0.,cos(t*2.3+variation.x*43.)),16.);
-    light+=sparkle*.44*(1.-polar);
-    alpha=density*(.58+.30*variation.y+.3*gust)*light;
-    alpha*=(1.-smoothstep(R*.71,R,extent))*smoothstep(.25,1.42,z)*smoothstep(.36,1.29,diameter);
-    tint=mix(vec3(1.,.972,.923),vec3(.69,.82,1.),polar);
-    tint+=polar*vec3(.26,.13,.0)*exp(-z*.21);
-    tint+=vec3(.07,.021,-.08)*(1.-polar)*sparkle;
+    vec3 world=p+cameraPosition;
+    float wave=dot(world,vec3(.43,.32,.26))-clock*.74-.43*drift;
+    float swirl=sin(wave);
+    p+=sail*vec3(.34*sin(t)+.08*roll+.48*swirl,.08*roll+.17*gust*swirl,.27*cos(t)+.21*cos(wave));
+    vec4 mv=viewMatrix*vec4(p+cameraPosition,1.);
+    float z=max(.01,-mv.z);
+    float soft=1.-smoothstep(.45,3.25,z);
+    float diameter=width*(.44+.96*variation.x*variation.x)*(.86+.14*roll)/z;
+    // Project the fall and camera velocities into the same screen plane.
+    vec3 velocity=vec3(.31+2.37*gust*(.7+.49*sail)+sail*(.46*cos(t)-.39*cos(wave)),-sink,.12-.31*sin(t));
+    vec3 relative=mat3(viewMatrix)*(velocity-snowMotion);
+    vec2 motion=(relative.xy+relative.z*mv.xy/z)*vec2(1.,-1.);
+    axis=motion/max(.001,length(motion));
+    float stretch=(.09+.57*smoothstep(.7,7.,length(motion)))*(1.-soft);
+    float glow=pow(max(0.,dot(normalize(p),lightDir)),14.);
+    float glint=pow(max(0.,cos(2.16*t+seed)),24.)*(.28+.72*glow);
+    float alpha=density*(.69+.26*variation.y+.14*roll+.15*swirl+.13*gust+.48*glint);
+    alpha*=smoothstep(.32,1.52,z)*(1.-smoothstep(.71*R,R,extent))*smoothstep(.27,1.22,diameter);
+    flake=vec4(alpha*(1.-.71*soft),soft,stretch,t*.91);
+    tint=mix(mix(vec3(.89,.944,1.),vec3(1.,.947,.817),.18+.82*glow),vec3(.71,.855,1.),polar);
+    tint+=.13*glint+.07*roll;
+    gl_PointSize=clamp(diameter*(1.28+soft+stretch),1.3,23.)*pixelScale;resolved=gl_PointSize;
     gl_Position=projectionMatrix*mv;
    }`,
   fragmentShader:`
-   varying float alpha,softness;
+   varying vec4 flake; varying float resolved;
    varying vec2 axis;
    varying vec3 tint;
    void main(){
     vec2 q=gl_PointCoord-.5;
-    vec2 uv=vec2(dot(q,axis),dot(q,vec2(axis.y,-axis.x)));
-    float r=length(uv*vec2(1.,1.39-.3*softness));
-    float core=1.-smoothstep(.14-.13*softness,.49,r);
-    gl_FragColor=vec4(tint,core*alpha*(1.-.65*softness));
+    float soft=flake.y;
+    vec2 uv=vec2(dot(q,axis),dot(q,vec2(axis.y,-axis.x))*(1.+flake.z));
+    float r=length(uv);
+    // Resolve a tumbling, scalloped cluster only on larger in-focus flakes.
+    if(resolved>4. && soft<.95){
+     float angle=atan(uv.y,uv.x+.00001)+flake.w;
+     r*=1.+(.14*cos(6.*angle)+.09*sin(3.*angle+flake.w))*(1.-soft);
+    }
+    float core=1.-smoothstep(.135-.12*soft,.355+.13*soft,r);
+    float halo=1.-smoothstep(.09,.5,length(q));
+    gl_FragColor=vec4(tint,flake.x*(.8*core+.2*halo));
    }`
  })
  const cloud=new T.Points(geo,mat)
  cloud.frustumCulled=false;cloud.renderOrder=9;scene.add(cloud)
  return mat
 }
-const snowfall=[snowLayer(7680,22,44,.96),snowLayer(1340,8.2,24,.98),snowLayer(154,4.2,15.5,.84)]
+const snowfall=[snowLayer(7680,20,42,.91),snowLayer(1340,8.2,29,.98),snowLayer(154,4.2,23,.87)]
 
 // Landmarks live in separate groups so only the nearby stretch is drawn.
 const landmarks=[]
@@ -2570,7 +2586,8 @@ function frame(now){
   }
  }
  sprayGeo.attributes.position.needsUpdate=true
- snowMotion.value=v*.32
+ snowMotion.value.subVectors(camera.position,lastSnowCamera).multiplyScalar(1/Math.max(.001,cameraDt)).clampLength(0,19)
+ lastSnowCamera.copy(camera.position)
  powder.material.uniforms.px.value=renderer.isWebGLRenderer?renderer.getPixelRatio():1
 
  for(const layer of snowfall)layer.uniforms.pixelScale.value=renderer.isWebGLRenderer?renderer.getPixelRatio():1
