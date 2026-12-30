@@ -198,7 +198,7 @@ if(renderer.isWebGLRenderer&&renderer.capabilities.isWebGL2&&T.Data3DTexture){
 const lunarMap=renderer.isWebGLRenderer?new T.TextureLoader().load('lunar.jpg'):null
 const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
  defines:cloudBank.value?{VOLUME_SKY:1}:{},
- uniforms:{cloudBank,cloudOffset:{value:new T.Vector2(.37,.12)},lunarMap:{value:lunarMap},grain:{value:weatherNoise},polar,weatherTime:skyClock,lightDir:{value:daylight},sunsetStyle:{value:new T.Vector4(-.039,.01,.53,.95)}},
+ uniforms:{cloudBank,cloudOffset:{value:new T.Vector2(.37,.12)},lunarMap:{value:lunarMap},moonAxis:{value:lunarAxis},grain:{value:weatherNoise},polar,weatherTime:skyClock,lightDir:{value:daylight},sunsetStyle:{value:new T.Vector4(-.039,.01,.53,.95)}},
  side:T.BackSide,depthWrite:false,
  vertexShader:`varying vec3 skyDir;
  void main(){
@@ -223,7 +223,7 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   float sparkle=.74+.26*sin(weatherTime*(.8+chance)+cell.x*12.+cell.y);
   return (1.-smoothstep(.019,.06+aa,rad))*smoothstep(.906,.99,chance)*sparkle;
  }
- uniform sampler2D lunarMap;
+ uniform sampler2D lunarMap;uniform vec3 moonAxis;
  #ifdef VOLUME_SKY
  uniform vec2 cloudOffset;
  uniform highp sampler3D cloudBank;
@@ -243,7 +243,8 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   if(fade<.001)return skyColor;
   // Sample toward the sun in cloud-space units. At dusk light travels
   // farther through the sides of the bank than through its roof.
-  vec3 sunStep=lightDir.xzy*vec3(.025,.025,.25)*(1.+.55*dusk);
+  vec3 skyLight=normalize(mix(lightDir,moonAxis,polar));
+  vec3 sunStep=skyLight.xzy*vec3(.025,.025,.25)*(1.+.55*dusk);
   float solarSide=pow(facing,4.);
   float skyFill=.5+.5*ray.y;
   vec3 base=mix(vec3(.29,.36,.48),vec3(.103,.077,.149),dusk);
@@ -313,7 +314,7 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   // Thin haze separates high banks from nearby fragments.
   sum=mix(sum,skyColor*(1.-trans),(.07+.21*marine)*(1.-smoothstep(.09,.47,alt)));
   float weight=fade*mix(.48,.97,smoothstep(.19,.44,clouds));
-  return mix(skyColor,skyColor*trans+sum,weight*(1.-.52*polar)*smoothstep(.034,.142,length(ray-lightDir)));
+  return mix(skyColor,skyColor*trans+sum,weight*(1.-.52*polar)*smoothstep(.034,.142,length(ray-skyLight)));
  }
  #endif
  vec3 borealis(vec3 ray){
@@ -324,7 +325,7 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   vec3 col=mix(vec3(.051,.091,.165),vec3(.003,.007,.031),smoothstep(.018,.4,a));
   col+=vec3(.47,.65,1.)*(stars(sphere,53.)+.32*stars(sphere,101.))*smoothstep(.026,.235,a);
   float t=weatherTime*.34;
-  vec3 moonAxis=normalize(vec3(.096,.227,-1.));
+
   float distanceMoon=length(ray-moonAxis);
   for(int j=0;j<3;j++){
    float k=float(j);
@@ -343,44 +344,59 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
    vec3 rayTint=mix(edge,vec3(.59,.084,.87),smoothstep(.035,.19,y));
    col+=rayTint*(.71*base+.12*glow+.125*exp(-abs(y-.013)*92.))*fold*(.36+.64*pulse);
   }
-  // Let the blue corona replace the aurora close to the moon.
-  float limbDist=max(0.,distanceMoon-.028);
-  col*=.34+.66*smoothstep(.022,.124,distanceMoon);
-  col+=vec3(.51,.72,1.)*(.43*exp(-limbDist*53.)+.17*exp(-limbDist*13.));
-  col+=vec3(.84,.9,1.)*.36*exp(-limbDist*219.);
-  vec3 lunarDir=normalize(vec3(.096,.227,-1.));
-  vec3 east=normalize(cross(lunarDir,vec3(0.,1.,0.)));
+  // Island Passage's asymmetric scattering, with the curtains behind the disc.
+  const float phase=.42,radius=.0215;
+  // Perspective magnifies the radial axis more than the tangential one.
+  // Compensate in the moon's tangent plane, keeping north fixed on orbit.
   float r=distanceMoon;
-   // Anchor lunar north to the sky, independent of orbit, zoom and roll.
-   // Composite the opaque disc over stars and halo to retain contrast.
-   float radius=.028;
+  vec3 faceRay=ray;
+  if(distanceMoon<.06){
+   vec3 forward=-vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
+   float alignment=dot(forward,moonAxis);
+   vec3 radial=forward-alignment*moonAxis;
+   faceRay+=radial*dot(ray,radial)/max(.58,alignment*(1.+alignment));
+   r=length(faceRay-moonAxis);
+  }
+  vec3 east=normalize(cross(moonAxis,vec3(0.,1.,0.)));
+  float phaseGlow=.61+.39*cos(phase);
+  float haloDistance=max(radius,r);
+  float litSide=dot(ray,east)*sin(phase)/haloDistance;
+  col*=.52+.48*smoothstep(.02,.13,r);
+  col+=phaseGlow*vec3(.62,.8,1.)*(.10*exp(-12.*haloDistance)+.23*exp(-66.*haloDistance))*(1.+.65*litSide);
+  col+=vec3(.008,.015,.032)*phaseGlow*exp(-7.*r)*smoothstep(.028,.13,a);
    #ifdef VOLUME_SKY
    float aa=max(.00001,.62*fwidth(r));
    #else
    float aa=.001;
    #endif
    if(r<radius+aa){
-    vec3 north=cross(east,lunarDir);
-    vec2 face=vec2(dot(ray,east),dot(ray,north))/radius;
+    vec3 north=cross(east,moonAxis);
+    vec2 face=vec2(dot(faceRay,east),dot(faceRay,north))/radius;
     face=mat2(.966,.259,-.259,.966)*face;
     float z=sqrt(max(0.,1.-dot(face,face)));
     vec2 mapUV=.5+vec2(atan(face.x,z)*.159155,asin(clamp(face.y,-1.,1.))*.31831);
 
+    vec2 stepUV=vec2(.0028,0.)*sign(sin(phase));
+    #ifdef VOLUME_SKY
+    float lod=max(.5,log2(max(1.,aa*205./radius))+.16);
+    vec3 rock=textureLod(lunarMap,mapUV,lod).rgb;
+    float ridge=rock.g-textureLod(lunarMap,mapUV+stepUV,lod).g;
+    #else
     vec3 rock=texture2D(lunarMap,mapUV).rgb;
+    float ridge=0.;
+    #endif
     float relief=clamp(.76+(dot(rock,vec3(.25,.65,.10))-.49)*1.18,.48,.94);
     float limb=.81+.19*z;
     // Side light picks out relief along the terminator. Filter it out
     // when the lunar disc is only a few pixels across.
-    vec2 stepUV=vec2(.0028,0.)*sign(sin(.77));
-    float ridge=rock.g-texture2D(lunarMap,mapUV+stepUV).g;
-    float lit=face.x*sin(.77)+z*cos(.77);
-    float grazing=(1.-smoothstep(.0,.48,abs(lit)))*abs(sin(.77));
+    float lit=face.x*sin(phase)+z*cos(phase);
+    float grazing=(1.-smoothstep(.0,.48,abs(lit)))*abs(sin(phase));
     relief=clamp(relief+ridge*grazing*1.7,.34,1.);
     limb*=.69+.31*smoothstep(.0,.51,lit);
     vec3 moon=mix(vec3(.69,.78,.93),vec3(1.,.975,.895),relief)*relief*limb;
     float terminator=max(.026,aa/radius);
     lit+=.048*ridge*grazing;
-    vec3 earthshine=vec3(.013,.026,.054)+vec3(.009,.016,.026)*relief*(.77+.23*z);
+    vec3 earthshine=col*.82+vec3(.009,.016,.026)*relief*(.77+.23*z);
     moon=mix(earthshine,moon,smoothstep(-terminator,terminator,lit));
     col=mix(col,moon,1.-smoothstep(radius-aa,radius+aa,r));
    }
@@ -522,7 +538,7 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   winter*=mix(vec3(1.),vec3(.66,.78,1.12),smoothstep(.16,.58,alt));
   if(polar>.001)winter=mix(winter,borealis(dir),polar);
   #ifdef VOLUME_SKY
-  winter=throughCloud(winter,dir,alt,facing,0.);
+  winter=throughCloud(winter,dir,alt,mix(facing,max(0.,dot(dir,moonAxis)),polar),0.);
   #endif
   // Looking down from the divide exposes rays below the foothill mesh.
   // Continue the same valley mist into that part of the sky dome.
