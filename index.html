@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><link rel="icon" href="postmark.svg"><link rel="manifest" href="site.webmanifest"><meta name="theme-color" content="#142134"><meta name="release" content="DE0267D2D60A8383"><title>The Last Mail Run</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><link rel="icon" href="postmark.svg"><link rel="manifest" href="site.webmanifest"><meta name="theme-color" content="#142134"><meta name="release" content="84627DB117E2C032"><title>The Last Mail Run</title>
 
 
 <style>
@@ -81,6 +81,17 @@ button:active,button.on{background:#ffcf8f;color:var(--ink);transform:translateY
 #hint strong{display:block;font:italic bold 23px Georgia;margin-bottom:3px}
 @media(max-height:510px){#postmarks div{height:57px;width:78px;font-size:8px}#postmarks svg{height:28px}#hint strong{font-size:19px}}
 @media(max-width:360px){#choices{gap:5px}#choices button{padding:10px}}
+#driver{position:fixed;top:132px;left:4%;width:43px;height:43px;border-radius:50%;display:grid;place-items:center}
+#driver[aria-pressed=true],#pan[aria-pressed=true]{background:#ac462a}
+#pan{display:none;position:fixed;bottom:max(24px,env(safe-area-inset-bottom));right:calc(50% + 6px);padding:14px 19px;border-radius:28px;font:600 13px system-ui}
+.framing #pan{display:block}.framing #snap{transform:none;left:calc(50% + 6px)}
+.framing #driver{top:74px}
+#postmarks .inked{animation:post 450ms backwards ease-out}
+#postmarks .inked:nth-child(2){animation-delay:.25s}
+#postmarks .inked:nth-child(3){animation-delay:.5s}
+@keyframes post{from{opacity:0;transform:scale(1.38) rotate(-9deg)}70%{transform:scale(.96)}}
+@media(max-height:510px){#driver{top:113px}}
+@media(prefers-reduced-motion:reduce){#postmarks .inked{animation:none}}
 </style>
 <header><div>
 <svg id="stamp" viewBox="0 0 48 48" stroke-width="1.5"><circle cx="24" cy="24" r="22"/><circle cx="24" cy="24" r="19" stroke-dasharray="1 3"/><path d="M9 30l9-14 5 7 5-11 11 18H9m9-14 1 9-4-4m13-9 2 10-5-3M14 34h20m-14 4h8"/></svg>
@@ -101,6 +112,8 @@ button:active,button.on{background:#ffcf8f;color:var(--ink);transform:translateY
 </div><div id="cue"></div>
 </footer>
 <button hidden id="photo" title="Photo mode" aria-label="Photo mode"><svg width="23" height="23" viewBox="0 0 24 24" stroke-width="1.6"><path d="M3 7h4l2-3h6l2 3h4q1 0 1 1v11q0 1-1 1H3q-1 0-1-1V8q0-1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg></button>
+<button id="driver" hidden aria-label="Driver view" title="Driver view" aria-pressed="false"><svg viewBox="0 0 24 24" width="23" height="23" stroke-width="1.7"><path d="M3 6h18M6 6l-2 13m14-13 2 13M5 13h14M2 19h5m10 0h5M9 10h6M9 17h6"/></svg></button>
+<button id="pan" aria-pressed="false">Orbit shot</button>
 <div id="photoHelp">Drag to orbit · Pinch or scroll to zoom</div><button id="snap" hidden>Save photo ↓</button>
 <button hidden id="delivery"></button><div hidden id="dogName"></div>
 <section><div id="daylight" hidden><button id="sunset" aria-pressed="true"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="4"/><path d="M1 10h2m14 0h2M10 1v2m0 14v2M4 4l1 1m10 10 1 1M4 16l1-1M15 5l1-1"/></svg>Sunset</button><button id="aurora" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M15 14A8 8 0 0 1 7 3a8 8 0 1 0 8 11ZM15 2v6m-3-3h6"/></svg>Aurora</button></div><div hidden id="postmarks" aria-label="Delivery record">
@@ -112,7 +125,7 @@ button:active,button.on{background:#ffcf8f;color:var(--ink);transform:translateY
 window.onerror=function(message){document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
 document.getElementById('go').textContent='Loading trail…'
 </script>
-<script src="fallback.js?v=217851F42F"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=05F5AB29D6"></script><script src="run.js?v=F7D2CB46C1"></script><script src="journey.js?v=8D7EE17B19"></script><script>
+<script src="fallback.js?v=217851F42F"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=0A679EE2A6"></script><script src="run.js?v=55F1412632"></script><script src="journey.js?v=3FEB2325F8"></script><script>
 if('serviceWorker' in navigator){
  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(()=>{
   const status=document.getElementById('offline')

@@ -9,6 +9,7 @@ if(renderer.isWebGLRenderer){
  }
 }
 function closePhoto(){
+ panShot(false)
  framing=false
  document.body.classList.remove('framing')
  photoBtn.innerHTML=photoBtn.icon
@@ -116,7 +117,7 @@ for(let side of [-1,1])beam(letter,0xb29978,[0,0,.009],[side*.21,.13,.009],.007)
 letter.visible=false
 let lastPost=null,sentTime=0,activePost
 function resetJourney(){
- runnerMarks.reset()
+ impressions.reset()
  lastPost=activePost=null
  letter.visible=false
  for(const p of posts){p.sent=false;p.tick.classList.remove('sent');p.flag.rotation.z=-p.side*1.47}
@@ -154,6 +155,7 @@ function updateJourney(dt){
  arrival(now)
  animateOutposts(now,dt)
  wildlife(dt,now)
+ alongTrail(now)
  lake.material.color.setRGB(1-.87*polar.value,1-.78*polar.value,1-.6*polar.value)
  dogName.hidden=now>=petUntil||mode==='paused'||v>0
  lanterns.forEach((o,i)=>o.material.opacity=(.27+.42*polar.value)*(.92+.08*sin(now*5.7+i)))
@@ -225,41 +227,6 @@ function animateOutposts(now,dt){
  for(let glow of signalLights)glow.material.opacity=.38+.41*polar.value
  rotatingLight.parent.visible=(now%1.62)<.16
 }
-// Twin compressions under the runners, following the sled through turns.
-const runnerMarks=(()=>{
- const max=176,geo=new T.BufferGeometry(),points=new Float32Array(max*12),uv=[],indices=[]
- const map=texture(64,(ctx,n)=>{
-  const edge=ctx.createLinearGradient(0,0,n,0)
-  for(let [at,color] of [[0,'#344f7e00'],[.25,'#2a385ea0'],[.55,'#5972a180'],[.72,'#aabde5aa'],[1,'#ffffff00']])edge.addColorStop(at,color)
-  ctx.fillStyle=edge;ctx.fillRect(0,0,n,n)
- })
- for(let i=0;i<max;i++){
-  for(let k of [0,2]){
-   const j=i*4+k
-   uv.push(0,0,1,0)
-   if(i)indices.push(j-4,j,j-3,j-3,j,j+1)
-  }
- }
- geo.setAttribute('position',new T.BufferAttribute(points,3).setUsage(T.DynamicDrawUsage))
- geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(indices)
- const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({map,transparent:true,opacity:.56,side:T.DoubleSide,depthWrite:false}))
- mesh.frustumCulled=false;mesh.material.forceSinglePass=true;scene.add(mesh)
- let count=0,px=0,pz=0
- function reset(){count=0;geo.setDrawRange(0,0)}
- reset()
- function add(angle){
-  if(!renderer.isWebGLRenderer||count&&Math.hypot(x-px,s-pz)<.23)return
-  px=x;pz=s
-  if(count===max){points.copyWithin(0,12);count--}
-  let i=12*count++
-  for(let delta of [-.447,-.343,.343,.447]){
-   const X=x+delta*cos(angle)-.56*sin(angle),Z=-s+delta*sin(angle)+.56*cos(angle)
-   points[i++]=X;points[i++]=.009+surfaceHeight(X,-Z);points[i++]=Z
-  }
-  geo.attributes.position.needsUpdate=true;geo.setDrawRange(0,(count-1)*12)
- }
- return {add,reset}
-})()
 // The fox keeps its own clock once the leaders come into view.
 const foxHome=landmark(294,path(294)),fox=group(foxHome)
 const rustCoat=0xd75c1d,soot=0x211b21,foxFeet=[],foxEars=[],foxEyes=[]
@@ -405,6 +372,7 @@ function flicker(now){
  flameLight.intensity=(.094+.89*polar.value)*f
  flare.material.opacity=(.33+.53*polar.value)*f
  storm.rotation.z=.075*lean+.023*sin(phase)*Math.min(1,v*.25)
+ storm.rotation.x=.04*sin(s*2.83)*Math.min(1,v*.15)+.12*gradeAt(s)
  flameLight.getWorldPosition(lanternWorld.value)
  lanternPower.value=flameLight.intensity
 }
@@ -511,4 +479,238 @@ function arrival(now){
   }
  }
 }
+// Close roadside details are grouped by location, so only nearby clusters draw.
+function roadside(d,r){
+ const X=path(d)+r
+ return landmark(d,X,surfaceHeight(X,d)-elevation(d))
+}
+function finishScenery(obj){batchParts(obj);casts(obj)}
+const spruces=[],shedding=[]
+const needles=[0,1,2].map(i=>new T.MeshLambertMaterial({map:firs[i].map,alphaTest:.34,side:T.DoubleSide}))
+const frozenWall=new T.MeshStandardMaterial({roughness:.36,vertexColors:true})
+frozenWall.onBeforeCompile=shader=>{
+ shader.uniforms.iceGrain={value:terrainDetail}
+ shader.vertexShader='varying vec3 frozen;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n frozen=position;')
+ shader.fragmentShader='uniform sampler2D iceGrain;varying vec3 frozen;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+  #include <color_fragment>
+  vec2 p=vec2(frozen.z+.36*frozen.x,frozen.y);
+  vec3 m=texture2D(iceGrain,p*vec2(.16,.13)).rgb;
+  float rime=texture2D(iceGrain,p*vec2(.32,.061)+m.rb*.008).g;
+  diffuseColor.rgb*=.68+.54*m.b+.27*rime;
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.93,.99),smoothstep(.49,.89,(normalize(vNormal)*mat3(viewMatrix)).y+.46*m.r)*.58);
+ `)
+}
+const twigGeo=new T.SphereGeometry(.5,6,3)
+for(const [d,r,h] of [[18,-5.7,5.3],[44,6,7],[76,5.7,5],[118,5.5,5],[148,-6,7],[201,6,6],[269,5.9,7],[302,-5.9,5],[331,-6,6],[365,6,7],[406,-6,4],[478,5.7,6],[516,-6,7],[570,6,6]]){
+ const fir=roadside(d,r),boughs=group(fir)
+ part(fir,0x503d31,0,h*.43,0,.35,h*1.24,.35,cone)
+ for(let k=0;k<6;k++){
+  const a=k*2.4
+  beam(fir,bark,[0,.34,0],[.63*cos(a),-.09,.63*sin(a)],.105)
+ }
+ for(let k=0;k<54;k++){
+  const t=k/54,a=k*2.399+.43*sin(k*8.3)+d,y=h*(.18+.78*t),len=h*(.192-.173*t)*(.83+.27*sin(k*6.73))
+  const dx=cos(a)*len,dz=sin(a)*len
+  beam(boughs,bark,[0,y,0],[dx,y-.38*len,dz],.037)
+  for(let q=0;q<3;q++){
+   const u=.34+.29*q,w=.44-.074*q
+   for(let snow=0;snow<2;snow++){
+    const limb=part(boughs,snow?0xe1e9fa:k%3?0x44505a:0x515e67,dx*u,y-.42*len*u+len*(snow?.104:0),dz*u,len*(snow?.54:.68),len*(snow?.139:.22),len*w*.84,twigGeo)
+    limb.rotation.set(0,-a,-.53-.09*q,'YXZ')
+   }
+  }
+ }
+ finishScenery(fir);finishScenery(boughs)
+ for(let j=0;j<3;j++){
+  const spray=new T.Mesh(cards,needles[(j+d)%3])
+  spray.position.y=h*.49;spray.scale.set(h*(.606+.045*sin(j+d)),h*1.09,1)
+  spray.rotation.y=d+j*PI/3
+  spray.receiveShadow=true;boughs.add(spray)
+ }
+ spruces.push({d,boughs})
+ if(h>=6){
+  const dust=new T.Sprite(new T.SpriteMaterial({map:soft,depthWrite:false,transparent:true}))
+  fir.add(dust);shedding.push({dust,d,r})
+ }
+}
+for(const [d,r] of [[54,-5.7],[128,5.5],[219,5.4],[327,6.1],[506,-5.3],[581,-5.7]]){
+ const log=roadside(d,r)
+ const dir=Math.sign(r)
+ beam(log,bark,[0,.12,0],[dir*2.5,.57,-1.98],.41,.38)
+ beam(log,snowWhite,[0,.35,0],[dir*2.5,.8,-1.98],.16,.38)
+ for(let j=0;j<5;j++)beam(log,trim,[dir*j*.5,.15+.1*j,-.39*j],[dir*(j*.5+.25),.81+.12*j,-.39*j+.14],.077)
+ for(let j=0;j<8;j++)part(log,0xe0e8fd,.32*j*dir,.4+.06*j,-.25*j,.66,.19,.64,twigGeo)
+ finishScenery(log)
+}
+// Frozen cascade on the shaded face of the pass.
+const cascade=landmark(435,path(435))
+for(let k=0;k<56;k++){
+ const z=(k-28)*.16,at=435-z
+ const offset=-(6.16+.51*cos(k*.39)+.48*sin(k*1.84))
+ const X=path(at)+offset,baseY=surfaceHeight(X,at)-elevation(435)
+ const top=baseY+Math.max(.47,(surfaceHeight(path(at)-9.25,at)-elevation(435)-baseY)*(.68+.19*sin(k*.35)+.09*cos(4*k))*sin(k*PI/56)**.53)
+ const height=Math.max(.4,top-baseY)
+ const px=X-path(435)
+ const column=part(cascade,[0x86bbd2,0xb2d8ec,0xdcebf7,0x9ec4d8][k%4],px-.64,baseY+height*.46,z,.56,height*1.19,.42,twigGeo)
+ column.rotation.z=.15+.104*sin(k*1.74)
+ for(let j=0;j<4;j++){
+  const t=j*.245+.09
+  part(cascade,j%2?0xbfd5e4:0xe4eef5,px-.8*t,baseY+(t+.062*cos(k*7.46))*height,z,.32+.37*cos(k*j)**2,.12+.51*sin(j*3+k)**2,.39,twigGeo)
+ }
+ part(cascade,0xe6f8fd,px-.34,top-height*.29,z,.18,height*(.29+.27*sin(k)**2),.2,cone).rotation.z=PI+.19
+ part(cascade,snowWhite,px-1.36,top,z,2.1,.48,.87,twigGeo)
+ part(cascade,0xcbdfea,px,baseY+.05,z,1.4,.76,1,twigGeo)
+}
+finishScenery(cascade)
+for(const o of cascade.children)if(o.material===enamelPaint)o.material=frozenWall
+// Canvas survey camp with a stovepipe, stacked wood and a storm lamp.
+const camp=roadside(350,6.8)
+camp.rotation.y=-.72
+for(const a of [-1,1]){
+ part(camp,0xc17438,.79*a,.94,0,2.65,.084,3.56).rotation.z=-a*.93
+ part(camp,snowWhite,.76*a,1.04,0,2.42,.098,3.56).rotation.z=-a*.93
+ beam(camp,trim,[0,2.09,1.85],[a*1.63,-.25,1.85],.089)
+ beam(camp,trim,[0,1.98,1.86],[a*2.22,-.35,2.16],.015)
+}
+for(let j=0;j<22;j++){
+ const width=3.25-j*.146
+ part(camp,j>5?0xbf753a:0x955028,0,j*.1-.18,1.74,width,.108,.033)
+}
+part(camp,0x532d26,0,.51,1.79,1,1.27,.045)
+part(camp,0x454047,.74,1.74,-.5,.154,2.05,.154)
+lantern(camp,-1.48,1.14,1.99)
+part(camp,trim,-1.48,.33,1.99,.085,1.61,.085)
+for(let i=0;i<6;i++)part(camp,bark,1.48+.21*(i%3),.08+.2*Math.floor(i/3),1.92,.2,.2,.89,new T.CylinderGeometry(.5,.5,1,8).rotateX(PI/2))
+finishScenery(camp)
+for(const [d,r,label] of [[29,4.1,'OTTER LAKE'],[202,-4.4,'NORTH PASS'],[306,4.2,'ICE CROSSING'],[512,4.2,'BIRCH LODGE']]){
+ const post=roadside(d,r)
+ post.rotation.y=-Math.sign(r)*.49
+ part(post,trim,0,.79,0,.155,2,.145)
+ part(post,cedar,0,1.52,0,1.96,.55,.134)
+ part(post,snowWhite,0,1.81,0,2,.11,.25,ball)
+ const lettering=texture(512,(c,n)=>{
+  c.fillStyle='#512f26';c.fillRect(0,0,n,n)
+  c.lineWidth=6;c.strokeStyle='#bb9164';c.strokeRect(9,20,494,472)
+  c.scale(1,3.6);c.textAlign='center';c.fillStyle='#ffe6ad';c.font='bold 60px Georgia';c.fillText(label,256,91,461)
+ })
+ lettering.anisotropy=8
+ const face=new T.Mesh(cards,new T.MeshBasicMaterial({map:lettering}))
+ face.position.set(0,1.52,.097);face.scale.set(1.91,.5,1);post.add(face)
+ finishScenery(post)
+}
+// Ravens lift from the verge as the leaders approach.
+const rookery=roadside(112,3.1)
+const ravens=Array.from({length:4},(_,i)=>{
+ const bird=group(rookery),wings=[]
+ part(bird,0x161926,0,0,0,.176,.196,.47,ball)
+ part(bird,0x181a26,0,.081,-.187,.156,.16,.18,ball)
+ part(bird,0x11121a,0,.072,-.305,.079,.07,.15)
+ for(const a of [-1,1]){
+  const wing=group(bird)
+  part(wing,0x202532,a*.19,.04,0,.47,.065,.23,twigGeo).rotation.z=a*.22
+  for(let j=0;j<5;j++)part(wing,0x151928,a*(.43-j*.018),.084,-.065+.05*j,.354,.031,.069,twigGeo).rotation.y=-a*(.1+.14*j)
+  wings.push(wing);finishScenery(wing)
+ }
+ finishScenery(bird)
+ return {bird,wings}
+})
+let takeoff=-1
+// A small herd silhouetted across the hollow.
+const herd=Array.from({length:4},(_,i)=>{
+ const d=257+3*i,obj=landmark(d,path(d)-12)
+ part(obj,0x745346,0,1.12,0,1.58,.68,.52,ball)
+ part(obj,0xeee2cb,.62,1.17,0,.41,.49,.53,ball)
+ const head=group(obj,-.59,1.15,0)
+ part(head,0xbba38a,-.14,.24,0,.48,.91,.46,ball).rotation.z=.52
+ part(head,0x674a38,-.44,.64,0,.62,.33,.29,ball)
+ for(const a of [-1,1]){
+  beam(head,antler,[-.33,.69,.08*a],[.12,1.1,.38*a],.056)
+  for(let k=0;k<3;k++)beam(head,antler,[-.24+.16*k,.78+.14*k,(.15+.1*k)*a],[-.34+.12*k,1.1+.12*k,(.18+.11*k)*a],.036)
+ }
+ finishScenery(obj);finishScenery(head)
+ const legs=[]
+ for(const a of [-1,1]){
+  const pair=group(obj,0,1,0)
+  for(const b of [-1,1])beam(pair,0x503b33,[b*.46,0,b*a*.16],[b*.56,-1.09,b*a*.16],.087)
+  finishScenery(pair);legs.push(pair)
+ }
+ obj.scale.setScalar(i===2?.71:1)
+ return {obj,head,legs,d}
+})
+// A second mail team traverses the far shore, seen in profile.
+const mailRelay=landmark(192,pondX,.109)
+const relayDogs=[]
+for(let j=0;j<4;j++){
+ const dog=group(mailRelay,-j*1.19,0,0)
+ part(dog,j%2?0x292c34:0x677081,0,.56,0,.94,.41,.34,ball)
+ part(dog,0xd5d4da,-.48,.71,0,.38,.3,.28,ball)
+ for(let a of [-1,1])part(dog,0x242834,-.45,.89,.08*a,.1,.18,.106,cone)
+ beam(dog,0x626371,[.39,.65,0],[.82,.43,0],.12)
+ finishScenery(dog)
+ const feet=[]
+ for(let a of [-1,1]){
+  const l=group(dog,0,.54,0)
+  for(let b of [-1,1])beam(l,0xbcbaca,[b*.29,0,b*a*.1],[b*.31,-.55,b*a*.1],.085)
+  finishScenery(l);feet.push(l)
+ }
+ relayDogs.push({dog,feet})
+}
+beam(mailRelay,trim,[-3.4,.44,0],[1.3,.38,0],.029)
+part(mailRelay,wood,2.09,.14,0,1.84,.11,.66)
+part(mailRelay,0x9f3822,2,.41,0,1.21,.48,.61,pack)
+beam(mailRelay,cedar,[2.55,.17,0],[2.8,.96,0],.089)
+finishScenery(mailRelay)
+const valleyHaze=[91,172,221,320,538,598].map((d,i)=>{
+ const veil=new T.Sprite(new T.SpriteMaterial({map:soft,transparent:true,depthWrite:false}))
+ veil.scale.set(54,4.7+i%3,1);scene.add(veil)
+ return {veil,d}
+})
+function alongTrail(now){
+ for(let i=0;i<needles.length;i++)needles[i].map=firs[i].map
+ for(const {veil,d} of valleyHaze){
+  const dist=abs(d-s)
+  veil.visible=dist<99&&dist>12
+  if(!veil.visible)continue
+  veil.position.set(path(d)+sin(.25*now+d)*3,elevation(d)+.49,-d)
+  veil.material.color.copy(scene.fog.color)
+  veil.material.opacity=.235*T.MathUtils.smoothstep(dist,12,31)*(1-T.MathUtils.smoothstep(dist,70,99))
+ }
+ for(const {d,boughs} of spruces){
+  if(abs(s-d)<110)boughs.rotation.z=.016*gust.value*sin(now*1.54+d)
+ }
+ for(const {dust,d,r} of shedding){
+  const t=(now*.26+d*.29)%1
+  dust.visible=abs(s-d)<37&&t<.41
+  if(dust.visible){
+   dust.position.set(-Math.sign(r)*1.1+t,2.76-16*t*t,.18)
+   dust.material.opacity=.53*sin(PI*t/.41)
+   dust.scale.set(.35+2*t,.47+4*t,1)
+  }
+ }
+ if(s<72)takeoff=-1
+ if(s>83&&takeoff<0)takeoff=now
+ if(rookery.visible)ravens.forEach(({bird,wings},i)=>{
+  const t=takeoff<0?0:Math.max(0,now-takeoff-.16*i)
+  bird.position.set(-.58*i-t*(1.96+.57*i),.154+2.38*t+.14*sin(8*t),i*.42-4.9*t)
+  bird.rotation.y=.57
+  wings.forEach((l,k)=>l.rotation.z=(k?1:-1)*(t>0?.75*sin(17*t+i):-1.29))
+ })
+ herd.forEach(({obj,d,legs,head},i)=>{
+  if(!obj.visible)return
+  const f=clamp01((s-202)/64)
+  const X=path(d)-7.4-i*1.39-4.5*f
+  obj.position.set(X,surfaceHeight(X,d),-d)
+  head.rotation.z=.38+.42*sin(now*1.37+i)
+  legs.forEach((l,k)=>l.rotation.z=(k?1:-1)*.24*sin(now*4.8+i)*Math.min(1,v*.2)*sin(f*PI))
+ })
+ if(mailRelay.visible){
+  mailRelay.position.x=pondX+3.75-8.56*T.MathUtils.smoothstep(s,120,185)
+  relayDogs.forEach(({dog,feet},j)=>{
+   const p=now*12+j*1.91,run=Math.min(1,v*.29)*sin(PI*clamp01((s-120)/65))
+   dog.position.y=.034*run*cos(2*p)
+   feet.forEach((l,k)=>l.rotation.z=(k?1:-1)*run*.58*sin(p))
+  })
+ }
+}
+
 requestAnimationFrame(frame)
