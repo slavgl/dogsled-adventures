@@ -5,28 +5,108 @@ const winterPost=(()=>{
  const flagGlass=new T.MeshBasicMaterial({color:0xffce67})
  const stationObjects=[]
  function block(X,D,r){const p={X,D,r,building:true};trunks.push(p);cabinPosts.push(p)}
+ // Six hewn pine surfaces and four sawn ends share an atlas. Bake the
+ // tight contact shadows between courses, leaving the round faces sunlit.
+ const pine=texture(1024,(c,n)=>{
+  let seed=482
+  const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
+  for(let j=0;j<6;j++){
+   c.save();c.translate(0,128*j)
+   const g=c.createLinearGradient(0,0,0,128)
+   for(const [y,col] of [[0,'#391710'],[.16,'#a26138'],[.32,'#df9d61'],[.56,'#bb7444'],[.78,'#834325'],[.94,'#401f16'],[1,'#261110']])g.addColorStop(y,col)
+   c.fillStyle=g;c.fillRect(0,0,n,128)
+   const knots=Array.from({length:4},(_,i)=>[60+i*250+rand()*135,32+rand()*64])
+   for(let i=0;i<122;i++){
+    let y=rand()*128
+    c.beginPath()
+    for(let x=0;x<=n;x+=4){
+     let v=y+2*sin(x*.026+y*.08)+1.1*sin(x*.061)+rand()
+     for(const [a,b] of knots)v+=Math.sign(y-b)*9*Math.exp(-((x-a)**2/2600+(y-b)**2/500))
+     c.lineTo(x,v)
+    }
+    c.lineWidth=.4+rand()*1.5;c.strokeStyle=rand()<.55?'#461b0f40':'#ffd18b30';c.stroke()
+   }
+   for(const [a,b] of knots)for(let r=1;r<=5;r++){
+    c.beginPath();c.ellipse(a,b,r*4,r*1.6,.02,0,2*PI);c.strokeStyle='#582713aa';c.stroke()
+   }
+   c.fillStyle='rgba(48,19,15,'+(j*.068)+')';c.fillRect(0,0,n,128);c.restore()
+  }
+  for(let i=0;i<4;i++){
+   c.save();c.translate(128+i*256,896)
+   c.fillStyle='#673723';c.fillRect(-128,-128,256,256)
+   c.fillStyle=['#dfaa6f','#ca925c','#eec087','#c78752'][i]
+   c.beginPath();c.arc(0,0,109,0,2*PI);c.fill();c.clip()
+   for(let r=4;r<128;r+=3+rand()*6){
+    c.beginPath();c.ellipse(9-i*6,-7,r,r*.91,.32,0,2*PI);c.strokeStyle='#6a341780';c.lineWidth=rand()*3;c.stroke()
+   }
+   for(let j=0;j<4;j++){
+    c.rotate(rand()*4);c.beginPath();c.moveTo(118,-4);c.lineTo(40+rand()*59,1);c.lineTo(115,5);c.fillStyle='#492311';c.fill()
+   }
+   c.restore()
+  }
+ })
+ pine.anisotropy=4
+ const timbers=Array.from({length:6},(_,j)=>{
+  const geo=new T.CylinderGeometry(.5,.5,1,16).rotateZ(PI/2)
+  const {position:p,normal,uv}=geo.attributes
+  for(let i=0;i<p.count;i++){
+   const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+   if(Math.abs(normal.getX(i))>.9)uv.setXY(i,((j+(x>0?1:0))%4+.5+.91*z)/4,(.5+.91*y)/4)
+   else uv.setXY(i,.5+x*.99,1-(j+.5-y*.96)/8)
+  }
+  return geo
+ })
+ const pineFinish=[0xffedda,0xe8c6ae,0xffdeb5,0xcfb9b0].map(color=>new T.MeshLambertMaterial({color,map:pine,emissiveMap:pine,emissive:0xffffff,emissiveIntensity:.14}))
+ const panes=new T.MeshBasicMaterial({map:texture(128,(c,n)=>{
+  const light=c.createRadialGradient(67,91,2,65,72,83)
+  light.addColorStop(0,'#fffddd');light.addColorStop(.52,'#ffce72');light.addColorStop(1,'#b34415')
+  c.fillStyle=light;c.fillRect(0,0,n,n)
+  for(let j=0;j<3;j++){
+   c.fillStyle='#86290845';c.beginPath();c.moveTo(0,0);c.lineTo(36-j*7,0);c.quadraticCurveTo(29,55,10,83);c.lineTo(24,128);c.lineTo(0,128);c.fill();c.translate(n,0);c.scale(-1,1)
+  }
+ })})
  function izba(town,id,k,dx,dd,yaw){
   const X=town.X+dx,D=town.D+dd
   const h=group(town.root,dx,surfaceHeight(X,D),-dd)
   h.rotation.y=yaw
-  const stain=[0x91502e,0x75402c,0x935837,0x6a4134][(id+k)%4],paint=town.color
+  const paint=k?[0x306063,0xa84a2d,0x546832,0x47718c,0x975336][(id+k)%5]:town.color
+  h.scale.set(k?.83+.125*cos(id+4*k):1.16,k?.89+.18*sin(k*1.45):1.09,k?.91:1.06)
   const b=(...args)=>part(h,...args)
-  b(stock,0,1.04,0,5.9,3.9,4.8)
-  for(let j=0;j<13;j++){
-   const y=.1+j*.24
-   for(const sign of [-1,1]){
-    b(j%3?stain:stock,0,y,2.4*sign,.29,6.53,.29,pole).rotation.z=PI/2
-    b(stain,sign*2.91,y+.1,0,.29,5.47,.29,pole).rotation.x=PI/2
-   }
+  function log(x,y,z,len,j,across=false,dia=.312){
+   const m=b(stock,x,y,z,len,dia,dia,timbers[(k+j*5+id)%6])
+   m.material=pineFinish[(id+k)%4]
+   if(across)m.rotation.y=PI/2
   }
-  for(let j=0;j<10;j++)b(stain,0,3.13+j*.21,0,5.84-j*.57,.23,4.89)
+  b(0x381f1a,0,1.05,0,5.78,3.55,4.74)
+  for(let j=0;j<21;j++){
+   const y=.02+j*.26
+   for(const side of [-1,1]){
+    log(0,y,2.4*side,j<11?6.5+.12*sin(31*j+k):Math.max(.38,(5.4-y)*2.5),j)
+    if(j<11)log(side*2.91,y+.13,0,5.5+.11*cos(j*7),j+2,true)
+   }
+   if(j>=11)b(0x341813,0,y,0,Math.max(.3,(5.36-y)*2.5),.27,4.76)
+  }
+  for(const q of [-1,1]){
+   for(let j=0;j<3;j++)log(q*(.74+j*1.04),4.62-j*.82,0,6.19,j,true,.24)
+   for(let i=0;i<5;i++)b(snow,q*3.03,-.09,i-2,1.36,.55+.25*sin(i*3.6+k),1.7,ball)
+  }
   gable(h,3.98,7.05,6.23)
   for(const side of [-1,1]){
    b(paint,side*1.75,4.01,3.13,4.51,.23,.11).rotation.z=-side*.67
    for(let j=0;j<11;j++)b(0xffeac8,side*(.24+.3*j),5.14-j*.24,3.2,.135,.135,.06).rotation.z=.78
    for(let j=0;j<12;j++)b(snow,side*3.49,2.49,j*.48-2.65,.042,.08+.29*(.5+.5*sin(j*35+id)),.045,cone).rotation.x=PI
    const u=1.78*side
-   windowLight(h,u,1.76,2.59,1.14,1.25)
+   b(stock,u,1.76,2.565,1.37,1.56,.15)
+   b(0xffbc69,u,1.76,2.655,1.06,1.27,.045).material=panes
+   for(const q of [-1,1]){
+    b(0xffdfac,u+q*.56,1.76,2.707,.067,1.38,.085)
+    b(0xffdfac,u,1.76+q*.66,2.707,1.17,.065,.085)
+    b(stock,u+q*.18,1.76,2.7,.041,1.27,.066)
+    b(paint,u+q*.41,.934,2.69,.136,.25,.28)
+   }
+   b(stock,u,1.96,2.71,1.08,.065,.065)
+   b(paint,u,1.021,2.72,1.84,.116,.38)
+   b(0xf8d197,u,2.39,2.72,1.63,.061,.18)
    for(const q of [-1,1]){
     b(paint,u+q*.75,1.76,2.62,.29,1.5,.11)
     b(0xffedbf,u+q*.75,1.76,2.70,.16,.16,.04).rotation.z=.78
@@ -36,13 +116,17 @@ const winterPost=(()=>{
    b(snow,u,1.06,2.73,1.71,.105,.24)
    for(const z of [-1,1]){
     b(paint,side*3.09,1.63,z,.14,1.49,1.37)
-    b(0xffbd73,side*3.18,1.63,z,.04,1.2,1.08).material=lampGlass
+    b(0xffbd73,side*3.18,1.63,z,.04,1.2,1.08).material=panes
     b(stock,side*3.22,1.63,z,.054,1.2,.072)
     b(stock,side*3.22,1.63,z,.054,.072,1.1)
    }
   }
   // Individual trades are readable from the yard even without the chart.
-  if(id===1){
+  if(k){
+   b(paint,0,3.78,2.51,.92,.94,.14).rotation.z=PI/4
+   b(0xffefd2,0,3.78,2.61,.61,.61,.08).material=panes
+   for(const q of [-1,1])b(stock,0,3.78,2.68,.06,.64,.04).rotation.z=q*PI/2
+  }else if(id===1){
    b(0x205d57,0,3.7,2.53,1.01,1.01,.14)
    b(snow,0,3.7,2.64,.22,.76,.08);b(snow,0,3.7,2.64,.76,.22,.08)
   }else if(id===2){
@@ -71,61 +155,442 @@ const winterPost=(()=>{
    b(0xffbd73,1.48*q,1.57,-2.63,1.13,1.31,.045).material=lampGlass
    b(stock,1.48*q,1.57,-2.67,.06,1.32,.06)
    b(stock,1.48*q,1.57,-2.67,1.15,.055,.06)
-   if(k%2===0)for(let j=0;j<4;j++)b(stock,1.78*q,1.22+.32*j,2.79,1.15,.036,.045)
+   for(let j=0;j<6;j++)b(0xffedc2,1.78*q+.29*(j-2.5),.91,2.81,.119,.134,.055).rotation.z=.785
   }
   b(paint,0,1.22,2.63,1.16,2.4,.15)
+  for(let j=-2;j<=2;j++)b(j%2?0x803e1e:0x934a29,j*.184,1.3,2.723,.178,1.95,.053)
+  for(const q of [-1,1]){
+   b(0xffdb98,q*.508,1.34,2.746,.052,2.01,.06)
+   b(0x261f1d,-.3,1.31+q*.65,2.76,.354,.056,.035)
+  }
+  b(stock,0,1.92,2.766,.538,.477,.065)
+  b(brass,0,1.92,2.815,.434,.358,.04).material=panes
+  b(stock,0,1.92,2.848,.034,.371,.034)
   for(let j=0;j<3;j++)b(stock,0,.28-j*.12,2.83+j*.24,1.64,.17,.47)
-  b(brass,.34,1.31,2.76,.095,.095,.07,ball)
+  b(brass,.34,1.31,2.805,.095,.095,.07,ball)
   b(0x76574a,1.31,4.8,-1,.56,2.06,.58)
   b(snow,1.31,5.83,-1,.76,.16,.73)
   for(let j=0;j<5;j++)b(snow,(j-2)*1.3,-.09,-2.46,2.3,.72,1.48,ball)
+  // A covered stoop, turned posts and the carved linen trim on the eaves.
+  if(k%2===0){
+   b(stock,0,.12,3.51,2.38,.27,1.97)
+   for(const q of [-1,1]){
+    b(stock,q*1.02,1.29,4.13,.145,2.52,.145,pole)
+    for(const level of [.51,1.98,2.23])b(paint,q*1.02,level,4.13,.208,.16,.21,pole)
+    b(paint,q*.65,2.69,3.52,1.47,.16,2.18).rotation.z=-q*.39
+    b(snow,q*.65,2.82,3.52,1.53,.14,2.24).rotation.z=-q*.39
+    beam(h,stock,[q*1.01,1.82,4.16],[q*.46,2.52,4.16],.08)
+   }
+   b(stock,0,.067,4.63,1.78,.17,.32)
+  }
+  for(const q of [-1,1]){
+   for(let j=0;j<9;j++){
+    b(0xffe8be,q*(.33+.345*j),4.94-.274*j,3.21,.063,.24,.065)
+    b(paint,q*1.78+.188*(j-4),2.67,2.69,.125,.127,.091).rotation.z=.785
+   }
+   if(k%2)for(let j=0;j<6;j++){
+    const z=j*.78-2
+    b(snow,q*3.32,2.81,z,.55+.24*sin(j*4),.34,.97,ball)
+   }
+  }
+  for(let j=0;j<4;j++)for(let l=0;l<5-j;l++){
+   b(j%2?0x945832:stock,-2.48+.26*l+.13*j,.11+.198*j,2.96,.244,.84,.244,pole).rotation.x=PI/2
+   b(0xcf985e,-2.48+.26*l+.13*j,.11+.198*j,3.394,.201,.025,.201,pole).rotation.x=PI/2
+  }
+  b(snow,-1.94,.87,3,1.03,.24,1.01,ball)
+  for(const q of [-1,1]){
+   b(snow,q*1.77,4.21,0,4.64,.255,6.42).rotation.z=-q*.67
+   b(snow,q*1.77,4.22,3.192,4.68,.33,.28,ball).rotation.z=-q*.67
+   for(let i=0;i<8;i++)b(snow,q*3.53,2.76,i*.8-2.8,.37,.22+.095*sin(i*5+k),1.2,ball)
+  }
+  b(snow,0,5.56,0,.69,.39,6.5,ball)
   finishScenery(h)
+  if(k%2===0)block(X+3.91*h.scale.z*sin(yaw),D-3.91*h.scale.z*cos(yaw),1.53)
   for(const a of [-2.25,0,2.25])for(const z of [-1.68,0,1.68])
    block(X+a*cos(yaw)+z*sin(yaw),D+a*sin(yaw)-z*cos(yaw),2.17)
-  if(!k)for(let n=0;n<5;n++){
+  if(k%2===0)for(let n=0;n<5;n++){
    const wisp=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xffecdd,transparent:true,depthWrite:false}))
    h.add(wisp);town.smoke.push(wisp)
   }
  }
- function villager(t,id){
-  const man=id===2||id===4,skin=0xffbe91,wool=[0xe6c392,0xffda91,0xc24b32,0x45776b,0xe7ae63][id]
-  const angle=[75,29,11,17,24][id]*PI/180
-  const u=7*sin(angle),d=7*cos(angle)
-  const root=group(t.root,u,surfaceHeight(t.X+u,t.D+d),-d)
-  const body=group(root)
-  for(let j of [-1,1]){
-   part(body,stock,.135*j,.21,0,.212,.52,.24,pole)
-   part(body,0x271e26,.135*j,.094,.049,.24,.21,.37,ball)
-   part(body,stock,.046*j,1.57,.154,.026,.033,.024,ball)
-   part(body,wool,.154*j,1.53,.005,.093,.22,.18,ball)
+ // Garment rings follow shoulders, waist, cuffs and hems. Surface colour
+ // and stitching are part of the mesh so they can batch with the boots.
+ function tailored(parent,rings,n=20,wrinkle=.003){
+  const p=[],cols=[],idx=[],uv=[]
+  for(let j=0;j<rings.length;j++){
+   const [y,w,d,z,tone]=rings[j]
+   for(let i=0;i<=n;i++){
+    const a=(i/n-.5)*2*PI
+    const fold=wrinkle*(sin(7*a+y*12)+.6*cos(11*a-y*17))
+    p.push((w+fold)*sin(a),y+fold*.63,z+(d+fold)*cos(a))
+    const color=new T.Color(tone).multiplyScalar(1+fold*15)
+    cols.push(color.r,color.g,color.b);uv.push(i/n,(y-rings[0][0])/(rings.at(-1)[0]-rings[0][0]))
+    const k=p.length/3-1
+    if(j&&i)idx.push(k-n-2,k-n-1,k-1,k-1,k-n-1,k)
+   }
   }
-  part(body,t.color,0,.825,0,.69,.97,.49,new T.CylinderGeometry(.37,.51,1,13))
-  part(body,wool,0,.39,0,.7,.105,.51,pole)
-  part(body,stock,0,.88,0,.625,.103,.477,pole)
-  part(body,skin,0,1.54,0,.329,.397,.322,ball)
-  part(body,skin,0,1.521,.157,.067,.073,.058,ball)
-  if(man)part(body,id===4?0xbda997:stock,0,1.422,.025,.32,.24,.315,ball)
-  part(body,t.color,0,1.733,0,.425,.34,.407,ball)
-  part(body,wool,0,1.683,0,.44,.107,.42,pole)
-  part(body,wool,0,1.314,0,.55,.208,.457,ball)
-  part(body,wool,.132,1.158,.203,.137,.382,.084).rotation.z=.28
-  part(body,t.color,.298,1.04,0,.208,.59,.24,pole).rotation.z=.21
-  part(body,wool,.36,.749,0,.194,.236,.195,ball)
-  const arm=group(body,-.244,1.236,0)
-  part(arm,t.color,0,.238,0,.19,.537,.207,pole)
-  part(arm,wool,0,.552,0,.186,.233,.19,ball)
-  finishScenery(body);finishScenery(arm)
-  block(t.X+u,t.D+d,1.1)
-  return {root,arm,body}
+  const geo=new T.BufferGeometry()
+  for(const [name,data,m] of [['position',p,3],['color',cols,3],['uv',uv,2]])geo.setAttribute(name,new T.Float32BufferAttribute(data,m))
+  geo.setIndex(idx);geo.computeVertexNormals()
+  const mesh=new T.Mesh(geo,enamelPaint);parent.add(mesh)
+  return mesh
+ }
+ function seam(o,tint,r,...pts){
+  const line=new T.CatmullRomCurve3(pts.map(a=>new T.Vector3(...a)))
+  part(o,tint,0,0,0,1,1,1,new T.TubeGeometry(line,14,r,6))
+ }
+ const hairTones=[0x988879,0x793c26,0x693925,0x3d2627,0xc5b7a3]
+ function faceMap(id){
+  const map=texture(512,(c,n)=>{
+   const hue=['#efb895','#f3bc99','#da997b','#de9974','#e3ad89'][id]
+   c.fillStyle=hue;c.fillRect(0,0,n,n)
+   const stroke=(color,size,x,y,X,Y,u,v)=>{
+    c.strokeStyle=color;c.lineWidth=size;c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(X,Y,u,v);c.stroke()
+   }
+   const oval=(x,y,a,b,color)=>{
+    c.fillStyle=color;c.beginPath();c.ellipse(x,y,a,b,0,0,2*PI);c.fill()
+   }
+   c.lineCap='round'
+   for(const side of [-1,1]){
+    c.save();c.translate(256,0);c.scale(side,1)
+    const g=c.createRadialGradient(53,292,0,53,292,45)
+    g.addColorStop(0,'#d55545b5');g.addColorStop(1,'#e77d5500')
+    c.fillStyle=g;c.fillRect(4,233,99,100)
+    stroke('#8e493444',24,24,230,39,210,59,225)
+    stroke(['#6a5345','#7d3826','#532d24','#472629','#786356'][id],10,22,204+id,38,186,59,202)
+    oval(36,240,14,12,'#ffe6c7')
+    oval(35,240,8.4,12,['#365563','#426248','#315060','#6e4227','#4c6263'][id])
+    oval(35,240,5,8,'#251c1e');oval(32,236,2.6,3,'white')
+    stroke('#422326',5,21,240,35,216,52,234)
+    stroke('#813c305e',2,27,258,41,265,49,254)
+    if(id===0||id===4){
+     stroke('#89362266',2,51,241,57,240,62,234)
+     stroke('#89362255',2,51,245,58,244,61,248)
+     stroke('#a15a404d',2,16,300,24,304,26,323)
+    }
+    if(id===1||id===3)for(let j=0;j<16;j++)oval(14+42*terrainRandom(j,id),269+terrainRandom(id,j)*22,1.3,1.9,'#93493685')
+    c.restore()
+   }
+   stroke('#ab5245',13,235,374,256,395,277,374)
+   stroke('#652620',5,234,371,256,392,278,370)
+   stroke('#fbb99a',2,249,389,256,391,262,389)
+  })
+  map.anisotropy=4
+  return map
+ }
+ function villager(t,id,u,d,extra=false){
+  const man=id===2||id===4,skin=[0xefb895,0xf3bc99,0xda997b,0xde9974,0xe3ad89][id]
+  const wool=[0xe8c698,0xf0b447,0xcc5231,0x216965,0xc8a766][id],coat=extra?[0x416453,0x935235,0x55435c,0x526079,0x715340][id]:t.color
+  const hair=hairTones[id],dark=0x322732
+  const root=group(t.root,u,surfaceHeight(t.X+u,t.D+d),-d)
+  const body=group(root,0,.78,0),head=group(body,0,.73,.033)
+  const limbs=[],boots=[]
+  const round=(o,c,x,y,z,w,h,d)=>part(o,c,x,y,z,w,h,d,ball)
+  const scale=[.95,.99,1.07,.97,1.03][id]*(extra?.96:1)
+  root.scale.setScalar(scale)
+  // Profiled jaw, cheeks, forehead, winter flush and hand-painted eyes.
+  const face=tailored(head,[[-.141,.038,.057,.047,skin],[-.122,.078,.098,.024,skin],[-.078,.119,.13,.01,skin],[-.021,.141,.151,0,skin],[.058,.139,.149,-.003,skin],[.126,.113,.119,-.009,skin],[.168,.042,.074,0,skin]],36,0)
+  face.material=new T.MeshLambertMaterial({map:faceMap(id)})
+  round(head,0xe49473,0,-.008,.149,.043,.047,.039)
+  round(head,hair,0,.02,-.058,.327,.345,.266)
+  for(const q of [-1,1]){
+   round(head,hair,.126*q,.042,.052,.058,.205,.094)
+   round(head,skin,.132*q,-.022,.011,.058,.087,.052)
+   if(id===0||id===3){
+    const lens=part(head,0x593521,.063*q,.022,.146,1,1,1,new T.TorusGeometry(.042,.0035,6,28))
+    lens.rotation.y=.28*q
+    beam(head,0x65422c,[q*.101,.025,.134],[q*.148,.012,.008],.005)
+   }
+   if(man){
+    round(head,hair,.037*q,-.038,.14,.096,.039,.039).rotation.z=-.24*q
+    for(let j=0;j<7;j++)round(head,hair,q*(.029+.014*j),-.09+.01*j,.095-.009*j,.059,.133-.009*j,.065)
+   }
+   if(id===1)for(let j=0;j<11;j++)round(body,hair,.148*q+.012*sin(j*3),.718-j*.034,.087+.014*j,.071-j*.002,.073,.07)
+  }
+  if(id===0||id===3)beam(head,0x593521,[-.025,.027,.157],[.025,.027,.157],.006)
+  if(man)round(head,hair,0,-.109,.066,.204,id===4?.17:.113,.129)
+  const hat=man?dark:id===1?0x903935:coat
+  tailored(head,[[.071,.162,.175,-.006,hat],[.083,.182,.191,-.009,hat],[.132,.182,.185,-.016,hat],[.14,.168,.161,-.018,hat],[.19,.15,.146,-.04,hat],[.227,.112,.111,-.059,hat],[.241,.036,.036,-.076,hat],[.245,0,0,-.08,hat]],24)
+  for(let i=0;i<36;i++){
+   const a=2*PI*i/36
+   round(head,man?0x62493b:id===0?0xecd5b0:hat,.165*sin(a),.1+.005*cos(5*a),-.008+.173*cos(a),.059,.071+.012*sin(i*3),.059)
+  }
+  if(man)for(const q of [-1,1])round(head,0x4d3831,.16*q,.02,-.026,.071,.212,.174)
+  else round(head,wool,0,.253,-.087,.115,.11,.113)
+  // Fur-lined parka with separate placket, woven bands and brass toggles.
+  const bottom=man?-.147:-.29
+  tailored(body,[[bottom,.26,.191,0,stock],[bottom+.014,.288,.202,0,wool],[bottom+.038,.289,.204,0,wool],[bottom+.06,.288,.204,0,coat],[.036,.24,.178,0,coat],[.091,.227,.175,0,coat],[.125,.237,.185,0,coat],[.29,.246,.186,0,coat],[.45,.26,.17,0,coat],[.501,.24,.162,0,coat],[.54,.17,.14,0,coat],[.566,.127,.107,0,wool]],24,.0045)
+  seam(body,stock,.011,[0,bottom+.04,.206],[0,.077,.184],[0,.32,.192],[0,.48,.17])
+  for(let j=0;j<4;j++){
+   part(body,brass,0,.17+j*.083,.196,.087,.014,.018)
+   round(body,stock,.032,.17+j*.083,.208,.023,.025,.021)
+  }
+  for(const q of [-1,1]){
+   const boot=group(root,.124*q,.77,0)
+   boots.push(boot)
+   tapered(boot,0x353343,[0,0,0],[0,-.51,0],.102,.079)
+   tapered(boot,stock,[0,-.396,0],[0,-.709,0],.102,.085)
+   part(boot,0x987459,0,-.444,0,.207,.048,.21,pole)
+   round(boot,0x412925,0,-.697,.037,.204,.166,.323)
+   round(boot,0x221e22,0,-.746,.039,.207,.055,.336)
+   finishScenery(boot)
+   const upper=group(body,q*.214,.438,0),lower=group(upper,q*.058,-.281,0)
+   limbs.push({upper,lower,q})
+   round(upper,coat,q*.031,-.129,0,.185,.406,.218)
+   tailored(lower,[[-.273,.075,.076,0,wool],[-.232,.084,.086,0,wool],[-.213,.091,.088,0,coat],[-.026,.092,.098,0,coat],[.042,.076,.082,0,coat],[.077,.012,.017,0,coat]],14)
+   round(lower,stock,0,-.33,.009,.127,.197,.147)
+   round(lower,stock,-q*.054,-.312,.041,.053,.093,.071)
+   finishScenery(upper);finishScenery(lower)
+  }
+  for(let j=0;j<3;j++)round(body,j===1?0xf6d8a3:wool,0,.494+j*.043,.023,.476-j*.036,.101,.418-j*.018).rotation.z=.11*(j-1)
+  part(body,wool,.132,.329,.188,.105,.299,.045).rotation.z=.19
+  for(let j=0;j<4;j++)part(body,stock,.16,.192+j*.023,.213,.107,.006,.009).rotation.z=.19
+  if(!id||id===2||id===3){
+   seam(body,stock,.019,[-.23,.489,.1],[0,.25,.213],[.21,.087,.113])
+   part(body,0x83432b,.216,.018,.109,.191,.19,.119,pack)
+   part(body,brass,.213,.042,.174,.036,.04,.008)
+  }
+  finishScenery(body);finishScenery(head)
+  shadow(root,.85,.65,.43)
+  const breath=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xfff3e9,depthWrite:false,transparent:true}))
+  head.add(breath)
+  return {root,head,body,boots,limbs,breath,extra,u,d,id}
+ }
+ function greet(actor,t,now,range){
+  const {root,head,body,boots,limbs,breath,extra,u,d,id}=actor
+  root.visible=range<78
+  if(!root.visible)return
+  const w=now+id*2.347+u
+  const stride=extra?sin(.39*w):0
+  const walking=extra?T.MathUtils.smoothstep(abs(cos(.39*w)),.05,.38):0
+  root.position.x=u+stride*1.81
+  const yaw=extra?Math.atan2(cos(.39*w),.12):Math.atan2(x-t.X-root.position.x,t.D-d-s)
+  root.rotation.y+=angleGap(yaw,root.rotation.y)*.1
+  const wave=(1-T.MathUtils.smoothstep(range,15,42))*(extra?0:T.MathUtils.smoothstep(sin(w*1.48),-.54,.11))
+  body.rotation.z=.026*sin(w*1.71)+wave*.042
+  body.position.y=.78+.006*sin(w*2.7)+walking*.017*abs(sin(w*5.3))
+  head.rotation.set(.047*cos(w*2.1),.19*sin(w*1.22)*(.5+walking),.043*sin(w*.91)-.066*wave)
+  for(const [i,{upper,lower,q}] of limbs.entries()){
+   const hi=i?0:wave,step=walking*q*sin(12*stride)
+   boots[i].rotation.x=.35*step
+   boots[i].position.y=.77+.044*walking*Math.max(0,q*cos(12*stride))
+   upper.rotation.set(-.095-.39*step-.55*hi,0,q*(.13+.055*cos(w*2)+1.67*hi))
+   lower.rotation.set(-.38-.15*sin(w*1.4+i)-.41*hi,0,q*(.98+.36*sin(6*w))*hi)
+  }
+  const puff=(w*.45)%1
+  breath.position.set(.061*puff,.04+.18*puff,.24+.46*puff)
+  breath.scale.setScalar(.085+.31*puff);breath.material.opacity=.24*sin(PI*puff)
+ }
+ function district(t,id){
+  const ivory=0xffe4b2,roof=0x355666,bronze=0x965731
+  const house=(angle,r)=>{
+   const u=r*sin(angle*PI/180),d=r*cos(angle*PI/180)
+   const p=group(t.root,u,surfaceHeight(t.X+u,t.D+d),-d)
+   p.rotation.y=-angle*PI/180
+   return p
+  }
+  const obstacle=(o,r)=>block(t.X+o.position.x,t.D-o.position.z,r)
+  function lit(o,x,y,z,w,h,d){
+   const light=part(o,ivory,x,y,z,w,h,d)
+   light.material=lampGlass
+   return light
+  }
+  function onion(o,y,w){
+   const points=[[0,0],[.54,0],[.9,.27],[1,.67],[.91,1.02],[.62,1.28],[.21,1.62],[0,2]]
+   const geo=new T.LatheGeometry(points.map(([x,z])=>new T.Vector2(w*x,w*z)),28)
+   part(o,0xf0a33a,0,y,0,1,1,1,geo)
+   for(let j=0;j<10;j++){
+    const a=j*.62832
+    seam(o,brass,.027,...points.slice(1).map(([x,z])=>[w*x*cos(a),y+w*z,w*x*sin(a)]))
+   }
+   part(o,brass,0,y+w*2,0,.081,1.36,.081,pole)
+   part(o,brass,0,y+w*2+.3,0,.66,.078,.078)
+  }
+  if(id===0){
+   // Weatherboard sorting tower with a brass-faced clock.
+   const o=house(-65,25)
+   obstacle(o,2.65)
+   part(o,stock,0,4.5,0,3.5,9,3.5)
+   for(const y of [3.26,5.93,8.97]){
+    part(o,roof,0,y,0,4.32,.23,4.32)
+    part(o,snow,0,y+.14,0,4.35,.095,4.35)
+    part(o,ivory,0,y-.17,0,3.99,.08,3.99)
+   }
+   for(const q of [-1,1])for(const sign of [-1,1])
+    part(o,ivory,1.83*q,4.6,1.76*sign,.18,9.2,.18)
+   for(let j=0;j<4;j++){
+    const side=group(o);side.rotation.y=PI*.5*j
+    for(let i=0;i<30;i++)part(side,stock,0,.12+i*.3,1.71,3.6,.345,.345,timbers[i%6]).material=pineFinish[1]
+    for(const q of [-1,1])windowLight(side,q*.72,4.73,1.88,.84,1.65)
+    part(side,brass,0,7.54,1.86,2.42,.15,2.42,pole).rotation.x=PI/2
+    const dial=lit(side,0,7.54,1.969,2.13,.045,2.13)
+    dial.geometry=new T.CylinderGeometry(.5,.5,1,40);dial.rotation.x=PI/2
+    for(let k=0;k<12;k++)part(side,stock,.91*sin(k*PI/6),7.54+.91*cos(k*PI/6),2.008,.08,.18,.039).rotation.z=-k*PI/6
+    beam(side,stock,[0,7.54,2.04],[.64,7.97,2.04],.105)
+    beam(side,stock,[0,7.54,2.04],[-.47,7.87,2.04],.125)
+    finishScenery(side)
+   }
+   part(o,roof,0,10.17,0,6.86,2.43,6.86,new T.ConeGeometry(.5,1,4)).rotation.y=PI/4
+   part(o,snow,0,10.38,0,6.98,2.42,6.98,new T.ConeGeometry(.5,1,4)).rotation.y=PI/4
+   part(o,stock,0,11.9,0,.109,2.6,.109,pole)
+   part(o,0xba4322,.82,12.78,0,1.63,.78,.06);finishScenery(o)
+   const mail=house(-106,9.8)
+   obstacle(mail,1)
+   part(mail,stock,0,.53,0,.26,1.35,.26)
+   part(mail,0xb83824,0,1.32,0,.97,.86,.51,pack)
+   part(mail,stock,0,1.46,.256,.61,.09,.049)
+   part(mail,ivory,0,1.18,.265,.33,.22,.044)
+   part(mail,snow,0,1.75,0,1.1,.21,.69,ball);finishScenery(mail)
+  }else if(id===1){
+   const o=house(-133,30)
+   obstacle(o,3.4)
+   for(let j=0;j<5;j++){
+    const r=2.15-j*.207
+    part(o,j%2?0xb84630:ivory,0,1+j*2,0,1,2.04,1,new T.CylinderGeometry(r-.207,r,1,16))
+    if(j%2===0)part(o,stock,0,1+j*2,r-.07,.52,.92,.12)
+   }
+   part(o,roof,0,10.03,0,4,.23,4,pole)
+   part(o,0xffdfac,0,10.91,0,2.39,1.62,2.39,pole).material=lampGlass
+   for(let j=0;j<10;j++){
+    const a=j*PI/5
+    part(o,stock,1.21*cos(a),10.94,1.21*sin(a),.095,1.8,.095,pole)
+   }
+   part(o,roof,0,12.27,0,3.86,1.35,3.86,cone)
+   part(o,snow,0,12.44,0,3.86,1.35,3.86,cone)
+   finishScenery(o)
+  }else if(id===2){
+   // A clinker boat laid up for winter, on wooden cradles.
+   const o=house(-103,15)
+   obstacle(o,3.6)
+   for(let k=-7;k<=7;k++){
+    const u=k/7,z=1.21*(1-u*u*.94)
+    for(const side of [-1,1])for(let j=0;j<5;j++){
+     const b=part(o,[stock,0x984c24,0xa55327,roof,snow][j],k*.5,.53+.18*j+u*u*.63,side*z*(.53+j*.128),.62,.2,.19)
+     b.rotation.y=side*u*.52;b.rotation.z=.31*u
+    }
+    part(o,0xbd8048,k*.5,1.01+.63*u*u,0,.42,.11,1.65*z)
+   }
+   for(const q of [-1,1]){
+    part(o,stock,q*2,.31,0,.21,.32,3)
+    for(const j of [-1,1])beam(o,stock,[q*2,0,j*1.38],[q*2,.92,j*.47],.16)
+   }
+   part(o,stock,.43,4.29,0,.16,7,.16,pole)
+   beam(o,stock,[-3.5,1.79,0],[.43,7.52,0],.041)
+   beam(o,stock,[3.5,1.79,0],[.43,7.52,0],.041)
+   part(o,0xc54924,1.06,7.35,0,1.27,.57,.04);finishScenery(o)
+  }else if(id===3){
+   const o=house(127,27)
+   obstacle(o,3.74)
+   for(let j=0;j<22;j++){
+    const r=1.08+4.49*Math.exp(-j*.21)
+    part(o,j%2?0x964930:0xb0653b,0,j*.4+.21,0,r,.405,r,pole)
+   }
+   part(o,snow,0,8.85,0,1.47,.2,1.47,pole)
+   part(o,stock,0,1.04,2.45,1.87,2.09,.38)
+   lit(o,0,.96,2.66,1.52,1.33,.16)
+   for(let j=-3;j<=3;j++)part(o,stock,j*.215,.96,2.81,.053,1.51,.074)
+   for(let j=-5;j<=5;j++){
+    const col=[0xff7c43,0x2dc4bb,0xe6b337][(j+6)%3]
+    const h=4.4+.058*j*j
+    part(o,stock,j*.61,h,2.56,.038,.83,.039)
+    part(o,col,j*.61,h-.56,2.56,.53,.64,.53,ball).material=new T.MeshBasicMaterial({color:col})
+   }
+   seam(o,stock,.045,[-3.3,6.48,2.56],[0,4.83,2.56],[3.3,6.48,2.56])
+   for(const q of [-1,1])part(o,stock,q*3.3,3.25,2.56,.17,6.5,.17)
+   finishScenery(o)
+  }else{
+   const o=house(-13,31)
+   obstacle(o,4.66)
+   part(o,0xe2c194,0,3.04,0,6.3,6.51,6.2)
+   gable(o,7.1,7.61,7.51)
+   for(let j=0;j<4;j++){
+    const wall=group(o);wall.rotation.y=j*PI/2
+    for(const q of [-1,1])windowLight(wall,q*1.91,3.86,3.19,.78,2.33)
+    part(wall,stock,0,1.69,3.19,2.39,3.42,.24)
+    for(const q of [-1,1])part(wall,0x476476,q*2.97,3.11,3.21,.26,6.36,.22)
+    finishScenery(wall)
+   }
+   part(o,roof,0,8.29,0,3.14,3.7,3.14,pole)
+   for(let i=0;i<12;i++){
+    const a=PI*i/6
+    lit(o,1.52*sin(a),9.26,1.52*cos(a),.32,1.17,.19).rotation.y=a
+   }
+   onion(o,9.85,2.06);finishScenery(o)
+  }
+  // Fence runs, split rails and snow caps follow the individual yards.
+  const fence=group(t.root)
+  for(const [k,site] of t.sites.entries()){
+   const {u,d,a}=site
+   const side=k%2?1:-1
+   const posts=[]
+   for(let j=0;j<6;j++){
+    const U=u+side*4.7*cos(a)-sin(a)*(j-2)*1.34
+    const D=d-side*4.7*sin(a)-cos(a)*(j-2)*1.34
+    if(wayDistance(t.X+U,t.D+D)<4.6)break
+    const y=surfaceHeight(t.X+U,t.D+D)
+    part(fence,stock,U,y+.53,-D,.17,1.13,.17)
+    part(fence,snow,U,y+1.13,-D,.28,.17,.28,ball)
+    block(t.X+U,t.D+D,.92)
+    if(j){
+     const [x,h,z]=posts.at(-1)
+     for(const level of [.32,.82,.93])beam(fence,level>.9?snow:bronze,[x,h+level,z],[U,y+level,-D],level>.9?.07:.123)
+    }
+    posts.push([U,y,-D])
+   }
+  }
+  // Winter lanterns, wire and a row of piled parcels mark the public square.
+  const glowMat=new T.MeshBasicMaterial({color:0xffab4b})
+  const dots=new T.MeshBasicMaterial({color:0xffe9b3})
+  const span=t.sites[0]
+  const porch=house(span.a*180/PI,Math.hypot(span.u,span.d)-5.6)
+  for(const side of [-1,1]){
+   const X=t.X+porch.position.x+side*3.65*cos(span.a)
+   const D=t.D-porch.position.z-side*3.65*sin(span.a)
+   block(X,D,.84)
+   part(porch,stock,side*3.65,2.05,0,.125,4.18,.125,pole)
+   part(porch,snow,side*3.65,4.19,0,.21,.14,.21,ball)
+   const g=group(porch,side*3.65,2.54,0)
+   part(g,brass,0,0,.12,.39,.058,.42)
+   lit(g,0,.27,.12,.294,.53,.306)
+   part(g,stock,0,.59,.12,.68,.34,.68,cone)
+   part(g,snow,0,.69,.12,.64,.26,.64,cone)
+   finishScenery(g)
+   const glow=new T.Sprite(new T.SpriteMaterial({map:soft,depthWrite:false,color:0xff9d3d,blending:T.AdditiveBlending}))
+   glow.position.set(0,.27,.28);glow.scale.setScalar(2.62);g.add(glow)
+   t.glows.push(glow)
+  }
+  seam(porch,stock,.02,[-3.65,4.07,0],[0,3.32,0],[3.65,4.07,0])
+  for(let i=-8;i<=8;i++){
+   const y=3.32+.75*(i/9)**2
+   part(porch,stock,i*.4055,y-.055,0,.032,.137,.032,pole)
+   part(porch,ivory,i*.4055,y-.166,0,.14,.197,.14,ball).material=i%2?dots:glowMat
+  }
+  for(let k=0;k<5;k++){
+   const x=2.12+k%3*.54,y=k>2?.63:.23
+   part(porch,k%2?bronze:t.color,x,y,0,.51,.44,.69)
+   for(const j of [-1,1])part(porch,stock,x+j*.16,y,0,.031,.453,.7)
+   if(k!==0)part(porch,snow,x,y+.224,0,.58,.103,.75,ball)
+  }
+  block(t.X+porch.position.x+2.66*cos(span.a),t.D-porch.position.z-2.66*sin(span.a),1.17)
+  finishScenery(porch)
+  finishScenery(fence)
  }
  function buildTown(t,id){
-  t.root=group(scene,t.X,0,-t.D);t.smoke=[]
-  const azimuths=[[-51,64,111,-108],[-109,4,112,162],[-88,-23,28,-145],[13,75,132,-14],[-80,0,69,-32]][id]
-  azimuths.forEach((deg,k)=>{
-   const a=deg*PI/180,r=13.8+(k%2)*1.6
-   izba(t,id,k,r*sin(a),r*cos(a),-a)
+  t.root=group(scene,t.X,0,-t.D);t.smoke=[];t.glows=[]
+  const sites=[
+   [[-73,16],[78,19],[124,22],[-113,19],[95,29],[-60,31]],
+   [[22,17],[112,21],[-123,17],[-53,20],[37,28],[145,29]],
+   [[-14,16],[-84,23],[-133,18],[-43,25],[178,28],[5,31]],
+   [[-18,15],[54,19],[103,16],[174,19],[4,30],[75,32]],
+   [[-69,15],[6,20],[79,19],[-104,22],[-46,29],[44,31]]
+  ][id]
+  t.sites=sites.map(([deg,r],k)=>{
+   const a=deg*PI/180,u=r*sin(a),d=r*cos(a)
+   izba(t,id,k,u,d,-a+.095*sin(k*5+id))
+   return {u,d,a}
   })
-  const a=[-78,-12,-51,56,-52][id]*PI/180
+  district(t,id)
+  const a=[-90,-50,-50,54,-49][id]*PI/180
   const u=7.8*sin(a),d=7.8*cos(a)
   const plinth=group(t.root,u,surfaceHeight(t.X+u,t.D+d),-d)
   plinth.rotation.y=-a
@@ -155,10 +620,17 @@ const winterPost=(()=>{
    c.fillStyle='#ffdf9d';c.textAlign='center';c.font='bold 76px Georgia'
    c.save();c.scale(1,3.55);c.fillText(t.name,256,99,476);c.restore()
   })
+  name.anisotropy=4
   const sign=new T.Mesh(new T.PlaneGeometry(2.69,.69),new T.MeshBasicMaterial({map:name}))
   sign.position.set(0,2.03,.14);plinth.add(sign)
   finishScenery(plinth)
-  t.actor=villager(t,id)
+  const resident=[-119,22,-13,-22,11][id]*PI/180
+  t.actor=villager(t,id,7.7*sin(resident),7.7*cos(resident))
+  const spot=t.sites[id===1?3:1]
+  t.neighbour=villager(t,(id+2)%5,spot.u*.63,spot.d*.63,true)
+  const lane=t.sites[2]
+  t.helper=villager(t,(id+4)%5,lane.u*.61,lane.d*.61,true)
+  block(t.X+t.actor.u,t.D+t.actor.d,1.18)
   t.lit=group(plinth,0,3.1,0)
   part(t.lit,brass,0,0,0,.51,.87,.52,pole).material=flagGlass
   const glow=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xffa834,blending:T.AdditiveBlending,depthWrite:false}))
@@ -181,6 +653,23 @@ const winterPost=(()=>{
    }
    o.material=t.paints.get(m)
   })
+  // Plant young firs in the spaces between yards, clear of doors and trail.
+  const spots=[]
+  for(let i=0;i<64;i++){
+   const a=i*2.399+id,r=18+terrainRandom(i,id,721)*22
+   const X=t.X+r*sin(a),D=t.D+r*cos(a)
+   if(wayDistance(X,D)<6||cabinPosts.some(p=>Math.hypot(X-p.X,D-p.D)<p.r+3.4))continue
+   const height=2.8+terrainRandom(i,id,166)*7.4
+   spots.push(new T.Matrix4().makeRotationY(i).scale(new T.Vector3(height*.58,height,height*.58)).setPosition(X,surfaceHeight(X,D)+.48*height,-D))
+   block(X,D,1.22)
+  }
+  for(const [g,m] of [[woodCores[0],corePaint],[forestCrowns[0],branchPaint]]){
+   const grove=new T.InstancedMesh(g,m,spots.length)
+   spots.forEach((matrix,i)=>grove.setMatrixAt(i,matrix))
+   grove.castShadow=true;scene.add(grove)
+   grove.visible=false
+   ;(t.groves??=[]).push(grove)
+  }
   stationObjects.push(t)
  }
  if(renderer.isWebGLRenderer)towns.forEach(buildTown)
@@ -202,15 +691,67 @@ const winterPost=(()=>{
  for(const q of [-1,1])part(lamp,stock,q*.121,.173,0,.023,.303,.024)
  packet.visible=false
  const key='dogsled.zvon.v1'
- let step=0,west=true,rounds=0,active=false,dialog=false
+ let checkpoint=null,lastSave=-10,step=0,west=true,rounds=0,active=false,dialog=false
  try{
   const save=JSON.parse(localStorage.getItem(key))
   if(save&&Number.isInteger(save.step)&&save.step>=0&&save.step<=5){
    step=save.step;west=!!save.west;rounds=save.rounds||0
+   if(save.track?.length===105&&save.track.every(f=>[f.x,f.d,f.a,f.length].every(Number.isFinite)))checkpoint=save.track
   }
  }catch{}
- function save(){
-  try{localStorage.setItem(key,JSON.stringify({step,west,rounds}))}catch{}
+ function save(track=null){
+  checkpoint=track
+  try{localStorage.setItem(key,JSON.stringify({step,west,rounds,track}))}catch{}
+ }
+ function saveTrip(){
+  if(!active||dialog||time<3||!trail.length)return
+  lastSave=time
+  const track=Array.from({length:105},(_,i)=>{
+   const length=(i-30)/10,p=follow((104-i)/10)
+   return {x:p.x,d:p.d,a:p.a,length}
+  })
+  save(track)
+ }
+ addEventListener('pagehide',saveTrip)
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)saveTrip()})
+ function postalWay(){
+  const a=origin(),b=job()[0]
+  return winterWays.find(w=>w.i===Math.min(a,b)&&w.j===Math.max(a,b))
+ }
+ function formatDist(n){return n>=1000?(n/1000).toFixed(2)+' km':Math.ceil(n)+' m'}
+ const stakes=[]
+ if(renderer.isWebGLRenderer)for(let k=0;k<20;k++){
+  const g=group(scene)
+  part(g,stock,0,.61,0,.088,1.58,.088,pole)
+  part(g,0xe64519,0,1.18,0,.105,.45,.105,pole)
+  part(g,snow,0,1.22,0,.108,.061,.108,pole)
+  part(g,snow,0,1.425,0,.14,.081,.14,ball)
+  batchParts(g);g.visible=false;stakes.push(g)
+ }
+ function guide(){
+  const way=postalWay(),forward=way.i===origin()
+  let least=Infinity,index=0,progress=0
+  for(const [i,f] of way.segments.entries()){
+   const X=x-f.X,D=s-f.D,h=Math.min(f.l,Math.max(0,X*f.u+D*f.v))
+   const away=(X-h*f.u)**2+(D-h*f.v)**2
+   if(away<least){least=away;index=i;progress=f.start+h}
+  }
+  let used=0
+  if(least<22000)for(let i=Math.max(2,index-7);i<=Math.min(index+7,way.segments.length-2);i++){
+   const f=way.segments[i]
+   for(const side of [-1,1]){
+    const X=f.X+f.v*5.6*side,D=f.D-f.u*5.6*side
+    if(Math.hypot(X-x,D-s)>114||yardDistance(X,D)<43||used>=stakes.length)continue
+    const o=stakes[used++];o.visible=true
+    o.position.set(X,surfaceHeight(X,D),-D)
+   }
+  }
+  for(;used<stakes.length;used++)stakes[used].visible=false
+  const ahead=progress+(forward?1:-1)*Math.min(40,17+v*1.15)
+  const seg=way.segments.find(f=>ahead<=f.start+f.l)
+  const aim=seg&&ahead>0?{X:seg.X+seg.u*(ahead-seg.start),D:seg.D+seg.v*(ahead-seg.start)}:target()
+  return {aim,remaining:(forward?way.metres-progress:progress)+Math.sqrt(least)}
+
  }
  // Once the five lights are lit the bag continues to circulate.
  const after=[
@@ -249,6 +790,7 @@ const winterPost=(()=>{
  #postCard p{font:17px/1.34 Georgia;margin:11px 0 14px}
  #postCard .note{font:600 12px/1.5 system-ui;letter-spacing:.12px;color:#65533e}
  #postCard .sig{display:flex;gap:13px;align-items:center;margin:10px 0}
+ #postCard .cameo{width:83px;height:83px;border-radius:50%;border:3px solid #f6dfaf;outline:1px solid #ad8652}
  #postCard svg{width:66px;height:66px;flex-shrink:0;stroke:none}
  #postCard button{font:650 14px system-ui;border:1px solid #bfaa84;box-shadow:none;background:#fff7e6;color:#253c42;width:100%;border-radius:13px;margin-top:8px;min-height:44px;padding:11px 9px}
  #postCard button.primary{background:#a23d21;border-color:#8f3319;color:#fff7e6}
@@ -267,7 +809,7 @@ const winterPost=(()=>{
  document.body.append(hud,box)
  const arrow=hud.firstChild,goal=hud.querySelector('strong'),line=hud.querySelector('span')
  const region=$('#stamp + div small'),roam=$('#roam')
- function portrait(i){
+ function flatPortrait(i){
   const cloth=['#a13e2d','#24736d','#356181','#b46a29','#5c4367'][i]
   const hair=['#d6c6a7','#682f22','#8c472b','#412c30','#ddd3bd'][i]
   const beard=i===2||i===4
@@ -288,6 +830,43 @@ const winterPost=(()=>{
   <path d="M16 56Q35 69 62 56L59 65 33 74Z" fill="#e7a84b"/>
   <path d="M23 59 46 68" stroke="#a43825" stroke-width="2"/>
   </svg>`
+ }
+ // Use the same rig for the conversation portrait. Render once into a
+ // small target, leaving the main camera, pose and framebuffer untouched.
+ const photos=[]
+ function portrait(i){
+  if(!renderer.isWebGLRenderer)return flatPortrait(i)
+  if(!photos[i]){
+   const studio=new T.Scene(),bust=towns[i].actor.root.clone(true)
+   const lens=new T.PerspectiveCamera(31,1,.1,6),size=224
+   const out=new T.WebGLRenderTarget(size,size)
+   out.texture.colorSpace=T.SRGBColorSpace
+   const previous=renderer.getRenderTarget()
+   try{
+    studio.background=new T.Color([0x456374,0x365d65,0x9e6a42,0x476675,0x455064][i])
+    bust.visible=true;bust.position.set(0,0,0);bust.rotation.set(0,.22,0);bust.scale.setScalar(1)
+    bust.traverse(o=>{
+     if(o.isSprite)o.visible=false
+     if(o.isMesh){o.material=o.material.clone();o.material.opacity=1;o.material.transparent=false}
+    })
+    const keyLight=new T.DirectionalLight(0xffe1bb,2.21),rim=new T.DirectionalLight(0xffdea1,3)
+    keyLight.position.set(-2,4,4);rim.position.set(4,2,-3)
+    studio.add(bust,new T.HemisphereLight(0xfff5ef,0xa4b4cb,1.84),keyLight,rim)
+    lens.position.set(.02,1.51,1.33);lens.lookAt(0,1.426,0)
+    renderer.setRenderTarget(out);renderer.render(studio,lens)
+    const raw=new Uint8Array(size*size*4),canvas=document.createElement('canvas')
+    canvas.width=canvas.height=size
+    const ctx=canvas.getContext('2d'),image=ctx.createImageData(size,size)
+    renderer.readRenderTargetPixels(out,0,0,size,size,raw)
+    for(let j=0;j<size;j++)image.data.set(raw.subarray(j*size*4,(j+1)*size*4),(size-1-j)*size*4)
+    ctx.putImageData(image,0,0)
+    photos[i]=canvas.toDataURL()
+   }finally{
+    renderer.setRenderTarget(previous);out.dispose()
+    bust.traverse(o=>{if(o.isMesh)o.material.dispose()})
+   }
+  }
+  return '<img class="cameo" alt="" src="'+photos[i]+'">'
  }
  function person(id){
   const t=towns[id]
@@ -354,7 +933,7 @@ const winterPost=(()=>{
   if(returnMode==='running')go.onclick()
  }
  const startRun=go.onclick
- function launchPost(){
+ function launchPost(resume=false){
   // A handoff starts with the dogs facing the open part of the next crossing.
   const from=towns[origin()],to=target()
   const a=Math.atan2(to.X-from.X,to.D-from.D)
@@ -362,24 +941,34 @@ const winterPost=(()=>{
   mode='done';startRun()
   x=from.X;s=from.D;streamTerrain(x,s)
   for(const f of trail){f.x=x+sin(a)*f.length;f.d=s+cos(a)*f.length;f.a=a}
-  heading=viewYaw=a;lean=0;active=true
+  heading=viewYaw=a;lean=0;active=true;lastSave=-10
+  if(resume===true&&checkpoint){
+   trail=checkpoint.map(f=>({...f}))
+   x=trail[30].x;s=trail[30].d;heading=trail.at(-1).a;viewYaw=trail[30].a
+   streamTerrain(x,s);pushTime=0;launch=false;stopped=true
+  }else save()
   $('#restart').textContent='Back to post'
   roam.textContent='Free roam'
   $('h1').textContent='The Fifth Light'
   messageOnTrail(to.name)
  }
  function intro(){
+  if(checkpoint){
+   const here=checkpoint[30],to=target()
+   return show('On the winter road',person(origin())+'<p>'+job()[1]+' for '+to.person+' in '+to.name+'.</p><div class="note">'+formatDist(Math.hypot(to.X-here.x,to.D-here.d))+' straight to the village. Your dogs are resting where you left them.</div>',
+    [['Resume the crossing',()=>launchPost(true)],['Start again from '+towns[origin()].name,launchPost],['Back',close]])
+  }
   if(step===5)return show('The winter post',person(0)+'<p>“You can stay for tea. But if you’re heading out, there’s a parcel on the bench.”</p><div class="note">Five lights lit · '+rounds+' extra deliveries</div>',
     [['Continue the errands',()=>dispatch(true)],['Replay The Fifth Light',()=>show('Start a new story?','<p>This will replace your completed route and errand count on this device.</p>',[['Keep progress',intro],['Start again',()=>{step=rounds=0;west=true;save();go.textContent='The Fifth Light →';hint.textContent='Carry the winter post across Echo Lake.';intro()}]])],['Back',close]])
   if(step)return dispatch(true)
   show('The Fifth Light',person(0)+
    '<p>“My husband used to steer the last ferry home by five lights. One in each village. The ferry’s gone now, and last night I counted just four.”</p>'+
-   '<div class="note">Vera slips a tin of medicine under the blanket. Your first stop is Anya’s clinic on the island.</div>',
+   '<div class="note">Vera packs a tin of medicine for Anya’s island clinic. Steer between the red poles and brake at the village.<br>Gull Isle · 3.53 km · about 5 min</div>',
    [['Take the medicine →',launchPost],['See the five villages',()=>atlas(intro)],['Back',close]])
  }
  function dispatch(resume=false){
   const id=origin(),to=target(),from=towns[id]
-  show(job()[1],person(id)+'<p>“'+job()[2]+'”</p><div class="note">'+from.name+' → '+to.name+' · '+Math.round(Math.hypot(from.X-to.X,from.D-to.D))+' m<br>Brake near '+to.name+' and tap the delivery button.</div>',
+  show(job()[1],person(id)+'<p>“'+job()[2]+'”</p><div class="note">'+from.name+' → '+to.name+' · '+formatDist(postalWay().metres)+' · about '+Math.round(postalWay().metres/720)+' min<br>Brake near '+to.name+' and tap the delivery button.</div>',
     [[(resume?'Resume from '+from.name:'Set out for '+to.name)+' →',launchPost],['See route map',()=>atlas(()=>dispatch(resume))],...(resume?[['Back',close]]:[])])
  }
  function handoff(){
@@ -409,23 +998,54 @@ const winterPost=(()=>{
  function atlas(back){
   const t=target(),inRun=active&&!dialog&&mode==='running'
   const from=inRun?{X:x,D:s}:towns[origin()]
-  show('Echo Lake', '<canvas width="600" height="568" aria-label="Postal chart of Echo Lake"></canvas><p class="note">Gold dots show the bearing to '+t.name+'. The red arrow marks your team. Choose your own path around the islands.</p>',[[inRun?'Back to the sled':'Back to the letter',back]])
+  show('Echo Lake', '<canvas width="600" height="568" aria-label="Postal chart of Echo Lake"></canvas><p class="note">The gold trail and red poles lead to '+t.name+'. The red arrow marks your team. You can leave the trail at any time.</p>',[[inRun?'Back to the sled':'Back to the letter',back]])
   const c=box.querySelector('canvas').getContext('2d')
   c.scale(2,2)
-  const scale=Math.min(.79,126/Math.max(1,abs(from.X-22)),114/Math.max(1,abs(from.D-133)))
-  const pt=(X,D)=>[150+(X-22)*scale,142+(133-D)*scale]
+  const scale=Math.min(.032,125/Math.max(1,abs(from.X-1024)),109/Math.max(1,abs(from.D-3400)))
+  const pt=(X,D)=>[150+(X-1024)*scale,142+(3400-D)*scale]
   if(!relief||relief.scale!==scale){
    relief=document.createElement('canvas');relief.width=300;relief.height=284;relief.scale=scale
    const g=relief.getContext('2d')
-   for(let j=0;j<284;j+=2)for(let i=0;i<300;i+=2){
-    const X=22+(i-150)/scale,D=133+(142-j)/scale
-    const edge=lakeMargin(X,D),h=landHeight(X,D,edge)
-    g.fillStyle=edge<.9?'#437993':edge<1?'#6799ae':edge<1.08?'#e5e3c7':h>24?'#ebeddf':h>15?'#b2c2bc':h>7?'#95aeaa':'#b5cbb3'
-    g.fillRect(i,j,2,2)
-    if(edge>1.15&&terrainRandom(i,j,6)>.984){
-     g.fillStyle='#567970';g.beginPath();g.moveTo(i,j-3);g.lineTo(i+2,j+2);g.lineTo(i-2,j+2);g.fill()
+   // At district scale show the post network and ridgelines, not every
+   // tiny tarn. The detailed, north-up chart remains available in free roam.
+   g.fillStyle='#ede2c5';g.fillRect(0,0,300,284)
+   for(let j=0;j<284;j++)for(let i=0;i<300;i++){
+    const paper=terrainRandom(i,j,7)
+    g.fillStyle='rgba(106,79,42,'+paper*.077+')'
+    g.fillRect(i,j,1,1)
+   }
+   g.lineWidth=.55;g.strokeStyle='#ac9d7b66'
+   const spacing=Math.max(24,scale*1000)
+   for(let i=-7;i<=7;i++){
+    g.beginPath();g.moveTo(150+spacing*i,0);g.lineTo(150+spacing*i,284);g.stroke()
+    g.beginPath();g.moveTo(0,142+spacing*i);g.lineTo(300,142+spacing*i);g.stroke()
+   }
+   for(let i=6;i<296;i+=10)for(let j=8;j<281;j+=10){
+    const X=1024+(i-150)/scale,D=3400+(142-j)/scale
+    const h=landHeight(X,D),p=terrainRandom(i,j,67)
+    if(wayDistance(X,D)<85||yardDistance(X,D)<100)continue
+    const y=j+5*p,x=i+5*terrainRandom(i,j,29)
+    if(h>39&&p>.21){
+     g.fillStyle='#938c744e';g.strokeStyle='#746f5fac'
+     g.beginPath();g.moveTo(x-7,y);g.lineTo(x,y-9);g.lineTo(x+8,y)
+     g.stroke();g.lineTo(x,y-5);g.fill()
+    }else if(p>.64){
+     g.fillStyle='#4e725997'
+     for(let n=0;n<3;n++){
+      const a=x+4*n,b=y+2*sin(n*3+p*5)
+      g.beginPath();g.moveTo(a,b-5);g.lineTo(a-2.2,b);g.lineTo(a+2.2,b);g.fill()
+     }
     }
    }
+   for(const route of winterWays){
+    g.beginPath();g.strokeStyle='#785b437a';g.setLineDash([2,3]);g.lineWidth=1
+    for(const q of route.points)g.lineTo(...pt(q.X,q.D))
+    g.stroke()
+   }
+   g.setLineDash([])
+   const center=pt(towns[1].X,towns[1].D)
+   g.fillStyle='#8ab2b7';g.beginPath();g.ellipse(...center,10,14,.4,0,2*PI);g.fill()
+   g.lineWidth=1;g.strokeStyle='#ac8856';g.strokeRect(4,4,292,276)
   }
   c.drawImage(relief,0,0)
   const [u,w]=pt(from.X,from.D)
@@ -435,8 +1055,12 @@ const winterPost=(()=>{
    for(const [X,D] of valley.journal)c.lineTo(...pt(X,D))
    c.stroke()
   }
-  c.setLineDash([2,5]);c.lineWidth=3;c.strokeStyle='#ffcb61'
-  c.beginPath();c.moveTo(u,w);c.lineTo(...pt(t.X,t.D));c.stroke();c.setLineDash([])
+  c.beginPath()
+  for(const q of postalWay().points)c.lineTo(...pt(q.X,q.D))
+  c.strokeStyle='#194058';c.lineWidth=4.8;c.stroke()
+  c.lineWidth=2.6;c.strokeStyle='#ffcb61';c.stroke()
+  c.fillStyle='#123447';c.fillRect(209,257,84,21);c.fillStyle='#fff1cf'
+  c.font='bold 11px system-ui';c.fillText('1 km',215,271);c.fillRect(251,266,scale*1000,2)
   c.textAlign='center';c.font='bold 12px system-ui'
   c.fillStyle='#163a48';c.fillText('N ↑',21,21)
   for(const [i,q] of towns.entries()){
@@ -466,7 +1090,7 @@ const winterPost=(()=>{
   roam.textContent=step?'Winter post':'The Fifth Light'
  }
  function startFree(){
-  active=false;plainTitle()
+  saveTrip();active=false;plainTitle()
   if(mode!=='ready')mode='done'
   startRun()
  }
@@ -485,8 +1109,8 @@ const winterPost=(()=>{
   }
   keyboard(e)
  }
- go.textContent=step===5?'Village errands →':step?'Continue post →':'The Fifth Light →'
- hint.innerHTML=step===5?'Five lights are burning. The post is open.':step?'Your next parcel is waiting in '+towns[origin()].name+'.':'Five villages. One lamp gone dark.<br>Carry the winter post across Echo Lake.'
+ go.textContent=checkpoint?'Resume post →':step===5?'Village errands →':step?'Continue post →':'The Fifth Light →'
+ hint.innerHTML=checkpoint?'Your team is waiting on the road to '+target().name+'.':step===5?'Five lights are burning. The post is open.':step?'Your next parcel is waiting in '+towns[origin()].name+'.':'Five villages. One lamp gone dark.<br>Carry the winter post across Echo Lake.'
 
  function update(dt){
   packet.visible=active&&!ceremony
@@ -497,21 +1121,23 @@ const winterPost=(()=>{
   const now=weatherTime.value
   for(const [id,t] of stationObjects.entries()){
    const range=distance(t)
+   for(const grove of t.groves)grove.visible=range<204
    t.root.visible=range<162
    if(!t.root.visible)continue
    const fade=1-T.MathUtils.smoothstep(range,104,162)
-   if(t.fade!==fade){for(const m of t.paints.values())m.opacity=fade;t.fade=fade}
+   if(t.fade!==fade){
+    for(const [source,m] of t.paints)m.opacity=fade*source.opacity
+    t.fade=fade
+   }
+   for(const aura of t.glows)aura.material.opacity=fade*(.29+polar.value*.39+.033*sin(now*3))
    t.lit.visible=id!==4||step>=4
    if(id===4&&!ceremony)t.lit.position.y=4.46
    if(!ceremony||id!==4)t.halo.material.opacity=(.54+.07*sin(now*4+id))*fade
-   const {root,arm,body}=t.actor
-   root.visible=range<62
-   root.rotation.y=Math.atan2(x-t.X-root.position.x,t.D-root.position.z-s)
-   const wave=1-T.MathUtils.smoothstep(range,11,30)
-   arm.rotation.z=2.97-wave*(2.37+.35*sin(now*4.3+id))
-   body.rotation.z=.023*sin(now*1.71+id)
+   greet(t.actor,t,now,range)
+   greet(t.neighbour,t,now,range)
+   greet(t.helper,t,now+1.8,range)
    t.smoke.forEach((m,i)=>{
-    const u=(now*.157+i/5)%1
+    const u=(now*.157+i*.213)%1
     m.position.set(1.31+u*u*(2.7+gust.value)+.23*u*sin(now+i),5.9+5.6*u,-1+.25*u*sin(now+u*3))
     m.scale.setScalar(.74+2.85*u);m.material.opacity=.32*fade*sin(PI*u)
    })
@@ -520,12 +1146,14 @@ const winterPost=(()=>{
   let nearby=towns.findIndex(t=>distance(t)<20)
   if(nearby>=0)region.textContent='Echo Lake · '+towns[nearby].name
   else if(active&&region.textContent.endsWith('Free roam'))region.textContent='Echo Lake · Winter post'
-  if(!active)return
+  if(!active){for(const stake of stakes)stake.visible=false;return}
+  if(mode==='running'&&!dialog&&time-lastSave>9)saveTrip()
   const to=target(),d=distance(to),ready=atDoor()
   if(!hud.hidden){
-   goal.textContent=ready?'Deliver to '+to.person:to.name+' · '+Math.ceil(d)+' m'
+   const {aim,remaining}=guide()
+   goal.textContent=ready?'Deliver to '+to.person:to.name+' · '+formatDist(d<50?d:remaining)
    line.textContent=ready?'Tap to hand over':d<19.5?'Hold Brake to deliver':job()[1]
-   arrow.style.transform='rotate('+(Math.atan2(to.X-x,to.D-s)-heading)+'rad)'
+   arrow.style.transform='rotate('+(Math.atan2(aim.X-x,aim.D-s)-heading)+'rad)'
    hud.classList.toggle('arrived',ready)
    hud.setAttribute('aria-label',ready?'Deliver to '+to.person:'Open postal chart for '+to.name)
    if(d<19.5)$('#cue').textContent=ready?'Tap the delivery above':'Hold Brake to stop'

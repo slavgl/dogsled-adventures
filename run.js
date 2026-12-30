@@ -1981,7 +1981,7 @@ function follow(back){
 // Test the surface ahead of the leaders, including the full team width.
 function cliffAt(X,D){
  const flow=drainage(X,D)
- if(flow&&flow.gorge>.26&&flow.edge>.65&&flow.edge<10)return true
+ if(flow&&flow.gorge>.26&&flow.edge>.65&&flow.edge<10&&wayDistance(X,D)>12&&yardDistance(X,D)>42)return true
  const dx=surfaceHeight(X+.86,D)-surfaceHeight(X-.86,D)
  const dz=surfaceHeight(X,D+.86)-surfaceHeight(X,D-.86)
  // Reserve hard stops for faces above roughly 49 degrees.
@@ -2590,11 +2590,12 @@ function frame(now){
  }
  if(autoPan&&framing){orbit.yaw+=cameraDt*.24;updateCameraButtons()}
  const freeLook=teamView||!home.hidden||abs(smooth.yaw)>.002||abs(smooth.pitch)>.002
+ const villageView=mode==='ready'&&!teamView&&!angleMode&&!freeLook&&!framing
  if(renderer.isWebGLRenderer){
   const ease=1-Math.exp(-cameraDt*17)
   for(const k of ['yaw','pitch','zoom'])smooth[k]+=(orbit[k]-smooth[k])*ease
   fovLift+=((reduceMotion||teamView?0:3.5*T.MathUtils.smoothstep(v,4,14))-fovLift)*(1-Math.exp(-dt*3.7))
-  const fov=(camera.aspect<.85?74:56)+fovLift
+  const fov=villageView?Math.max(50,2*Math.atan(.395/camera.aspect)*180/PI):(camera.aspect<.85?74:56)+fovLift
   const targetFov=2*Math.atan(Math.tan(fov*PI/360)/smooth.zoom)*180/PI
   if(abs(camera.fov-targetFov)>.001){camera.fov=targetFov;camera.updateProjectionMatrix()}
   if(!freeRoam&&mode==='done'&&!framing&&!freeLook&&!reduceMotion){
@@ -2616,9 +2617,9 @@ function frame(now){
    camera.lookAt(pivot)
   }
  }
- if(mode==='ready'&&!teamView&&!angleMode&&!freeLook&&!framing){
-  camera.position.set(-7.4,2.38,5.44)
-  camera.lookAt(1.82,1.07,-4.02)
+ if(villageView){
+  camera.position.set(13.54,1.96,-3.64)
+  camera.lookAt(0,1.44,-3.31)
  }
  winterPost.cameraShot(cameraDt)
  const sideAngle=abs(Math.atan2(sin(smooth.yaw),cos(smooth.yaw)))

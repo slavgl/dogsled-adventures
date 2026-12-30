@@ -1026,34 +1026,63 @@ function drainage(X,D){
 // geometry, route chart and the people who live here. Positive D is north.
 const settlements=[
  {name:'Pinewood',X:0,D:0,person:'Vera',trade:'Postmistress',color:0x933c28},
- {name:'Gull Isle',X:38,D:144,person:'Anya',trade:'Island nurse',color:0x28716c},
- {name:'Birch Bay',X:-102,D:214,person:'Lev',trade:'Boatbuilder',color:0x416783},
- {name:'Springs',X:145,D:189,person:'Galina',trade:'Glassworker',color:0xb26724},
- {name:'Bell Hill',X:-29,D:258,person:'Misha',trade:'Bell keeper',color:0x68466b}
+ {name:'Gull Isle',X:1024,D:3268,person:'Anya',trade:'Island nurse',color:0x28716c},
+ {name:'Birch Bay',X:-2560,D:3328,person:'Lev',trade:'Boatbuilder',color:0x416783},
+ {name:'Springs',X:4608,D:4300,person:'Galina',trade:'Glassworker',color:0xb26724},
+ {name:'Bell Hill',X:0,D:6800,person:'Misha',trade:'Bell keeper',color:0x68466b}
 ]
+// Curves are sampled once, in metres. The same segments drive the clearings,
+// route markers, postal chart and steering hints. No steering is applied here.
+const winterWays=[],wayGrid=new Map()
+const wayKey=(x,d)=>Math.floor(x/96)+65536*Math.floor(d/96)
+for(const [i,A] of settlements.entries())for(let j=i+1;j<settlements.length;j++){
+ const B=settlements[j],dx=B.X-A.X,dd=B.D-A.D,length=Math.hypot(dx,dd)
+ const count=Math.ceil(length/24),points=[],segments=[]
+ let metres=0
+ for(let k=0;k<=count;k++){
+  const t=k/count,r=length*t,phase=4*i+j
+  const bend=T.MathUtils.smoothstep(Math.min(r,length-r),65,320)*
+    (39*sin(.007*r+phase)+14*sin(.015*r+phase*2)+6*sin(.023*r-phase))
+  const X=A.X+t*dx+bend*dd/length,D=A.D+t*dd-bend*dx/length
+  if(k){
+   const a=points[k-1],u=X-a.X,v=D-a.D,l=Math.hypot(u,v)
+   const seg={X:a.X,D:a.D,u:u/l,v:v/l,l,start:metres}
+   segments.push(seg);metres+=l
+   for(let m=Math.floor((Math.min(X,a.X)-56)/96);m<=Math.floor((Math.max(X,a.X)+56)/96);m++)
+    for(let n=Math.floor((Math.min(D,a.D)-56)/96);n<=Math.floor((Math.max(D,a.D)+56)/96);n++){
+     const index=m+n*65536
+     if(!wayGrid.has(index))wayGrid.set(index,[])
+     wayGrid.get(index).push(seg)
+    }
+  }
+  points.push({X,D,metres})
+ }
+ winterWays.push({i,j,points,segments,metres})
+}
+function wayDistance(X,D){
+ const nearby=wayGrid.get(wayKey(X,D))
+ if(!nearby)return 100
+ let closest=10000
+ for(const f of nearby){
+  const u=X-f.X,v=D-f.D
+  const r=Math.max(0,Math.min(f.l,u*f.u+v*f.v))
+  const x=u-r*f.u,d=v-r*f.v
+  closest=Math.min(closest,x*x+d*d)
+ }
+ return Math.sqrt(closest)
+}
 function yardDistance(X,D){
- if(X< -140||X>183||D< -38||D>296)return 100
- let d=10000
+ let d=1e4
  for(const town of settlements){
   const dx=town.X-X,dd=town.D-D
-  d=Math.min(d,dx*dx+dd*dd)
+  if(abs(dx)<100&&abs(dd)<100)d=Math.min(d,dx*dx+dd*dd)
  }
  return Math.sqrt(d)
 }
-// Leave space to turn the seven-metre team around in each post yard.
-function postRoad(X,D){
- if(yardDistance(X,D)<21)return true
- if(abs(X)>180||D<0||D>285)return false
- for(const [i,j] of [[0,1],[0,4],[1,2],[1,3],[2,3],[2,4],[3,4],[0,2],[1,4],[0,3]]){
-  const a=settlements[i],b=settlements[j],dx=b.X-a.X,dd=b.D-a.D
-  const u=((X-a.X)*dx+(D-a.D)*dd)/(dx*dx+dd*dd)
-  if(u>0&&u<1&&(X-a.X-u*dx)**2+(D-a.D-u*dd)**2<18)return true
- }
- return false
-}
+function postRoad(X,D){return yardDistance(X,D)<42||wayDistance(X,D)<11}
 function lakeMargin(X,D,flow=drainage(X,D)){
  const basin=basinMargin(X,D)
- return Math.max(flow?Math.min(basin,flow.water):basin,1+(17-yardDistance(X,D))/36)
+ return Math.max(flow?Math.min(basin,flow.water):basin,1+(39-yardDistance(X,D))/36)
 }
 // The high divide runs between the basins. Lower saddles offset by
 // longitude let the team traverse it without climbing the summit faces.
@@ -1134,8 +1163,19 @@ function landHeight(X,D,margin,flow=drainage(X,D)){
  const trail=traverseWeight(X,D)*smooth(margin,1.02,1.39)
  const saddle=43*smooth(X,131,278)+.019*abs(D-eastSaddle(X))
  const natural=base+(saddle-base)*trail+powder
- const yard=yardDistance(X,D)
- return natural+(.22+.08*drift-natural)*(1-smooth(yard,14,26))*smooth(radius,1,6)
+ const yard=yardDistance(X,D),lane=wayDistance(X,D)
+ let ground=natural
+ if(lane<52){
+  // Broad saddles follow the watershed. Keep the channel bed continuous
+  // across the ice and cross the divide below the rock faces.
+  const ridgeX=X-22+13*sin(D*.024)+9*cos(.047*D)
+  const side=abs(ridgeX-512*Math.round(ridgeX/512))
+  const crest=smooth(side,108,256)*(12+22*landNoise(X,D,195,217))
+  const bed=(flow?flow.lift*(1-smooth(abs(flow.offset),76,142)):0)+crest+bank+
+    smooth(margin,.98,1.65)*(1.9+3*broad+folds*1.4+.14*drift)+powder*.29
+  ground+=(bed-ground)*(1-smooth(lane,10,52))
+ }
+ return ground+(.22+.08*drift+(D>6700?7:0)-ground)*(1-smooth(yard,37,83))
 }
 function worldSurface(X,D){
  const i=Math.floor(X),j=Math.floor(D),u=X-i,v=D-j
@@ -1190,7 +1230,7 @@ function looseDepth(X,D){
  const depth=.062+.148*drift
  if(freeRoam){
   const shore=lakeMargin(X,D)
-  return depth*smooth(shore,.89,1.12)*smooth(Math.hypot(X,D+8),8,26)
+  return depth*smooth(shore,.89,1.12)*smooth(yardDistance(X,D),10,32)*(.33+.67*smooth(wayDistance(X,D),3,9))
  }
  const lane=laneAt(X,D)
  return depth*smooth(abs(X-courseX(D,lane)),2.16,3.74)*(1-iceAt(D,lane))
@@ -2254,7 +2294,8 @@ function terrainTile(tx,td){
   depth[k*4+2]=glacier[h];depth[k*4+3]=ice[h]
   // Cool the hollows where the surrounding banks occlude sky light.
   const hollow=T.MathUtils.smoothstep(heights[h-1]+heights[h+1]+heights[h+L]+heights[h-L]-4*heights[h],.008,.216)
-  colors[k*3]=.985-.19*hollow;colors[k*3+1]=.98-.126*hollow;colors[k*3+2]=1.04-.04*hollow
+  const trail=(1-T.MathUtils.smoothstep(wayDistance(x0+i,d0+j),2.2,5.7))*(1-ice[h])
+  colors[k*3]=.985-.19*hollow-.087*trail;colors[k*3+1]=.98-.126*hollow-.052*trail;colors[k*3+2]=1.04-.04*hollow-.008*trail
  }
  g.setAttribute('powderDepth',new T.BufferAttribute(depth,4))
  g.setAttribute('color',new T.BufferAttribute(colors,3))
@@ -2271,7 +2312,7 @@ function terrainTile(tx,td){
  // Stacks of wind-scoured granite on the exposed side of the pass.
  for(const [X,side] of [[153,-1],[183,1],[214,-1],[247,1],[274,-1]]){
   const D=eastSaddle(X)+side*6.8
-  if(X<x0||X>=x0+N||D<d0||D>=d0+N)continue
+  if(X<x0||X>=x0+N||D<d0||D>=d0+N||postRoad(X,D))continue
   let base=worldSurface(X,D)-.14
   const size=X===274?1.63:1
   for(let i=0;i<6;i++){
@@ -2289,7 +2330,7 @@ function terrainTile(tx,td){
   const cluster=landNoise(side*35,D,14,42)
   if(pick(1)>.32+.89*cluster)continue
   const X=flow.axis+side*(flow.width+4.4+pick(2)*1.78)
-  if(X<x0||X>=x0+N)continue
+  if(X<x0||X>=x0+N||wayDistance(X,D)<32||yardDistance(X,D)<60)continue
   const h=flow.gorge*(8+cluster*10+pick(3)*7),w=1.38+pick(4)*1.42
   const yaw=pick(5)*6.28
   plant(iceColumns[Math.floor(5*pick(6))],glacierPaint,X,flow.lift-.6,D,w,h,yaw)
