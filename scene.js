@@ -1226,6 +1226,37 @@ const impressions=(()=>{
  return {map,distant,historyOrigin,center,prepare,paw,passage,runners,reset,depthAt}
 })()
 const selectedLane={value:0}
+// One filtered texture for snow at boot scale. RG stores surface slopes,
+// B the footprint of sparse crystal clusters and A their inclination.
+// Generate it once so orbiting the camera never moves a highlight source.
+const grainMap=(()=>{
+ const n=512,bytes=new Uint8Array(n*n*4),height=new Float32Array(n*n)
+ const index=(i,j)=>(i&511)+((j&511)<<9)
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  const k=index(i,j)
+  const fine=terrainRandom(i,j,433)-.5
+  const clumps=landNoise(i+.27*j,j,4,481)-.5
+  height[k]=.55*fine+.93*clumps+.54*(landNoise(i,j,8,63)-.5)
+ }
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  const k=index(i,j)*4
+  bytes[k]=T.MathUtils.clamp(128+117*(height[index(i-1,j)]-height[index(i+1,j)]),0,255)
+  bytes[k+1]=T.MathUtils.clamp(128+117*(height[index(i,j-1)]-height[index(i,j+1)]),0,255)
+ }
+ for(let i=0;i<3900;i++){
+  const x=Math.floor(n*terrainRandom(i,5,712)),z=Math.floor(n*terrainRandom(i,6,713))
+  const tilt=terrainRandom(i,7,714)*255,r=.55+terrainRandom(i,8,715)*.56
+  for(let u=-2;u<=2;u++)for(let v=-2;v<=2;v++){
+   const k=index(x+u,z+v)*4,b=255*Math.exp(-(u*u+v*v)/(r*r))
+   if(b>bytes[k+2]){bytes[k+2]=b;bytes[k+3]=tilt*b/255}
+  }
+ }
+ const tex=new T.DataTexture(bytes,n,n)
+ tex.wrapS=tex.wrapT=T.RepeatWrapping
+ tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter
+ tex.generateMipmaps=tex.needsUpdate=true
+ return tex
+})()
 const packedMaterial=new T.MeshLambertMaterial({map:snowpack,vertexColors:true,side:T.DoubleSide})
 packedMaterial.onBeforeCompile=shader=>{
  shader.vertexShader='attribute vec4 powderDepth; varying float crossTrail,branchOffset,openLake;varying vec2 snowZone; varying vec3 ground,bankNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;bankNormal=normal;crossTrail=powderDepth.y;branchOffset=powderDepth.z;openLake=powderDepth.w;snowZone=powderDepth.xy;')
@@ -1238,6 +1269,7 @@ packedMaterial.onBeforeCompile=shader=>{
  shader.uniforms.oldTracks={value:impressions.distant}
  shader.uniforms.imprint={value:impressions.map}
  shader.uniforms.terrainDetail={value:terrainDetail}
+ shader.uniforms.grainMap={value:grainMap}
  shader.uniforms.anchor={value:shadowCenter}
  shader.uniforms.polar=polar
  shader.uniforms.lampCenters=lampCenters
@@ -1274,10 +1306,25 @@ packedMaterial.onBeforeCompile=shader=>{
   outgoingLight+=vec3(.74,.303,.079)*warmth*diffuseColor.rgb;
   float lit=(1.-shadeAmount)*smoothstep(-.08,.19,dot(snowNormal,sunVector));
   vec3 beam=mix(vec3(1.,.59,.28),vec3(.19,.36,.65),polar);
-  outgoingLight+=beam*lit*(sheen*(.078+.43*ice+.164*frost+.085*groove)+glint*(.94+.65*fresh));
+  // Soft reflections from the winter sky, sharper on compressed tracks.
+  vec3 skyTint=mix(vec3(.33,.52,.86),vec3(.024,.105,.164),polar);
+  vec3 warmSky=mix(vec3(1.,.56,.26),vec3(.15,.32,.57),polar);
+  outgoingLight+=mix(skyTint,warmSky,horizonGlow*lit)*(.023+.13*frost+.06*compact)*(1.-ice);
+  outgoingLight+=beam*lit*(sheen*(.125+.385*ice+.13*frost+.32*compact)
+    +broad*(.074+.096*windward)*(1.-ice));
+  vec3 flash=mix(vec3(1.,.93,.81),vec3(.32,.59,.93),polar);
+  outgoingLight+=flash*lit*glint*2.18;
+  vec3 lanternHalf=normalize(eye+normalize(toFlame));
+  float lanternShine=pow(max(0.,dot(ridge,lanternHalf)),56.);
+  outgoingLight+=vec3(1.,.52,.19)*warmth*(.62*lanternShine+.17*grain.b);
   outgoingLight+=vec3(.066,.085,.119)*frost*(1.-.66*polar);
+  if(polar>.01){
+   // A diffused version of the moving northern light reflected in the lake.
+   float glow=.5+.5*sin(8.*reflectedSky.x+.43*weatherTime+1.7*sin(5.*reflectedSky.z-.26*weatherTime));
+   outgoingLight+=vec3(.002,.048,.036)*polar*glow*(.12+frost+.27*compact)*(1.-ice);
+  }
   outgoingLight+=veil*mix(vec3(.21,.24,.3),vec3(.03,.073,.13),polar)*(.48+.52*lit);
-  outgoingLight+=glint*headlamp*polar*vec3(.5,.36,.19);
+  outgoingLight+=headlamp*polar*grain.b*powderWeight*vec3(.10,.08,.06);
   float pool=0.;
   for(int i=0;i<3;i++){
    vec2 delta=ground.xz-lampCenters[i];
@@ -1327,7 +1374,7 @@ packedMaterial.onBeforeCompile=shader=>{
   #include <opaque_fragment>
  `)
 
- shader.fragmentShader='varying float crossTrail,branchOffset,openLake;varying vec2 snowZone;varying vec3 ground,bankNormal;uniform vec2 printCenter,historyOrigin;uniform sampler2D crust,terrainDetail,imprint,oldTracks;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.fragmentShader='varying float crossTrail,branchOffset,openLake;varying vec2 snowZone;varying vec3 ground,bankNormal;uniform vec2 printCenter,historyOrigin;uniform sampler2D crust,terrainDetail,imprint,oldTracks,grainMap;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
   #include <color_fragment>
   vec2 p=ground.xz;
   float altDist=abs(crossTrail-branchOffset);
@@ -1381,11 +1428,12 @@ packedMaterial.onBeforeCompile=shader=>{
   diffuseColor.rgb*=1.-vec3(.125,.081,.025)*trough;
   diffuseColor.rgb*=1.+mix(scuff*(.14+.29*polished),sastrugi*(.058+.078*windward),fresh);
   diffuseColor.rgb*=1.-polished*(.043+.066*shade);
-  // Fixed crystal orientations. Mips retire subpixel facets.
-  vec3 crystal=texture2D(crust,p*.148).rgb;
   vec3 halfway=normalize(eye+sunVector);
-  vec3 facet=normalize(snowNormal+vec3(crystal.r-.5,0.,crystal.g-.5)*1.42);
-  float glint=smoothstep(.989,1.,dot(facet,halfway))*smoothstep(.72,.98,crystal.b);
+  vec4 grain=texture2D(grainMap,p*.112+vec2(.003,-.002)*crest);
+  vec2 grit=texture2D(grainMap,mat2(.8,.6,-.6,.8)*p*.293).rg-.5;
+  vec2 flecks=grain.rg-.5+grit*.64;
+  float grainWeight=(1.-openLake)*microRelief;
+  diffuseColor.rgb*=1.+.22*grainWeight*flecks.y;
   vec3 ridge=normalize(snowNormal+vec3(ripples.x-.5,0.,ripples.y-.5)*(.057+.069*fresh));
   // A diagonal crossing. Powder collects on the margins and in streaks
   // over blue ice, while pressure fissures catch grazing sunlight.
@@ -1440,9 +1488,22 @@ packedMaterial.onBeforeCompile=shader=>{
    diffuseColor.rgb*=1.-pressed*vec3(.68,.52,.32);
    diffuseColor.rgb+=max(0.,-pressed)*vec3(.39,.41,.5);
   }
+  float compact=smoothstep(.042,.41,pressed);
+  float powderWeight=grainWeight*(1.-.66*compact);
+  vec3 bankFace=ridge;
+  ridge=normalize(ridge+vec3(flecks.x,0.,flecks.y)*powderWeight*.32);
   float shine=max(0.,dot(ridge,halfway));
-  float sheen=pow(shine,12.+28.*(1.-fresh)+51.*groove);
   float frost=pow(1.-clamp(dot(eye,ridge),0.,1.),3.);
+  float sheen=pow(shine,mix(40.,136.,compact));
+  // Fixed tilts, a moving half vector and a filtered footprint keep
+  // glints attached to the sunlit side of a drift as the camera turns.
+  // Unweight the orientation after filtering to avoid bright rings at the edges.
+  float angle=6.28318*grain.a/max(grain.b,.01);
+  vec3 facet=normalize(bankFace+vec3(cos(angle),0.,sin(angle))*(.09+.83*pattern.g));
+  float glint=smoothstep(.975,.999,dot(facet,halfway))*smoothstep(.092,.69,grain.b)*powderWeight;
+  vec3 reflectedSky=reflect(-eye,bankFace);
+  float horizonGlow=pow(max(0.,dot(reflectedSky,sunVector)),9.);
+  float broad=pow(max(0.,dot(bankFace,halfway)),16.);
   // Move just the shallow powder layer across fixed runner grooves.
   vec2 drift=p-vec2(.24,.035)*weatherTime-vec2(.79,.108)*windShift;
   vec2 field=vec2(drift.x,drift.y-.123*drift.x+.11*crest);
