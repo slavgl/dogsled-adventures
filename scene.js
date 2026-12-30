@@ -1359,16 +1359,26 @@ const valleyFogGLSL=`
  #endif
 `
 const panorama=(()=>{
- const N=112,g=new T.PlaneGeometry(1,1,N,N),p=g.attributes.position
+ const N=224,g=new T.PlaneGeometry(1,1,N,N),p=g.attributes.position
  const lake=new T.BufferAttribute(new Float32Array(p.count),1)
  g.setAttribute('lake',lake)
- const material=new T.MeshBasicMaterial({side:T.DoubleSide})
+ const material=new T.MeshBasicMaterial({side:T.DoubleSide,transparent:true,depthWrite:false})
  material.onBeforeCompile=s=>{
   Object.assign(s.uniforms,{polar,overlook,crust:{value:weatherNoise}})
-  s.vertexShader='attribute float lake;varying float openLake;varying vec3 ground,bankNormal;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;bankNormal=normal;openLake=lake;float rangeXZ=distance(position.xz,cameraPosition.xz);transformed.y=mix(transformed.y,-30.,smoothstep(248.,352.,rangeXZ));')
-  s.fragmentShader='uniform sampler2D crust;uniform float polar,overlook;varying float openLake;varying vec3 ground,bankNormal;\n'+s.fragmentShader.replace('#include <fog_fragment>','if(distance(ground.xz,cameraPosition.xz)<150.)discard;\n'+valleyFogGLSL)
+  s.vertexShader='attribute float lake;varying float openLake;varying vec3 ground,bankNormal;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;bankNormal=normal;openLake=lake;')
+  s.fragmentShader='uniform sampler2D crust;uniform float polar,overlook;varying float openLake;varying vec3 ground,bankNormal;\n'+s.fragmentShader.replace('#include <fog_fragment>','if(distance(ground.xz,cameraPosition.xz)<150.)discard;\n'+valleyFogGLSL+'\n gl_FragColor.a=1.-smoothstep(246.,392.,distance(ground.xz,cameraPosition.xz));')
  }
- const mesh=new T.Mesh(g,material)
+ // Keep elevations fixed. Resolve the nearest ridge before blending
+ // with the sky so overlapping slopes don't accumulate opacity.
+ const depth=new T.MeshBasicMaterial({side:T.DoubleSide,transparent:true,colorWrite:false,fog:false})
+ depth.onBeforeCompile=s=>{
+  s.fragmentShader='varying vec2 terrainXZ;\n'+s.fragmentShader.replace('#include <clipping_planes_fragment>','if(distance(terrainXZ,cameraPosition.xz)<150.)discard;')
+  s.vertexShader='varying vec2 terrainXZ;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nterrainXZ=position.xz;')
+ }
+ depth.forceSinglePass=material.forceSinglePass=true
+ const surface=new T.Mesh(g,depth),mesh=new T.Mesh(g,material)
+ surface.frustumCulled=false;surface.renderOrder=-2;mesh.renderOrder=-1
+ mesh.add(surface)
  mesh.visible=false;mesh.frustumCulled=false;scene.add(mesh)
  let cx=NaN,cd=NaN
  return (X,D)=>{
@@ -1379,8 +1389,8 @@ const panorama=(()=>{
   // Reuse the overlap whenever the centre moves by one tile.
   const previous=p.array.slice(),wet=lake.array.slice()
   for(let j=0,k=0;j<=N;j++)for(let i=0;i<=N;i++,k++){
-   const px=x+7*(i-N/2),pd=d+7*(j-N/2)
-   const a=i+(x-cx)/7,b=j+(d-cd)/7
+   const px=x+4*(i-N/2),pd=d+4*(j-N/2)
+   const a=i+(x-cx)/4,b=j+(d-cd)/4
    if(a>=0&&b>=0&&a<=N&&b<=N){
     const q=b*(N+1)+a
     p.setXYZ(k,px,previous[3*q+1],-pd);lake.setX(k,wet[q])
@@ -2006,11 +2016,11 @@ function terrainTile(tx,td){
   p.setXYZ(k,x0+i,heights[h]+.002,-d0-j)
   const dx=heights[h-1]-heights[h+1],dz=heights[h+L]-heights[h-L],len=Math.hypot(dx,2,dz)
   n.setXYZ(k,dx/len,2/len,dz/len)
-  // Match the exact two triangles of the seven-metre panorama grid.
+  // Match the exact two triangles of the four-metre panorama grid.
   // The common diagonal and world origin keep tile edges watertight.
-  const ix=Math.min(49,i-i%7),iz=Math.min(49,j-j%7)
-  const q=(iz+1)*L+ix+1,u=(i-ix)/7,v=(j-iz)/7
-  const a=u+v<=1?q:q+7+7*L,b=q+7,c=q+7*L
+  const ix=Math.min(52,i-i%4),iz=Math.min(52,j-j%4)
+  const q=(iz+1)*L+ix+1,u=(i-ix)/4,v=(j-iz)/4
+  const a=u+v<=1?q:q+4+4*L,b=q+4,c=q+4*L
   const wa=abs(1-u-v),wb=Math.min(u,1-v),wc=Math.min(v,1-u)
   depth[k*4]=wa*heights[a]+wb*heights[b]+wc*heights[c]
   depth[k*4+1]=wa*ice[a]+wb*ice[b]+wc*ice[c]
