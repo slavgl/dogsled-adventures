@@ -118,36 +118,14 @@ for(let side of [-1,1])beam(letter,0xb29978,[0,0,.009],[side*.21,.13,.009],.007)
 letter.visible=false
 let lastPost=null,sentTime=0,activePost
 function resetJourney(){
- if(rescueRun)searchParty.reset()
- seenSites.clear();siteNotice.hidden=true
+ valley.reset()
  impressions.reset()
  lastPost=activePost=null
  letter.visible=false
  for(const p of posts){p.sent=false;p.tick.classList.remove('sent');p.flag.rotation.z=-p.side*1.47}
 }
-function finishJourney(){
- const count=1+posts.filter(p=>p.sent).length
- const format=secs=>Math.floor(secs/60)+'m '+String(Math.floor(secs%60)).padStart(2,'0')+'s'
- let result=count+' of 3 delivered · '+format(time)
- Array.from($('#postmarks').children).forEach((el,i)=>{
-  const success=i===2||posts[i].sent
-  el.classList.toggle('inked',success)
-  el.setAttribute('aria-label',el.textContent+(success?' delivered':' missed'))
- })
- try{
-  const best=Number(localStorage.getItem('yukon-time-'+routeID+'-'+count)||(routeID==='mail'?localStorage.getItem('yukon-time-'+count):null))||Infinity
-  if(time<best){
-   localStorage.setItem('yukon-time-'+routeID+'-'+count,String(time))
-   if(best!==Infinity)result+=' · New best'
-  }else result+=' · Best '+format(best)
- }catch{}
- const routeNames=routeID!=='mail'?[routeTitle]:junctions.map(f=>f.chosen<0?f.left:f.right)
- result+='<br><span class="routeResult">'+routeNames.join('  ·  ')+'  ·  '+cleanTurns+' clean turn'+(cleanTurns===1?'':'s')+'</span>'
- result+='<br><span class="routeResult">'+seenSites.size+' of '+sites.length+' landmarks visited</span>'
- hint.innerHTML='<strong>'+(count===3?'All mail delivered':'Welcome to Birch Lodge')+'</strong>'+result
-}
 function deliver(){
- if(rescueRun){searchParty.act();return}
+ if(freeRoam)return
  if(!activePost||activePost.sent||mode!=='running'||v!==0)return
  lastPost=activePost;lastPost.sent=true;sentTime=weatherTime.value
  postSound(lastPost.side)
@@ -163,7 +141,7 @@ function updateJourney(dt){
  animateOutposts(now,dt)
  wildlife(dt,now)
  alongTrail(now)
- recordSites()
+
  lake.material.color.setRGB(1-.87*polar.value,1-.78*polar.value,1-.6*polar.value)
  dogName.hidden=now>=petUntil||mode==='paused'||v>0
  lanterns.forEach((o,i)=>o.material.opacity=(.27+.42*polar.value)*(.92+.08*sin(now*5.7+i)))
@@ -178,7 +156,7 @@ function updateJourney(dt){
   }
  }
  deliveryBtn.hidden=true;activePost=null
- if(rescueRun){searchParty.update(dt);return}
+ if(freeRoam){valley.update(dt);return}
  if(mode!=='running')return
  const next=posts.find(p=>!p.sent&&p.d-s<46&&p.d-s>=-4)
  const hit=lastPost&&elapsed<2.8
@@ -829,49 +807,7 @@ if(ridgeRun){
 for(const obj of [bull,foxHome,bridge,mailRelay,...herd.map(h=>h.obj)])obj.userData.offRoute=routeID!=='mail'
 pond.userData.offRoute=!lakeRun
 camp.userData.offRoute=rookery.userData.offRoute=!ridgeRun
-const sightAtlas={
- rescue:[],
- mail:[[68,'Moose Bend'],[143,'Alder Mill'],[294,'Fox Hollow'],[493,'Midnight Express'],[550,'Birch Bells']],
- ridge:[[59,'Eagle Tramway'],[112,'Raven Roost'],[174,'North Star Observatory'],[353,'Fire Lookout'],[435,'Crystal Falls']],
- lake:[[54,'Harbour Light'],[187,'Anglers Cove'],[324,'The Icebound Star'],[390,'Glacier Airfield'],[491,'Blue Ice Arch']]
-}
-const sites=sightAtlas[routeID],seenSites=new Set(),siteNotice=document.createElement('div')
-siteNotice.id='sighting';siteNotice.hidden=true;siteNotice.setAttribute('role','status')
-document.body.append(siteNotice)
-let noticeUntil=0
-const journals={}
-for(const b of $('#routes').children){
- const id=b.dataset.route
- if(id==='rescue'){
-  const label=document.createElement('small')
-  label.textContent='Search'
-  try{if(localStorage.getItem('yukon-rescue'))label.textContent='✓ Safe'}catch{}
-  b.append(label);continue
- }
- let saved=[]
- try{saved=JSON.parse(localStorage.getItem('yukon-sites-'+id)||'[]')}catch{}
- const visited=new Set(sightAtlas[id].filter(([d])=>Array.isArray(saved)&&saved.includes(d)).map(([d])=>d))
- const count=document.createElement('small')
- b.append(count)
- const update=()=>count.textContent=(visited.size===sightAtlas[id].length?'✓ ':'')+visited.size+'/'+sightAtlas[id].length+' sights'
- journals[id]={visited,update};update()
-}
-function recordSites(){
- if(mode==='running'){
-  for(const [d,name] of sites){
-   if(s<d-29||s>d||seenSites.has(d))continue
-   seenSites.add(d)
-   const {visited,update}=journals[routeID]
-   const first=!visited.has(d)
-   visited.add(d);update()
-   try{localStorage.setItem('yukon-sites-'+routeID,JSON.stringify([...visited]))}catch{}
-   siteNotice.textContent=name
-   siteNotice.dataset.label=(first?'Discovered':'Landmark')+'  ·  '+seenSites.size+' / '+sites.length
-   noticeUntil=time+2.55
-  }
- }
- siteNotice.hidden=mode!=='running'||time>=noticeUntil||framing||stopped
-}
+
 const movingSites=[]
 function gable(root,y,w,depth){
  for(const a of [-1,1]){
@@ -1073,8 +1009,8 @@ function alongTrail(now){
  }
 }
 
-// Search coordinates use metres east and north. No route progress gates.
-function makeSearchParty(){
+// The valley chart is independent of heading and has no destination.
+function makeValley(){
  for(const {obj} of landmarks)obj.userData.offRoute=true
  for(const p of posts)p.tick.hidden=true
  const routeLabel=$('#readout small')
@@ -1084,24 +1020,16 @@ function makeSearchParty(){
  compass.innerHTML='<canvas width="428" height="480"></canvas><span></span>'
  document.body.append(compass)
  const chart=compass.firstChild,ctx=chart.getContext('2d')
- const call=document.createElement('button')
- call.id='callDogs';call.textContent='Call out'
- document.body.append(call)
  let expanded=false
  compass.onclick=()=>{expanded=!expanded;compass.classList.toggle('chart',expanded)}
- const journal=[],markers=[]
- let picked,flare,wreck,survivor,homeBase,stage,reply,called,info,until,near,mileage,storm,field,teamClock,trackEnd
+ const journal=[],field=group(scene)
+ let mileage=0
  const at=(X,D)=>{
   const obj=group(field,X,surfaceHeight(X,D),-D)
   return {X,D,obj}
  }
- const range=o=>Math.hypot(o.X-x,o.D-s)
- const bearing=o=>Math.atan2(o.X-x,o.D-s)
  const azimuth=a=>['N','NE','E','SE','S','SW','W','NW'][(Math.round(a*4/PI)%8+8)%8]
- function tell(str,seconds=3){info=str;until=time+seconds}
- // One-time scenery, repositioned for each search.
- field=group(scene)
- homeBase=at(0,-13)
+ const homeBase=at(0,-13)
  const lodge=homeBase.obj
  lodge.rotation.y=PI
  part(lodge,0x8a3021,0,1.39,0,6.6,4.74,5)
@@ -1113,131 +1041,13 @@ function makeSearchParty(){
  part(lodge,steel,-2.2,4,0,.27,5.74,.27)
  beacon(lodge,-2.2,6.94,0,0xffaa49,.32)
  finishScenery(lodge)
- flare=at(0,0)
- const cache=flare.obj
- for(let a of [-1,1]){
-  part(cache,0x963622,a*.95,.69,0,2.7,.1,3.65).rotation.z=-a*.79
-  part(cache,cap,a*.95,.8,0,2.72,.11,3.72).rotation.z=-a*.79
- }
- for(let i=0;i<15;i++)part(cache,0xbd632a,0,i*.114,1.79,3.54-.23*i,.12,.087)
- part(cache,trim,0,.69,1.87,.91,1.41,.07)
- part(cache,wood,2.45,1.24,1.5,.12,3.12,.12)
- part(cache,0xd43517,3,2.39,1.5,1.12,.52,.11)
- lantern(cache,1.19,1,2.06);finishScenery(cache)
- const flareLight=beacon(cache,2.45,2.88,1.5,0xff4318,.52)
- const smoke=Array.from({length:16},()=>{
-  const puff=new T.Sprite(new T.SpriteMaterial({map:soft,transparent:true,color:0xe75132,depthWrite:false}))
-  cache.add(puff);return puff
- })
- wreck=at(0,0)
- const ruin=group(wreck.obj,0,.62,0)
- ruin.rotation.set(.13,-.71,1.22)
- for(const a of [-1,1]){
-  part(ruin,cedar,a*.58,0,0,.1,.12,3.5)
-  beam(ruin,wood,[a*.58,0,-1.7],[a*.58,.47,-2.15],.1)
-  for(const z of [-1,1])part(ruin,wood,a*.56,.43,z,.09,1.02,.12)
-  part(ruin,trim,a*.56,.91,0,.11,.1,2.88)
- }
- for(let j=0;j<11;j++)part(ruin,wood,0,.22,j*.23-1.12,1.22,.096,.18)
- part(ruin,0x984827,0,.55,0,.94,.62,1.78,pack)
- finishScenery(ruin)
- for(let j=0;j<6;j++)part(wreck.obj,j%2?0xbc3816:0x574327,1.4*sin(j*4),.13,1+j*.49,.52,.39,.77,pack).rotation.y=j
- lantern(wreck.obj,1.35,.44,1.87)
- finishScenery(wreck.obj)
- survivor=at(0,0)
- const person=group(survivor.obj)
- part(person,0xc94d21,0,.98,0,.64,.91,.47,pack)
- part(person,0xf3a82b,0,1.07,0,.66,.12,.48)
- part(person,0xd4b692,0,1.57,0,.61,.64,.56,ball)
- part(person,0x794027,0,1.56,.18,.42,.46,.31,ball)
- part(person,0x192339,0,1.61,.309,.41,.13,.081,pack)
- part(person,0x942714,0,1.394,.24,.49,.19,.19,pack)
- const sleeve=group(person,.31,1.32,0)
- part(sleeve,0xbd431c,0,.31,0,.22,.67,.23,pack)
- part(sleeve,trim,0,.68,0,.224,.25,.24,ball)
- part(person,0xb53e1f,-.34,1.02,0,.19,.62,.22,pack)
- for(const a of [-1,1]){
-  part(person,0x263247,a*.155,.43,0,.259,.81,.29,pack)
-  part(person,trim,a*.155,.099,.048,.27,.21,.41,pack)
- }
- finishScenery(person)
- lantern(survivor.obj,-.62,.45,.23)
- mailRelay.parent.remove(mailRelay);scene.add(mailRelay)
- mailRelay.userData.offRoute=true
- const pawPath=group(field)
- const dotGeometry=new T.CircleGeometry(1,8).rotateX(-PI/2)
- const dots=new T.InstancedMesh(dotGeometry,new T.MeshBasicMaterial({color:0x647a9e,transparent:true,opacity:.56,depthWrite:false}),900)
- pawPath.add(dots)
- const temp=new T.Object3D()
- function prints(A,B,left){
-  const length=Math.hypot(A.X-B.X,A.D-B.D),a=Math.atan2(B.X-A.X,B.D-A.D)
-  for(let m=2;m<length-2;m+=.73){
-   const f=m/length,bend=4*sin(f*PI*2)
-   for(let i=0;i<2;i++){
-    const lateral=bend+(i-.5)*(left?1:.47),forward=i*.29
-    const X=A.X+sin(a)*(m+forward)+cos(a)*lateral,D=A.D+cos(a)*(m+forward)-sin(a)*lateral
-    temp.position.set(X,surfaceHeight(X,D)+.026,-D)
-    temp.rotation.y=-a;temp.scale.set(.093,1,left?.42:.137);temp.updateMatrix()
-    if(trackEnd<900)dots.setMatrixAt(trackEnd++,temp.matrix)
-   }
-  }
- }
- function place(o,X,D){
-  o.X=X;o.D=D;o.obj.position.set(X,surfaceHeight(X,D),-D)
- }
+ // Keep the team out of the cabin footprint.
+ for(let i=-3;i<=3;i++)for(let j=-2;j<=2;j++)trunks.push({X:i,D:-13+j,r:1.52})
  function reset(){
-  const sign=Math.random()<.5?1:-1
-  place(flare,sign*(38+18*Math.random()),66+9*Math.random())
-  place(wreck,Math.random()<.5?-59:46,130+18*Math.random())
-  place(survivor,(Math.random()<.5?-1:1)*(26+42*Math.random()),188+35*Math.random())
-  trackEnd=0;prints(flare,wreck,true);prints(wreck,survivor,false)
-  dots.count=trackEnd;dots.instanceMatrix.needsUpdate=true;dots.computeBoundingSphere()
-  journal.length=markers.length=0
-  stage=reply=mileage=storm=teamClock=0;called=-20;near=null;picked=false
+  journal.length=0;mileage=0;treeStop=-10
   expanded=false;compass.classList.remove('chart')
-  survivor.obj.visible=true
-  tell('Find the red flare · Tap compass for map',5)
  }
- function howl(){
-  if(mode!=='running'||picked||time-called<4)return
-  called=time;reply=time+4.1
-  const dist=range(survivor)
-  tell('Howl from '+azimuth(bearing(survivor))+' · '+(dist>110?'Distant':dist>48?'Closer':'Nearby'),3)
-  if(!master||muted||!audio.createStereoPanner)return
-  const pan=audio.createStereoPanner()
-  pan.pan.value=sin(bearing(survivor)-heading);pan.connect(master)
-  for(const [offset,hz,volume] of [[.42,417,.12],[.48,838,.026],[1.21,350,.062]]){
-   const osc=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime+offset
-   osc.frequency.setValueAtTime(hz*.66,t)
-   osc.frequency.exponentialRampToValueAtTime(hz,t+.31)
-   osc.frequency.linearRampToValueAtTime(hz*.96,t+1.12)
-   osc.frequency.exponentialRampToValueAtTime(hz*.63,t+1.83)
-   gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(volume/(1+dist*.012),t+.31)
-   gain.gain.exponentialRampToValueAtTime(.0001,t+1.83)
-   osc.connect(gain).connect(pan);osc.start(t);osc.stop(t+1.85)
-  }
- }
- call.onclick=howl
- function act(){
-  if(mode!=='running'||!near||v!==0)return
-  pulse(25)
-  if(near===homeBase&&picked){
-   centerView();setMode('done')
-   hint.innerHTML='<strong>Everyone made it home</strong>1 musher · 4 dogs · '+Math.round(mileage)+' m<br>'+markers.length+' of 2 clues · '+Math.floor(time/60)+'m '+Math.floor(time%60)+'s'
-   go.textContent='New search →'
-   $('[data-route=rescue] small:last-child').textContent='✓ Safe'
-   try{localStorage.setItem('yukon-rescue','safe')}catch{}
-  }else if(near===survivor){
-   picked=true;survivor.obj.visible=false;stage=3
-   tell('Team following · Return to base',4)
-  }else if(near===wreck){
-   markers.push(wreck);stage=2;tell('Paw prints! Call out for a reply',4)
-  }else if(near===flare){
-   markers.push(flare);stage=Math.max(1,stage);tell('A note · Sled lost '+azimuth(bearing(wreck))+' of camp',4)
-  }
-  near=null
- }
- function drawCompass(target,delta){
+ function drawCompass(delta){
   ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,214,240)
   const gold='#ffdc96'
   if(expanded){
@@ -1252,12 +1062,9 @@ function makeSearchParty(){
    ctx.fillStyle=gold;ctx.fillText('N',107,10)
    ctx.beginPath();ctx.strokeStyle='#b6d5db';ctx.lineWidth=1.6
    journal.forEach(([X,D])=>ctx.lineTo(...pos(X,D)));ctx.stroke()
-   for(const [o,label] of [[homeBase,'Base'],[flare,'Flare'],[wreck,'Sled']]){
-    if(o===wreck&&stage<1)continue
-    const [u,w]=pos(o.X,o.D)
-    ctx.fillStyle=markers.includes(o)?'#a7dfcc':gold
-    ctx.beginPath();ctx.arc(u,w,3,0,7);ctx.fill();ctx.fillText(label,u,w+14)
-   }
+   ctx.fillStyle='#9dc1c0'
+   for(const t of trunks){ctx.beginPath();ctx.arc(...pos(t.X,t.D),1.13,0,7);ctx.fill()}
+   ctx.fillStyle=gold;ctx.fillText('Cabin',...pos(0,-31))
    ctx.fillStyle='#fff3d4';ctx.fillText('Tap to fold map',107,229)
    ctx.save();ctx.translate(...pos(x,s));ctx.rotate(heading)
    ctx.fillStyle='#ff7955';ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(6,6);ctx.lineTo(0,3);ctx.lineTo(-6,6);ctx.fill();ctx.restore()
@@ -1272,66 +1079,20 @@ function makeSearchParty(){
   }
  }
  function update(dt){
-  const now=weatherTime.value
   const active=mode==='running'&&!framing
-  compass.hidden=!active;call.hidden=!active||picked
-  const responding=reply>time
-  const target=picked?homeBase:responding||stage===2?survivor:stage===1?wreck:flare
-  const searching=stage===2&&!responding
-  const dist=range(target),delta=angleGap(bearing(target),heading)
-  routeLabel.textContent=picked?'Base camp':responding?'Howl':stage===2?'Search':stage?'Lost sled':'Red flare'
-  $('#meters').textContent=searching?'Listen':Math.ceil(dist)+' m'
-  $('#fill').style.width=(stage+1)*25+'%'
-  const last=journal.at(-1)
-  if(!last||Math.hypot(x-last[0],s-last[1])>2)journal.push([x,s])
+  compass.hidden=!active
   if(active){
    mileage+=v*dt
-   call.disabled=time-called<4
-   call.textContent=call.disabled?'Listening…':'Call out'
-   compass.lastChild.textContent=expanded?'':searching?'N':azimuth(bearing(target))
-   drawCompass(target,searching?-heading:delta)
-   near=(picked?[homeBase]:[survivor,wreck,flare]).find(o=>!markers.includes(o)&&Math.min(range(o),Math.hypot(o.X-trail.at(-1).x,o.D-trail.at(-1).d))<13)
-   const edge=abs(x)>89||abs(s-95)>129
-   const prompt=stopped?'Hold Haw or Gee to turn · Hike to go':searching?'Follow paw prints or call out':dist<29?'Brake near '+routeLabel.textContent:abs(delta)>.56?(delta<0?'← Haw':'Gee →')+'  ·  '+routeLabel.textContent:'Explore · Tap compass for map'
-   $('#cue').textContent=near?'':edge&&!picked?'Valley edge · Turn back':time<until?info:prompt
-   if(near){
-    deliveryBtn.hidden=false;deliveryBtn.disabled=!stopped
-    deliveryBtn.textContent=(stopped?'':'Brake · ')+(near===homeBase?'Bring everyone inside':near===survivor?'Help the musher':near===flare?'Read the note':'Inspect the sled')
-   }
+   const last=journal.at(-1)
+   if(!last||Math.hypot(x-last[0],s-last[1])>1.5)journal.push([x,s])
+   compass.lastChild.textContent=expanded?'':azimuth(heading)
+   drawCompass(-heading)
+   const edge=abs(x)>92||abs(s-95)>133
+   $('#cue').textContent=time-treeStop<2?'Turn away · Hold Brake to back up':edge?'Valley edge · Turn back':stopped?'Hike to go · Haw or Gee to turn':''
   }
-  storm=T.MathUtils.smoothstep(time,25,85)*(.72+.28*sin(time*.16))
-  scene.fog.far=139-storm*59
-  for(const layer of snowfall){
-   const density=layer.uniforms.density
-   density.base??=density.value;density.value=density.base*(1+1.36*storm)
-  }
-  flareLight.material.opacity=.68+.23*cos(11*now)
-  smoke.forEach((p,i)=>{
-   const u=(i/16+now*.22)%1
-   p.position.set(2.45+u*u*6,2.89+u*14,1.5+.58*sin(7*u+now))
-   p.material.opacity=.8*(1-u);p.scale.setScalar(2+5*u)
-  })
-  sleeve.rotation.z=-.66+.58*sin(now*4.5)
-  survivor.obj.rotation.y=Math.atan2(x-survivor.X,survivor.D-s)
-  mailRelay.visible=true
-  const atTeam=picked?follow(13):{x:survivor.X+2.3,d:survivor.D-2,a:PI*.5}
-  mailRelay.position.set(atTeam.x,surfaceHeight(atTeam.x,atTeam.d),-atTeam.d)
-  mailRelay.rotation.y=-PI/2-atTeam.a
-  teamClock+=picked?dt*v*1.45:0
-  relayDogs.forEach(({feet,dog},i)=>{
-   const f=teamClock+i*2,move=picked?Math.min(1,v/4):0
-   dog.position.y=.032*move*sin(f*2)
-   feet.forEach((foot,k)=>foot.rotation.z=(k?1:-1)*move*.57*sin(f))
-  })
-  if(picked){
-   person.position.set(atTeam.x-2.6*sin(atTeam.a),mailRelay.position.y+.14,-atTeam.d+2.6*cos(atTeam.a))
-   if(person.parent!==scene)scene.add(person)
-   person.rotation.y=PI-atTeam.a;sleeve.rotation.z=2.8
-  }else if(person.parent===scene){
-   survivor.obj.add(person);person.position.set(0,0,0);person.rotation.y=0
-  }
+  routeLabel.textContent='Distance'
+  $('#meters').textContent=mileage>=1000?(mileage/1000).toFixed(2)+' km':Math.floor(mileage)+' m'
  }
- reset()
  // A north-up field chart keeps all headings playable without WebGL.
  function flatView(c,w,h){
   c.fillStyle='#d3e2f1';c.fillRect(0,0,w,h)
@@ -1341,16 +1102,13 @@ function makeSearchParty(){
   c.fillStyle='#abc6dc';c.beginPath();c.ellipse(40,-105,31,48,0,0,7);c.fill()
   c.strokeStyle='#8798ab';c.lineWidth=1;c.strokeRect(-101,-236,202,282)
   c.beginPath();journal.forEach(([X,D])=>c.lineTo(X,-D));c.stroke()
-  for(const [o,label] of [[homeBase,'Base'],[flare,'Flare'],[wreck,'Sled'],[survivor,'Musher']]){
-   if(o===survivor&&picked||o!==homeBase&&o!==flare&&range(o)>41)continue
-   c.fillStyle='#9d371c';c.fillRect(o.X-1,-o.D-1,2,2)
-   c.font='bold 3px system-ui';c.textAlign='center';c.fillText(label,o.X,-o.D-3)
-  }
+  c.fillStyle='#385958'
+  for(const t of trunks){c.beginPath();c.arc(t.X,-t.D,t.r,0,7);c.fill()}
   c.translate(x,-s);c.rotate(heading)
   c.fillStyle='#173657';c.beginPath();c.moveTo(0,-9);c.lineTo(2,1);c.lineTo(-2,1);c.fill();c.restore()
  }
- return {reset,act,update,flatView}
+ return {reset,update,flatView}
 }
 
-const searchParty=rescueRun?makeSearchParty():null
+const valley=makeValley()
 requestAnimationFrame(frame)

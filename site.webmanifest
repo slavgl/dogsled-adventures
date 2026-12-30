@@ -1,8 +1,8 @@
 {
  "id":"./",
- "name":"Dogsled Adventures – The Last Mail Run",
+ "name":"Dogsled Adventures",
  "short_name":"Dogsled",
- "description":"Steer a team of six huskies through the Yukon and deliver the winter mail to Birch Lodge.",
+ "description":"Explore a snowy Yukon valley with six huskies in free roam.",
  "lang":"en",
  "categories":["games","entertainment"],
  "start_url":"./",

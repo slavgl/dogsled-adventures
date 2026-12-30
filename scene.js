@@ -1,8 +1,7 @@
 const routeParams=new URLSearchParams(location.hash.includes('route=')?location.hash.slice(1):location.search)
-const routeID=['ridge','lake','rescue'].includes(routeParams.get('route'))?routeParams.get('route'):'mail'
-const rescueRun=routeID==='rescue'
-const ridgeRun=routeID==='ridge',lakeRun=routeID==='lake'
-const routeTitle=rescueRun?'The Missing Musher':ridgeRun?'High Ridge':lakeRun?'Ice Lake':'The Last Mail Run'
+// Keep older saved links in the open valley while story modes are parked.
+const routeID='roam',freeRoam=true,ridgeRun=false,lakeRun=false
+const routeTitle='Dogsled Adventures'
 const skyClock={value:0}
 const T=THREE,scene=new T.Scene(),camera=new T.PerspectiveCamera(57,1,.06,3500)
 let renderer
@@ -55,7 +54,8 @@ function trackSun(x,d){
  lightAxis.copy(daylight).lerp(lunarAxis,polar.value).normalize()
  across.crossVectors(T.Object3D.DEFAULT_UP,lightAxis).normalize()
  vertical.crossVectors(lightAxis,across)
- shadowCenter.set(x,driveY(d+9),-d-12)
+ if(freeRoam)shadowCenter.set(x+4*sin(viewYaw),surfaceHeight(x,d),-d-4*cos(viewYaw))
+ else shadowCenter.set(x,driveY(d+9),-d-12)
  for(const axis of [across,vertical]){
   const scale=axis===across?2048/36:1366/24
   const units=shadowCenter.dot(axis)*scale
@@ -666,7 +666,7 @@ function splitAt(d){
  return f?f.width*Math.pow(Math.max(0,sin(PI*(d-f.start)/(f.end-f.start))),1.26):0
 }
 function path(d){
- if(rescueRun)return 0
+ if(freeRoam)return 0
  const q=Math.min(600,d)
  if(ridgeRun)return 8.9*sin(q*.053)-3.22*sin(q*.098)+6*sin(q*.023)
  if(lakeRun)return 11*sin(q*.031)-3.1*sin(q*.068)+2.6*sin(q*.047)
@@ -693,7 +693,7 @@ function courseX(d,lane){return path(d)+(lane?splitAt(d):0)}
 function driveX(d){const f=junction(d);return courseX(d,f&&f.chosen===Math.sign(f.width))}
 function driveY(d){const f=junction(d);return elevation(d)+(f&&f.chosen===Math.sign(f.width)?altRise(d):0)}
 function iceAt(d,lane){
- if(rescueRun)return 0
+ if(freeRoam)return 0
  if(lakeRun)return lakeCover(d)
  const smooth=T.MathUtils.smoothstep
  return lane&&d<290?smooth(d,214,222)*(1-smooth(d,247,254)):1-smooth(abs(d-316),2.9,5.1)
@@ -714,7 +714,7 @@ const soft=texture(128,(c,n)=>{
 const shadowPlane=new T.PlaneGeometry().rotateX(-PI/2)
 function shadow(parent,w,d,opacity){
  let o=new T.Mesh(shadowPlane,new T.MeshBasicMaterial({color:0x344b78,map:soft,transparent:true,opacity,depthWrite:false}))
- o.position.set(.12,.026,.15);o.scale.set(w,1,d);parent.add(o)
+ o.position.set(.12,.026,.15);o.scale.set(w,1,d);parent.add(o);return o
 }
 const snowpack=texture(1024,(ctx,n)=>{
  const ice=ctx.createLinearGradient(0,0,n,0)
@@ -802,7 +802,7 @@ const terrainDetail=(()=>{
 const pondX=path(187)-14
 const pondDistance=(x,d)=>Math.hypot((x-pondX)/10,(d-187)/15)
 function clearTrees(x,d){
- if(rescueRun)return true
+ if(freeRoam)return true
  const delta=x-path(d)
  if(lakeRun&&lakeCover(d)>.03&&abs(delta)<46+6*sin(d*.13))return true
  if(ridgeRun&&abs(delta)<39&&alpineFace(d,Math.sign(delta))<-.21)return true
@@ -826,7 +826,7 @@ const hills=lakeRun?[[250,269,289,1.85],[347,374,402,1.61],[548,572,597,1.33]]:
  [204,220,237,1.29],[237,276,316,5.78],[316,333,358,1.99],
  [404,428,451,2.71],[451,466,485,1.13],[503,552,596,6.53]]
 function elevation(d){
- if(rescueRun)return 0
+ if(freeRoam)return 0
  for(const [start,peak,end,rise] of hills){
   if(d<start)break
   if(d<end){
@@ -841,7 +841,7 @@ function gradeAt(d,span=1){
 }
 function surfaceHeight(X,d){return elevation(d)+snowHeight(X,d)}
 function alignToSlope(obj,d,yaw){
- if(rescueRun){
+ if(freeRoam){
   const X=obj.position.x,dx=sin(yaw)*.6,dz=cos(yaw)*.6
   const pitch=surfaceHeight(X+dx,d+dz)-surfaceHeight(X-dx,d-dz)
   const bank=surfaceHeight(X+dz,d-dx)-surfaceHeight(X-dz,d+dx)
@@ -919,7 +919,7 @@ function relief(d,r,side){
  }
  return y*(1-creek(d,side*r))-.7*creek(d,side*r)
 }
-const crossSection=rescueRun?Array.from({length:97},(_,i)=>2*i):[0,.19,.36,.422,.456,.50,.54,.588,.65,.84,1.15,1.52,1.86,2.16,2.46,2.73,3.04,3.36,3.69,4.02,4.38,4.78,...Array.from({length:38},(_,i)=>5.2+.44*i),25,32,43,58,80,112,155,192]
+const crossSection=freeRoam?Array.from({length:97},(_,i)=>2*i):[0,.19,.36,.422,.456,.50,.54,.588,.65,.84,1.15,1.52,1.86,2.16,2.46,2.73,3.04,3.36,3.69,4.02,4.38,4.78,...Array.from({length:38},(_,i)=>5.2+.44*i),25,32,43,58,80,112,155,192]
 const columns=crossSection.length*2-2,rowIndices=columns*6
 const points=[],uv=[],colors=[],depths=[]
 // Rows are half a metre apart. Leave a full fog distance at either end
@@ -929,7 +929,7 @@ for(let j=firstSnowRow;j<=lastSnowRow;j++){
  const d=j*.5,gap=splitAt(d)
  for(let i=0;i<=columns;i++){
   const q=i-columns/2,offset=Math.sign(q)*crossSection[abs(q)]
-  if(rescueRun){
+  if(freeRoam){
    const rim=Math.max(abs(offset)-103,abs(d-95)-148)
    const hill=T.MathUtils.smoothstep(rim,-6,27)*(13+4*sin(.12*d+.14*offset)+2*cos(.36*d-.23*offset))
    const rolls=1.1*sin(.069*d)*sin(.052*offset)+.47*sin(.117*offset+.075*d)+.22*cos(.19*d-.06*offset)
@@ -1014,31 +1014,69 @@ float winterVisibility(){
  return visibility;
 }
 `
-// One moving, single-channel relief map for the last stretch of trail.
-// X follows the centreline, Y wraps every 1024 rows. 48 texels per metre.
+// The depth available to a loaded paw depends on wind deposition,
+// grooming and previous traffic. The inlet has a hard ice surface.
+function looseDepth(X,D){
+ const smooth=T.MathUtils.smoothstep
+ const drift=.5+.25*sin(.16*X+.21*D)+.17*cos(.43*X-.09*D)+.08*cos(.8*D+.49*X)
+ const depth=.062+.148*drift
+ if(freeRoam){
+  const shore=Math.hypot((X-40)/31,(D-105)/48)+.055*cos(D*.28)
+  return depth*smooth(shore,.89,1.12)*smooth(Math.hypot(X,D+8),8,26)
+ }
+ const lane=laneAt(X,D)
+ return depth*smooth(abs(X-courseX(D,lane)),2.16,3.74)*(1-iceAt(D,lane))
+}
 const impressions=(()=>{
- const data=new Uint8Array(512*1024)
- const map=new T.DataTexture(data,512,1024,renderer.capabilities?.isWebGL2?T.RedFormat:T.LuminanceFormat)
- map.minFilter=map.magFilter=T.LinearFilter;map.wrapT=T.RepeatWrapping
- let cleared,prev=null
- function reset(){data.fill(64);map.needsUpdate=true;cleared=480;prev=null}
+ // Keep compressed snow in world space. A 32 m sliding texture holds
+ // the immediate area. Only visited 2 m tiles need backing storage.
+ const data=new Uint8Array(1024*1024),tiles=new Map(),center=new T.Vector2()
+ const map=new T.DataTexture(data,1024,1024,renderer.capabilities?.isWebGL2?T.RedFormat:T.LuminanceFormat)
+ map.minFilter=map.magFilter=T.LinearFilter
+ map.wrapS=map.wrapT=T.RepeatWrapping
+ let prev=null,bx,bd
+ const packed=new Map()
+ const snowCell=(X,D)=>Math.round(D*4)*4096+Math.round(X*4)
+ function depthAt(X,D){
+  const base=looseDepth(X,D)
+  if(!base)return 0
+  const k=snowCell(X,D)
+  const compression=((packed.get(k)||0)*4+(packed.get(k+1)||0)+(packed.get(k-1)||0)+(packed.get(k+4096)||0)+(packed.get(k-4096)||0))/8
+  return base*(1-.72*compression)
+ }
+ const tileKey=(i,j)=>j*2048+i
+ function reset(){packed.clear();tiles.clear();data.fill(64);map.needsUpdate=true;prev=null;bx=bd=NaN}
  reset()
- function prepare(d){
-  const end=Math.floor((d+10)*48)
-  while(cleared<end){const row=(++cleared&1023)*512;data.fill(64,row,row+512)}
+ function prepare(X,D){
+  const a=Math.floor(X/2),b=Math.floor(D/2)
+  center.set(X,D)
+  if(a===bx&&b===bd)return
+  for(let j=b-8;j<b+8;j++)for(let i=a-8;i<a+8;i++){
+   if(i>=bx-8&&i<bx+8&&j>=bd-8&&j<bd+8)continue
+   const tile=tiles.get(tileKey(i,j))
+   let start=(j&15)*65536+(i&15)*64
+   for(let y=0;y<64;y++,start+=1024){
+    if(tile)data.set(tile.subarray(y*64,y*64+64),start)
+    else data.fill(64,start,start+64)
+   }
+  }
+  bx=a;bd=b;map.needsUpdate=true
  }
  function press(x,d,w,h,angle,strength){
-  const ca=cos(angle),sa=sin(angle),extent=Math.ceil(1.55*Math.max(w,h)*48)
-  const row=Math.round(d*48),col=Math.round((x-driveX(d))*48)+256
+  const ca=cos(angle),sa=sin(angle),extent=Math.ceil(1.54*Math.max(w,h)*32)
+  const row=Math.round(d*32),col=Math.round(x*32)
   for(let j=row-extent;j<=row+extent;j++){
-   const dz=j/48-d,dx0=driveX(j/48)-x
-   for(let i=Math.max(0,col-extent-3);i<=Math.min(511,col+extent+3);i++){
-    const dx=(i-256)/48+dx0
-    const r=((dx*ca-dz*sa)/w)**2+((dx*sa+dz*ca)/h)**2
+   const dz=j/32-d
+   for(let i=col-extent;i<=col+extent;i++){
+    const dx=i/32-x,r=((dx*ca-dz*sa)/w)**2+((dx*sa+dz*ca)/h)**2
     if(r>1.95)continue
-    const k=(j&1023)*512+i
-    if(r<1)data[k]=Math.max(data[k],64+strength*(1-r*r))
-    else if(data[k]<=64)data[k]=Math.min(data[k],17+Math.abs(1.4-r)*85)
+    const key=tileKey(i>>6,j>>6)
+    let tile=tiles.get(key)
+    if(!tile){tile=new Uint8Array(4096).fill(64);tiles.set(key,tile)}
+    const k=(j&63)*64+(i&63)
+    if(r<1)tile[k]=Math.max(tile[k],64+strength*(1-r*r))
+    else if(tile[k]<=64)tile[k]=Math.min(tile[k],16+abs(1.4-r)*82)
+    data[(j&1023)*1024+(i&1023)]=tile[k]
    }
   }
   map.needsUpdate=true
@@ -1046,10 +1084,19 @@ const impressions=(()=>{
  function paw(point,a){
   if(!renderer.isWebGLRenderer)return
   const x=point.x,d=-point.z
-  press(x,d,.061,.062,a,165)
+  const powder=looseDepth(x,d)
+  if(powder>.005){
+   const k=snowCell(x,d)
+   for(const delta of [0,1,-1,4096,-4096]){
+    const cell=k+delta
+    packed.set(cell,Math.min(1,(packed.get(cell)||0)+(delta?.15:.54)))
+   }
+   press(x,d,.124+powder*.32,.19+powder*.56,a,41)
+  }
+  press(x,d,.069,.083,a,180)
   for(const t of [-1.5,-.5,.5,1.5]){
    const l=t*.034,f=.079-.011*t*t
-   press(x+l*cos(a)+f*sin(a),d-l*sin(a)+f*cos(a),.021,.03,a,152)
+   press(x+l*cos(a)+f*sin(a),d-l*sin(a)+f*cos(a),.026,.035,a,169)
   }
  }
  function runners(x,d,a){
@@ -1064,7 +1111,7 @@ const impressions=(()=>{
   }
   prev={x,d,a}
  }
- return {map,prepare,paw,runners,reset}
+ return {map,center,prepare,paw,runners,reset,depthAt}
 })()
 const selectedLane={value:0}
 const packedMaterial=new T.MeshLambertMaterial({map:snowpack,vertexColors:true,side:T.DoubleSide})
@@ -1074,6 +1121,7 @@ packedMaterial.onBeforeCompile=shader=>{
  shader.uniforms.crust={value:weatherNoise}
  shader.uniforms.selectedLane=selectedLane
  shader.uniforms.winterProjection={value:sun.shadow.matrix}
+ shader.uniforms.printCenter={value:impressions.center}
  shader.uniforms.imprint={value:impressions.map}
  shader.uniforms.terrainDetail={value:terrainDetail}
  shader.uniforms.anchor={value:shadowCenter}
@@ -1164,7 +1212,7 @@ packedMaterial.onBeforeCompile=shader=>{
   #include <opaque_fragment>
  `)
 
- shader.fragmentShader='varying float crossTrail,branchOffset,openLake;varying vec2 snowZone;varying vec3 ground,bankNormal;uniform sampler2D crust,terrainDetail,imprint;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.fragmentShader='varying float crossTrail,branchOffset,openLake;varying vec2 snowZone;varying vec3 ground,bankNormal;uniform vec2 printCenter;uniform sampler2D crust,terrainDetail,imprint;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
   #include <color_fragment>
   vec2 p=ground.xz;
   float altDist=abs(crossTrail-branchOffset);
@@ -1237,17 +1285,18 @@ packedMaterial.onBeforeCompile=shader=>{
    }
   }
   float pressed=0.;
-  float behind=ground.z-anchor.z-12.;
-  float printX=crossTrail-branchOffset*selectedLane;
-  if(abs(printX)<5.28 && abs(behind)<10.){
-   vec2 at=(vec2(256.5,.5)+48.*vec2(printX,-ground.z))/vec2(512.,1024.);
+  vec2 worldMetres=vec2(ground.x,-ground.z);
+  vec2 fromTeam=abs(worldMetres-printCenter);
+  float edge=max(fromTeam.x,fromTeam.y);
+  if(edge<13.8){
+   vec2 at=(worldMetres*32.+.5)/1024.;
    float depth=texture2D(imprint,at).r;
-   vec2 slope=vec2(texture2D(imprint,at+vec2(1./512.,0.)).r,
+   vec2 slope=vec2(texture2D(imprint,at+vec2(1./1024.,0.)).r,
                    texture2D(imprint,at+vec2(0.,1./1024.)).r)-depth;
-   float weight=1.-smoothstep(8.1,10.,abs(behind));
-   pressed=(depth-.251)*weight*(1.-.8*ice);
-   ridge=normalize(ridge+vec3(slope.x,0.,-slope.y)*weight*.82);
-   diffuseColor.rgb*=1.-pressed*vec3(.72,.59,.42);
+   float weight=(1.-smoothstep(11.,13.8,edge))*(1.-.77*ice);
+   pressed=(depth-.251)*weight;
+   ridge=normalize(ridge+vec3(slope.x,0.,-slope.y)*weight*1.24);
+   diffuseColor.rgb*=1.-pressed*vec3(.89,.74,.53);
   }
   float shine=max(0.,dot(ridge,halfway));
   float sheen=pow(shine,12.+28.*(1.-fresh)+51.*groove);
@@ -1268,9 +1317,9 @@ function snowHeight(X,d){
  const pos=trailGeo.attributes.position
  const a=j*(columns+1)+columns/2,b=a+columns+1
  const lateral=X-(pos.getX(a)*(1-t)+pos.getX(b)*t),r=abs(lateral)
- if(r<1.86&&!rescueRun)return 0
+ if(r<1.86&&!freeRoam)return 0
  const sign=Math.sign(lateral)
- let k=rescueRun?1:13
+ let k=freeRoam?1:13
  while(k<crossSection.length-1&&crossSection[k]<r)k++
  const w=T.MathUtils.clamp((r-crossSection[k-1])/(crossSection[k]-crossSection[k-1]),0,1)
  const u=a+k*sign,v=b+k*sign
@@ -1356,19 +1405,19 @@ for(let mat of firs){
   vec2 offset=cameraPosition.xz-instanceMatrix[3].xz;
   treeRange=length(offset);
   treeHeight=instanceMatrix[3].y+position.y*instanceMatrix[1].y;
-  vec2 side=normalize(vec2(offset.y,-offset.x)+.00001);
-  // Project the light onto the billboard's current right and front axes.
-  treeAcross=2.*position.x;
-  branchLight=vec3(dot(treeLight.xz,side)*sign(instanceMatrix[0].x),dot(treeLight.xz,normalize(offset)),position.y+.5);
+  // Fixed radial sprays. Transform their normals with the tree's planted
+  // azimuth, never the view vector. The depth pass uses the same geometry.
+  vec2 face=normalize((mat3(instanceMatrix)*normal).xz);
+  vec2 side=vec2(face.y,-face.x);
+  treeAcross=2.*(uv.x-.5);
+  branchLight=vec3(dot(treeLight.xz,side),dot(treeLight.xz,face),position.y+.5);
   float wind=sin(instanceMatrix[3].x*.4+windTime*1.4)+.54*sin(windTime*.85+instanceMatrix[3].z*.51);
-  float u=position.x+wind*.014*pow(position.y+.5,2.);
-  transformed.x=u*side.x;
-  transformed.z=u*side.y*instanceMatrix[0].x;
+  transformed.x+=wind*.006*pow(position.y+.5,2.);
  `)
  shader.fragmentShader='uniform float polar;varying vec3 branchLight; varying float treeAcross;varying float treeRange,treeHeight;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
   float veil=smoothstep(94.,142.,treeRange);
 
-  if(veil>=.999||treeRange<2.6)discard;gl_FragColor.a=smoothstep(.07,.66,gl_FragColor.a)*(1.-veil)*smoothstep(2.6,4.8,treeRange);
+  if(veil>=.999||treeRange<.62)discard;gl_FragColor.a=smoothstep(.07,.66,gl_FragColor.a)*(1.-veil)*smoothstep(.62,1.92,treeRange);
 
   float lateral=treeAcross;
   float height=branchLight.z;
@@ -1398,9 +1447,73 @@ const atlas=new T.TextureLoader().load('spruce.png',map=>{
  }
 })
 const cards=new T.PlaneGeometry()
+// Needle detail grows out from a shared axis instead of turning as a
+// single image. The six halves are splayed at slightly unequal angles.
+const sprays3D=(()=>{
+ const g=new T.BufferGeometry(),p=[],uv=[],index=[]
+ for(let i=0;i<6;i++){
+  const a=i*PI/3+.09*sin(i*4.7),edge=i%2
+  for(let j=0;j<=5;j++){
+   const y=j/5-.5,r=.5*(1+.085*cos(j*3+i))
+   p.push(0,y,0,r*cos(a),y,r*sin(a))
+   uv.push(.5,y+.5,edge,y+.5)
+   const b=p.length/3-2
+   if(j<5)index.push(b,b+1,b+2,b+1,b+3,b+2)
+  }
+ }
+ g.setAttribute('position',new T.Float32BufferAttribute(p,3))
+ g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+ g.setIndex(index);g.computeVertexNormals();return g
+})()
+// Low-poly load-bearing limbs and snow shelves share one instanced mesh.
+function spruceSkeleton(variant){
+ const g=new T.BufferGeometry(),p=[],colors=[]
+ function tri(a,b,c,tint){
+  const rgb=new T.Color(tint)
+  p.push(...a,...b,...c)
+  for(let i=0;i<3;i++)colors.push(rgb.r,rgb.g,rgb.b)
+ }
+ const trunk=(i,y,r)=>[r*cos(i*PI/4),y,r*sin(i*PI/4)]
+ for(let i=0;i<8;i++){
+  const a=trunk(i,-.55,.038),b=trunk(i+1,-.55,.038),c=trunk(i,.46,.006),d=trunk(i+1,.46,.006)
+  tri(a,c,b,0x493329);tri(b,c,d,0x543d31)
+ }
+ for(let j=0;j<52;j++){
+  const t=j/52,a=j*2.4+.24*sin(8*j+variant),y=-.32+.787*t+.04*variant
+  const len=(.274-.228*t)*(.97+.18*cos(4*j+variant))
+  const v=(r,w,h)=>[len*(r*cos(a)-w*sin(a)),y+h*len,len*(r*sin(a)+w*cos(a))]
+  const stem=v(0,0,0),tip=v(1,0,-.245),low=v(.57,0,-.217)
+  const snow=v(.47,0,-.077),l=v(.52,-.082,-.142),r=v(.52,.082,-.142)
+  const cap=j%3?0x9baabb:0xb2c0d0
+  tri(stem,l,snow,cap);tri(snow,l,tip,cap)
+  tri(stem,snow,r,cap);tri(r,snow,tip,cap)
+  tri(stem,low,l,0x233739);tri(l,low,tip,0x374747)
+  tri(stem,r,low,0x2a4041);tri(low,r,tip,0x334545)
+ }
+ g.setAttribute('position',new T.Float32BufferAttribute(p,3))
+ g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ g.computeVertexNormals()
+ return g
+}
+const woodCores=[spruceSkeleton(0),spruceSkeleton(1)]
+const corePaint=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
 const drift=new T.SphereGeometry(.5,7,4)
 const scenery=[],batches={}
 function inst(geo,color,x,y,z,w,h,d){
+ if(geo===cards){
+  const turn=(x*7.87+z*2.19)%PI
+  const model=new T.Matrix4().makeRotationY(turn).scale(new T.Vector3(w,h,abs(w))).setPosition(x,y,z)
+  const kind=firs.indexOf(color)
+  const bark=woodCores[kind%2]
+  if(kind>=0&&kind<6&&h>2.4&&(freeRoam?abs(x)<108:abs(x-path(-z))<19)){
+   const key='core-'+bark.id+'-'+Math.floor(-z/55)
+   const batch=batches[key]??={geo:bark,color:corePaint,items:[]}
+   batch.items.push(model)
+  }
+  const key='crown-'+color.id+'-'+Math.floor(-z/55)
+  const batch=batches[key]??={geo:sprays3D,color,items:[]}
+  batch.items.push(model);return
+ }
  let key=geo.id+'-'+(color.id??color)+'-'+Math.floor(-z/55),batch=batches[key]??={geo,color,items:[]}
  batch.items.push(new T.Matrix4().makeScale(w,h,d).setPosition(x,y,z))
 }
@@ -1446,7 +1559,7 @@ for(let j=0;j<320;j++){
  inst(cards,firs[j%3===0?2:0],X,surfaceHeight(X,d)+h*.46-.095,-d,h*.64,h,1)
  shadeUnderTree(X,d,h*1.35)
 }
-for(let s=12;!rescueRun&&s<600;s+=20)for(let a of [-1,1]){
+for(let s=12;!freeRoam&&s<600;s+=20)for(let a of [-1,1]){
  let x=path(s)+a*4.85
  if(abs(x-path(s)-splitAt(s))<4.6)continue
  let baseY=surfaceHeight(x,s)-.12
@@ -1463,7 +1576,8 @@ for(let i=0;i<850;i++){
  inst(cards,firs[i%3],X,surfaceHeight(X,d)+h*.475-.14,-d,h*.53,h,1)
 }
 // Stands of spruce with open lanes between them, and a dense outer rim.
-if(rescueRun){
+const trunks=[]
+if(freeRoam){
  const stands=[[-28,23],[46,32],[5,57],[-87,88],[-36,121],[86,137],[0,163],[-84,181],[69,211],[23,226],[-56,-24],[68,-17]]
  for(let i=0;i<790;i++){
   const [a,b]=stands[i%stands.length]
@@ -1473,6 +1587,7 @@ if(rescueRun){
    else{X=rand()*235-117;d=i%4===0?-53-rand()*12:243+rand()*14}
   }
   const h=3+9*rand()
+  if(i<246)trunks.push({X,D:d,r:1.17+h*.019})
   inst(cards,firs[i%6],X,surfaceHeight(X,d)+h*.485,-d,h*.51,h,1)
   if(i<246)shadeUnderTree(X,d,h*.68)
  }

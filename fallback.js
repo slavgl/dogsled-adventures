@@ -3,7 +3,7 @@ function softwareView(){
  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')
  function render(){
  const w=canvas.width,h=canvas.height,f=Math.min(h*.94,w*1.23),horizon=h*.31
- if(rescueRun)return searchParty.flatView(ctx,w,h)
+ if(freeRoam)return valley.flatView(ctx,w,h)
  ctx.drawImage(sky,0,0,w,h*.92)
  ctx.fillStyle='#dae6f8';ctx.fillRect(0,horizon,w,h)
  function point(X,Y,d){
