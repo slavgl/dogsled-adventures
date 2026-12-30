@@ -957,7 +957,15 @@ function landHeight(X,D,margin=lakeMargin(X,D)){
     +.46*drift*drift+.068*landNoise(X,D,3,18))*smooth(margin,1,1.83)
  const bank=-.58+.58*smooth(margin,.91,1.24)
  const radius=Math.hypot(X,D+9)
- return (height*(.085+.915*smooth(radius,32,151))+bank)*smooth(radius,7,25)
+ // Wind packs long banks across the slope, with shorter, steeper lips
+ // on the sheltered side. Keep these independent of the cabin hill mask.
+ const along=.91*X+.414*D,across=.91*D-.414*X
+ const bend=2.1*drift+.37*warp
+ const shelf=landNoise(.56*along,across+bend,5.3,104)
+ const lip=landNoise(.45*along,across+1.4*bend,2.85,110)
+ const banked=.48*smooth(shelf,.21,.86)+.164*smooth(lip,.31,.91)-.29
+ const powder=banked*(.65+.62*drift)*smooth(margin,1,1.33)*smooth(radius,6,16)
+ return (height*(.085+.915*smooth(radius,32,151))+bank)*smooth(radius,7,25)+powder
 }
 function worldSurface(X,D){
  const i=Math.floor(X),j=Math.floor(D),u=X-i,v=D-j
@@ -1301,7 +1309,7 @@ packedMaterial.onBeforeCompile=shader=>{
   float groove=exp(-pow(abs(track)*20.,2.));
   float lip=exp(-pow(abs(track-.077)*34.,2.));
   vec2 windAxis=vec2(p.x*.91-p.y*.414,p.y*.91+p.x*.414);
-  vec2 driftUV=windAxis*vec2(.032,.046)+.066*texture2D(crust,p*.0025).rg;
+  vec2 driftUV=windAxis*vec2(.026,.038)+.044*texture2D(crust,p*.0025).rg;
   vec2 ripples=texture2D(crust,windAxis*vec2(.006,.022)+.002*pattern.gr).rg;
   // Derive the light-facing edges and the cool sheltered troughs
   // from one continuous height field, at two different scales.
@@ -1309,8 +1317,11 @@ packedMaterial.onBeforeCompile=shader=>{
   vec2 rippleSlope=vec2(texture2D(terrainDetail,driftUV+vec2(.006,0.)).r,
                          texture2D(terrainDetail,driftUV+vec2(0.,.006)).r)-rippleHeight;
   float deposits=(1.-openLake)*smoothstep(.14,.83,crest+.28*ripples.r);
-  vec2 slopeWorld=mat2(.91,-.414,.414,.91)*rippleSlope;
-  snowNormal=normalize(snowNormal-vec3(slopeWorld.x,0.,slopeWorld.y)*deposits*.23);
+  // Map the wind-carved lips back into world coordinates, correcting
+  // for the longer wavelength along the ridge.
+  vec2 slopeWorld=mat2(.91,.414,-.414,.91)*(rippleSlope*vec2(.57,1.));
+  float microRelief=1.-smoothstep(7.,26.,distance(ground,cameraPosition));
+  snowNormal=normalize(snowNormal-vec3(slopeWorld.x,0.,slopeWorld.y)*deposits*(.18+.27*microRelief));
   sunlight=clamp(dot(snowNormal,sunVector)+.38,0.,1.);
   float windward=smoothstep(.32,.78,crest*.48+ripples.r*.52);
   vec3 packed=diffuseColor.rgb*(vec3(.96,.98,1.)-groove*vec3(.26,.18,.108)+lip*vec3(.096,.077,.057));
@@ -1332,7 +1343,7 @@ packedMaterial.onBeforeCompile=shader=>{
   float sastrugi=texture2D(terrainDetail,windUV).r-.5;
   float scuff=texture2D(terrainDetail,vec2(roadDist*.34+.009*crest,p.y*.225)).g-.5;
   float polished=1.-smoothstep(.045,.31,abs(track));
-  float trough=deposits*(1.-smoothstep(.12,.55,rippleHeight));
+  float trough=deposits*(1.-smoothstep(.12,.55,rippleHeight))*(.42+.58*microRelief);
   diffuseColor.rgb*=1.-vec3(.125,.081,.025)*trough;
   diffuseColor.rgb*=1.+mix(scuff*(.14+.29*polished),sastrugi*(.058+.078*windward),fresh);
   diffuseColor.rgb*=1.-polished*(.043+.066*shade);
@@ -1373,6 +1384,10 @@ packedMaterial.onBeforeCompile=shader=>{
   diffuseColor.rgb*=1.-oldSnow*smoothstep(10.,14.,edge)*(1.-smoothstep(35.,77.,edge))*vec3(.34,.26,.17);
   if(edge<13.8){
    vec2 at=(worldMetres*32.+.5)/1024.;
+   // Offset the floor of shallow prints away from the viewer. The
+   // upper snow lip stays fixed, with a deeper recess in loose powder.
+   float cutDepth=max(0.,texture2D(imprint,at).r-.251);
+   at-=eye.xz*(.032*cutDepth*(1.-ice)/max(.35,eye.y))/32.;
    float depth=texture2D(imprint,at).r;
    vec2 texel=vec2(1./1024.,0.);
    vec2 slope=vec2(texture2D(imprint,at+texel).r-texture2D(imprint,at-texel).r,
@@ -1693,7 +1708,9 @@ function terrainTile(tx,td){
   const dx=heights[h-1]-heights[h+1],dz=heights[h+L]-heights[h-L],len=Math.hypot(dx,2,dz)
   n.setXYZ(k,dx/len,2/len,dz/len)
   depth[k*4]=1;depth[k*4+1]=x0+i;depth[k*4+3]=ice[h]
-  colors[k*3]=.985;colors[k*3+1]=.98;colors[k*3+2]=1.04
+  // Cool the hollows where the surrounding banks occlude sky light.
+  const hollow=T.MathUtils.smoothstep(heights[h-1]+heights[h+1]+heights[h+L]+heights[h-L]-4*heights[h],.008,.216)
+  colors[k*3]=.985-.19*hollow;colors[k*3+1]=.98-.126*hollow;colors[k*3+2]=1.04-.04*hollow
  }
  g.setAttribute('powderDepth',new T.BufferAttribute(depth,4))
  g.setAttribute('color',new T.BufferAttribute(colors,3))

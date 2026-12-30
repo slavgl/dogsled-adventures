@@ -2059,9 +2059,9 @@ function frame(now){
  const gravity=9.81*grade/Math.hypot(1,grade)
  const ice=1-T.MathUtils.smoothstep(lakeMargin(x,s),.86,1.09)
  const resistance=clamp01((impressions.depthAt(leader.x-.61*cos(heading),leader.d+.61*sin(heading))+impressions.depthAt(leader.x+.61*cos(heading),leader.d-.61*sin(heading)))/.39)
- const cruise=11-3.9*resistance+1.5*ice-(gravity>0?1.93:1.34)*gravity
+ const cruise=13.1-4.25*resistance+1.1*ice-(gravity>0?1.93:1.34)*gravity
  const drag=rollRisk*rollRisk*7+impactKick*2+ice*abs(driftYaw)*1.63
- let target=brake?0:keys.ArrowUp?cruise:driving?(launch?5.9:6.8)-1.32*gravity:0
+ let target=brake?0:keys.ArrowUp?cruise:driving?(launch?6.9:8.1)-1.32*gravity:0
  // A command changes pace, never direction. Runners drag more in loose snow.
  const tight=Number(routeID==="mail")*(1-ridingLane(leader.d))*T.MathUtils.smoothstep(leader.d,416,429)*(1-T.MathUtils.smoothstep(leader.d,454,469))
  const loose=T.MathUtils.smoothstep(edge,2.14-.94*tight,3.44-.58*tight)
@@ -2076,7 +2076,7 @@ function frame(now){
   // Check the line of travel far enough ahead to slow the sled.
   for(const t of trunks){
    const X=t.X-leader.x,D=t.D-leader.d
-   if(abs(X)>13||abs(D)>13)continue
+   if(abs(X)>23||abs(D)>23)continue
    const forward=X*sin(heading)+D*cos(heading),across=X*cos(heading)-D*sin(heading)
    if(forward>0&&abs(across)<t.r){
     const room=forward-Math.sqrt(t.r*t.r-across*across)
@@ -2090,7 +2090,7 @@ function frame(now){
   v=Math.max(0,v-dt*((1.02+.14*v)*iceGrip+gravity+loose*2.35+drag+.94*resistance))
  }else{
   const decel=brake?5.8*iceGrip+gravity:target===0?1.02+.14*v+loose*2.35:5.5
-  const accel=3.4+.9*Number(!!keys.ArrowUp)-gravity-1.31*resistance
+  const accel=3.9+1.15*Number(!!keys.ArrowUp)-gravity-1.31*resistance
   // Carry speed over short rises. Hard banking scrubs speed.
   const rolling=driving&&!brake&&edge<1.5&&target>=cruise-.01
   v=Math.max(0,v+clamp(target-v,-dt*(rolling?1.1+Math.max(0,gravity):decel),dt*accel)-dt*drag)
@@ -2245,7 +2245,10 @@ function frame(now){
  dog.reach+=shift
  const pace=Math.max(0,speed+(stepDt>0?shift/stepDt:0))
  const sweeping=stepDt>0?clamp(turnDelta/stepDt,-1,1):0
- const beat=Math.min(pace/(1.38-.41*walking),1.72+pace*.089)
+ // Open the stride as the team gets up to speed. Cadence increases
+ // more slowly than ground speed, with a short gait for walking turns.
+ const extension=T.MathUtils.smoothstep(pace,2.1,8.6)
+ const beat=Math.min(pace/(1.38-.41*walking+.16*extension),1.72+pace*(.089-.014*extension))
  const rate=beat*dog.shape[3]*(1+.065*buried+.063*dog.effort+.042*dog.bracing+.029*sin(clock*(1.27+.087*i)+i*.93))
  dog.steps+=stepDt*2*PI*rate*(reversing?-1:1)
  const p=dog.steps
@@ -2278,7 +2281,7 @@ function frame(now){
 
 
  const lap=p/(2*PI),run=stride*gallop,trot=stride-run
- const drive=run*suspension*(1+.13*dog.effort-.19*dog.bracing)
+ const drive=run*suspension*(1+.075*extension+.13*dog.effort-.19*dog.bracing)
  const flex=periodic(runPose.gather,lap)*drive
  // Hind contacts begin one half-cycle after their corresponding forepaw.
  // Blend the support of each side rather than rocking the entire dog.
@@ -2361,7 +2364,7 @@ function frame(now){
  for(let {leg,shin,paw,foot,contact,a,z} of legs){
   const rear=z>0
   const lead=a*preferred<0
-  const duty=pace<.01?.43:Math.min(.44+.16*walking,(.55+.126*gallop+.05*walking+.041*(rear?dog.effort:dog.bracing))*rate/Math.max(.01,pace))
+  const duty=pace<.01?.43:Math.min(.44+.16*walking,(.55+(.126+.049*extension)*gallop+.05*walking+.041*(rear?dog.effort:dog.bracing))*rate/Math.max(.01,pace))
   const offset=(rear?rearDelay:0)+(lead?0:delay)+.019*dog.bracing*(rear?-1:1)
   const cycle=lap-offset-Math.floor(lap-offset)
   const swing=clamp((cycle-duty)/(1-duty),0,1)
@@ -2371,7 +2374,7 @@ function frame(now){
   const planted=span*.5-travel*cycle
   // Continue rearward into toe-off, fold the wrist under the chest, then
   // reach past the landing point so the foot is sweeping back on contact.
-  const recovery=-span*.5*cos(PI*swing)-(.079+.077*gallop)*sin(2*PI*swing)
+  const recovery=-span*.5*cos(PI*swing)-(.079+(.077+.024*extension)*gallop)*sin(2*PI*swing)
     +gallop*lift*(rear?-.054:.055)
   let reach=(cycle<=duty?planted:recovery)*stride+relaxed*((rear?-.048:.015)+.035*sin(i*2+a+z*5))
   const track=foot.userData
@@ -2464,8 +2467,15 @@ function frame(now){
  const groundAt=(d,X)=>freeRoam?surfaceHeight(X,d):driveY(d)
  const chase=(camera.aspect<.85?5.37:7.51)+abs(driftYaw)*1.82
  const pan=.83*skid,eyeX=x-chase*sin(camA)+pan*cos(camA),eyeD=s-chase*cos(camA)-pan*sin(camA)
- camera.position.set(eyeX,groundAt(eyeD,eyeX)+3.31+sin(phase*2)*.008*stride,-eyeD)
- camera.lookAt(x+4.9*sin(viewYaw)+.27*pan*cos(camA), groundAt(s+4.9*cos(viewYaw),x+4.9*sin(viewYaw))+(camera.aspect<.85?.62:.34),-4.9*cos(viewYaw)-s+.27*pan*sin(camA))
+ // Average a short stretch of ground for the chase rig. Individual
+ // drifts still move the runners without pitching the view at every crest.
+ const cameraGround=(D,X)=>{
+  const dx=1.47*sin(camA),dd=1.47*cos(camA)
+  return (groundAt(D-2*dd,X-2*dx)+groundAt(D+2*dd,X+2*dx)
+   +4*(groundAt(D-dd,X-dx)+groundAt(D+dd,X+dx))+6*groundAt(D,X))/16
+ }
+ camera.position.set(eyeX,cameraGround(eyeD,eyeX)+3.31+sin(phase*2)*.008*stride,-eyeD)
+ camera.lookAt(x+4.9*sin(viewYaw)+.27*pan*cos(camA), cameraGround(s+4.9*cos(viewYaw),x+4.9*sin(viewYaw))+(camera.aspect<.85?.62:.34),-4.9*cos(viewYaw)-s+.27*pan*sin(camA))
  camera.rotateZ(viewRoll)
  if(teamView){
   const front=trail.at(-1),yaw=heading*.63+follow(1.1).a*.37
