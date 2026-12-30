@@ -67,7 +67,7 @@
  })
 })()
 </script>
-<meta name="release" content="9DC0257803C64B3B"><title>Dogsled Adventures</title>
+<meta name="release" content="07A0E7BDE8E080D2"><title>Dogsled Adventures</title>
 
 
 <style>
@@ -188,6 +188,11 @@ section:has(#routes:not([hidden])){gap:10px}
 #mapToggle::before{content:"";position:absolute;inset:-20px -4px -5px}
 #mapToggle svg{color:var(--gold)}
 @media(max-height:510px){#valleyMap{top:54px}}
+#views{position:fixed;top:130px;left:calc(4% + 50px);display:grid;grid-template-columns:auto auto;gap:4px;padding:5px;background:#0e1e34ed;border:1px solid var(--line);border-radius:19px;z-index:8}
+#views button{border:0;border-radius:14px;padding:11px 14px;background:transparent;box-shadow:none;font:600 13px system-ui}
+#views button[aria-pressed=true]{color:#182236;background:#ffdda8}
+.framing #views{top:72px}
+@media(max-width:400px){#daylight button{padding:9px 10px;gap:4px}}
 </style>
 <header><div>
 <svg id="stamp" viewBox="0 0 48 48" stroke-width="1.5"><circle cx="24" cy="24" r="22"/><circle cx="24" cy="24" r="19" stroke-dasharray="1 3"/><path d="M9 30l9-14 5 7 5-11 11 18H9m9-14 1 9-4-4m13-9 2 10-5-3M14 34h20m-14 4h8"/></svg>
@@ -208,11 +213,12 @@ section:has(#routes:not([hidden])){gap:10px}
 </div><div id="cue"></div>
 </footer>
 <button hidden id="photo" title="Photo mode" aria-label="Photo mode"><svg width="23" height="23" viewBox="0 0 24 24" stroke-width="1.6"><path d="M3 7h4l2-3h6l2 3h4q1 0 1 1v11q0 1-1 1H3q-1 0-1-1V8q0-1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg></button>
-<button id="driver" hidden aria-label="Driver view" title="Driver view" aria-pressed="false"><svg viewBox="0 0 24 24" width="23" height="23" stroke-width="1.7"><path d="M3 6h18M6 6l-2 13m14-13 2 13M5 13h14M2 19h5m10 0h5M9 10h6M9 17h6"/></svg></button>
-<button id="pan" aria-pressed="false">Orbit shot</button>
+<button id="driver" hidden aria-label="Camera angles" title="Camera angles" aria-controls="views" aria-expanded="false" aria-pressed="false"><svg viewBox="0 0 24 24" width="23" height="23" stroke-width="1.7"><path d="M3 6h18M6 6l-2 13m14-13 2 13M5 13h14M2 19h5m10 0h5M9 10h6M9 17h6"/></svg></button>
+<div id="views" role="group" aria-label="Camera angles" hidden><button>Chase</button><button>Musher</button><button>Trailside</button><button>Aerial</button></div>
+<button id="pan"  aria-pressed="false">Orbit shot</button>
 <div id="forkGuide" hidden></div><div id="photoHelp">Drag to orbit · Pinch or scroll to zoom</div><button id="snap" hidden>Save photo ↓</button>
 <button hidden id="delivery"></button><div hidden id="dogName"></div>
-<section><div id="daylight" hidden><button id="sunset" aria-pressed="true"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="4"/><path d="M1 10h2m14 0h2M10 1v2m0 14v2M4 4l1 1m10 10 1 1M4 16l1-1M15 5l1-1"/></svg>Sunset</button><button id="aurora" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M15 14A8 8 0 0 1 7 3a8 8 0 1 0 8 11ZM15 2v6m-3-3h6"/></svg>Aurora</button></div><div hidden id="postmarks" aria-label="Delivery record">
+<section><div id="daylight" hidden><button id="sunset" aria-pressed="true"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="4"/><path d="M1 10h2m14 0h2M10 1v2m0 14v2M4 4l1 1m10 10 1 1M4 16l1-1M15 5l1-1"/></svg>Sunset</button><button id="aurora" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M15 14A8 8 0 0 1 7 3a8 8 0 1 0 8 11ZM15 2v6m-3-3h6"/></svg>Aurora</button><button id="cycle" aria-pressed="false" title="Eight-minute day and night"><svg viewBox="0 0 20 20"><path d="M17 9a7 7 0 1 0-2 6M17 4v5h-5M10 6v4l3 2"/></svg>Cycle</button></div><div hidden id="postmarks" aria-label="Delivery record">
 <div><svg viewBox="0 0 64 40"><path d="M2 23 19 6l11 10 8-11 22 18M12 13l6 2 4-3 6 6m4-5 6 3 5-4m-21 9 10-7 11 7m-18-2v9h14v-9M4 28h56M8 32h22m4 0h16m-30 4h20"/></svg>Otter Lake</div>
 <div><svg viewBox="0 0 64 40"><path d="M4 29 15 18l6 6 4-3m15 3 9-8 12 13M2 33h60M11 12l37-4 3-5h3l-1 9-18 4-12 12h-5l7-11-14-1Q5 15 11 12ZM24 10l-6-6h5l10 6"/></svg>Airstrip</div>
 <div><svg viewBox="0 0 64 40"><path d="M3 34h58M14 19l18-14 18 14-3 2L32 10 17 21ZM18 21v13h28V21M28 34V22h8v12M42 13V5h4v11M21 23h4v4h-4Zm18 0h4v4h-4ZM8 34V12l-5 9h10l-5-9M5 21l-4 7h13l-4-7m46 13V14l-5 9h10l-5-9m-3 9-3 6h12l-3-6"/></svg>Birch Lodge</div>
@@ -221,7 +227,7 @@ section:has(#routes:not([hidden])){gap:10px}
 window.onerror=function(message){document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
 document.getElementById('go').textContent='Loading trail…'
 </script>
-<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=D5BBA13623"></script><script src="run.js?v=FAFFE09E7E"></script><script src="journey.js?v=7C734B47CD"></script></html>
+<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=6353B270C5"></script><script src="run.js?v=35DE1F223D"></script><script src="journey.js?v=7C734B47CD"></script></html>
 
 
 

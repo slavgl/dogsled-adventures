@@ -1126,6 +1126,17 @@ function exhale(dog,dt,i){
 // world space and land behind the team instead of following the dogs.
 const spray=new Float32Array(3*540).fill(-30),velocities=new Float32Array(spray.length)
 let nextParticle=0
+function scatterPowder(X,Y,Z,radius,count,speed){
+ for(let k=0;k<count;k++){
+  const n=nextParticle*3
+  nextParticle=(nextParticle+1)%540
+  const angle=rand()*PI*2,r=radius*rand()
+  spray[n]=X+r*sin(angle);spray[n+1]=Y+r*.61; spray[n+2]=Z+r*cos(angle)
+  velocities[n]=speed*(1.6*sin(angle)+gust.value)
+  velocities[n+1]=speed*(rand()*1.8-.4)
+  velocities[n+2]=speed*1.4*cos(angle)
+ }
+}
 function kick(origin,angle,amount,force,side=0){
  const ice=freeRoam?1-T.MathUtils.smoothstep(lakeMargin(origin.x,-origin.z),.89,1.12):iceAt(-origin.z,ridingLane(-origin.z))
  amount=Math.ceil(amount*(1-.86*ice));force*=1-.56*ice
@@ -1184,9 +1195,9 @@ function snowLayer(count,radius,size,opacity){
  geo.setAttribute('position',new T.BufferAttribute(data,3))
  geo.setAttribute('variation',new T.BufferAttribute(detail,3))
  const mat=new T.ShaderMaterial({
-  uniforms:{clock:weatherTime,gust,windShift,polar,snowMotion,lightDir:{value:daylight},R:{value:radius},width:{value:size},density:{value:opacity},pixelScale:{value:1}},
+  uniforms:{winterShadow,shadowSpace:{value:sun.shadow.matrix},clock:weatherTime,gust,windShift,polar,snowMotion,lightDir:{value:lightAxis},R:{value:radius},width:{value:size},density:{value:opacity},pixelScale:{value:1}},
   transparent:true,depthWrite:false,
-  vertexShader:`
+  vertexShader:(renderer.capabilities?.vertexTextures?shaftGLSL:"float sunThrough(vec3 point){return 1.;}\n")+`
    uniform float clock,R,width,pixelScale,density,windShift,gust,polar;
    uniform vec3 snowMotion,lightDir;
    attribute vec3 variation;
@@ -1225,7 +1236,10 @@ function snowLayer(count,radius,size,opacity){
     alpha*=smoothstep(.32,1.52,z)*(1.-smoothstep(.71*R,R,extent))*smoothstep(.27,1.22,diameter);
     flake=vec4(alpha*(1.-.71*soft),soft,stretch,t*.91);
     tint=mix(mix(vec3(.89,.944,1.),vec3(1.,.947,.817),.18+.82*glow),vec3(.71,.855,1.),polar);
-    tint+=.13*glint+.07*roll;
+    float direct=sunThrough(p+cameraPosition);
+    tint*=mix(vec3(.76,.84,.96),vec3(1.),direct);
+    tint+=(.13*glint+.07*roll)*direct;
+    tint+=vec3(.15,.057,.015)*direct*glow*(1.-polar);
     gl_PointSize=clamp(diameter*(1.28+soft+stretch),1.3,23.)*pixelScale;resolved=gl_PointSize;
     gl_Position=projectionMatrix*mv;
    }`,
@@ -1806,22 +1820,33 @@ function panShot(on){
  autoPan=on;panBtn.setAttribute('aria-pressed',String(on));panBtn.textContent=on?'Stop orbit':'Orbit shot'
 }
 panBtn.onclick=()=>panShot(!autoPan)
-driverBtn.onclick=()=>{
- const on=!driverView
- centerView();driverView=on;Object.assign(smooth,orbit);updateCameraButtons()
+const views=$('#views')
+let angleMode=0
+function showAngles(open){
+ views.hidden=!open
+ driverBtn.setAttribute('aria-expanded',String(open))
+ for(const [i,b] of Array.from(views.children).entries())b.setAttribute('aria-pressed',String(!teamView&&angleMode===i))
 }
+driverBtn.onclick=()=>showAngles(views.hidden)
+document.addEventListener('pointerdown',e=>{
+ if(!views.hidden&&!views.contains(e.target)&&!driverBtn.contains(e.target))showAngles(false)
+})
+Array.from(views.children).forEach((b,i)=>b.onclick=()=>{
+ centerView();angleMode=i;driverView=i===1
+ Object.assign(smooth,orbit);updateCameraButtons();showAngles(false)
+})
 const cameraButton=$('#camera')
 cameraButton.hidden=!renderer.isWebGLRenderer
 const home=$('#home'),viewport=renderer.domElement,pointers=new Map()
 const orbit={yaw:0,pitch:0,zoom:1},smooth={...orbit}
 function updateCameraButtons(){
- driverBtn.setAttribute("aria-pressed",String(driverView))
- home.hidden=!driverView&&!teamView&&abs(orbit.yaw)<.001&&abs(orbit.pitch)<.001&&abs(orbit.zoom-1)<.001
+ driverBtn.setAttribute("aria-pressed",String(angleMode!==0))
+ home.hidden=!angleMode&&!teamView&&abs(orbit.yaw)<.001&&abs(orbit.pitch)<.001&&abs(orbit.zoom-1)<.001
  cameraButton.setAttribute('aria-pressed',String(teamView))
  cameraButton.title=teamView?'Return to sled':'See the team'
 }
 function centerView(){
- pointers.clear();teamView=false;driverView=false;panShot(false)
+ pointers.clear();angleMode=0;showAngles(false);teamView=false;driverView=false;panShot(false)
  Object.assign(orbit,{yaw:0,pitch:0,zoom:1})
  smooth.yaw=Math.atan2(sin(smooth.yaw),cos(smooth.yaw))
  updateCameraButtons()
@@ -2396,6 +2421,26 @@ function frame(now){
   tail.rotation.y+=.85*weight*sin(clock*12.5)
   dog.jaw.rotation.x-=.21*weight
  }
+ // At rest the shake travels down the spine. Front paws stay planted
+ // during the bow, and neighbouring dogs turn in sequence.
+ const still=relaxed*relaxed*(1-clamp01(greet*4))
+ const shakeAt=(clock+i*7.43+21.8)%(25+i*.41)
+ const shake=still*Math.max(0,sin(PI*Math.min(1,shakeAt/1.16)))**2
+ const bowAt=(clock+14.2*i+9.4)%(29+i)
+ const bow=still*Math.max(0,sin(PI*Math.min(1,bowAt/3.2)))**2*(1-shake)
+ const lookAt=(clock+i*.49+6*Math.floor(i/2))%18
+ const pair=still*Math.max(0,sin(PI*Math.min(1,lookAt/2.9)))**2
+ head.rotation.y+=shake*.41*sin(33*shakeAt)+side*pair*.72
+ head.rotation.z+=shake*.54*sin(33*shakeAt+.65)
+ body.rotation.z+=shake*.16*sin(33*shakeAt-1.4)
+ tail.rotation.y+=shake*.46*sin(33*shakeAt-2.7)+pair*.28*sin(clock*7)
+ dog.eyes.x+=(1-dog.eyes.x)*shake
+ for(const ear of dog.ears)ear.rotation.z+=shake*.42*sin(33*shakeAt-.65)
+ body.position.y-=bow*.052
+ body.rotation.x-=bow*.15
+ head.rotation.x-=bow*.14
+ tail.rotation.x-=bow*.32
+ if(dt&&shake>.36)scatterPowder(root.position.x,root.position.y+.64,root.position.z,.21,2,.84)
  // Diagonal trot becomes a staggered lope. Stance travels at ground speed.
  for(let {leg,shin,paw,foot,contact,a,z} of legs){
   const rear=z>0
@@ -2527,6 +2572,22 @@ function frame(now){
   camera.position.y+=.017*vibration
   camera.rotateZ(-.019*lean-.045*rollRisk*Math.sign(lean)+impactKick*.023*sin(time*34))
  }
+ if(angleMode>=2){
+  const aerial=angleMode===3,at=follow(3.65)
+  const sweep=reduceMotion?0:sin(weatherTime.value*.165)
+  const yaw=camA+(aerial?.58*sweep:.58+.095*sweep)
+  const range=aerial?10.4:camera.aspect<.85?8.9:6.9
+  const X=at.x-range*sin(yaw),D=at.d-range*cos(yaw)
+  const h=groundAt(at.d,at.x)
+  // Sample the line of sight so a bank can't swallow the low lens.
+  let lift=aerial?12.3+1.5*sweep:1.04
+  for(let j=1;j<=6;j++){
+   const f=j/6
+   lift=Math.max(lift,(groundAt(at.d+(D-at.d)*f,at.x+(X-at.x)*f)-h+.26)/f)
+  }
+  camera.position.set(X,h+lift,-D)
+  camera.lookAt(at.x,h+.56,-at.d)
+ }
  if(autoPan&&framing){orbit.yaw+=cameraDt*.24;updateCameraButtons()}
  const freeLook=teamView||!home.hidden||abs(smooth.yaw)>.002||abs(smooth.pitch)>.002
  if(renderer.isWebGLRenderer){
@@ -2542,8 +2603,8 @@ function frame(now){
    camera.position.z-=u*.43
    camera.lookAt((x+4.9*sin(viewYaw))*(1-u)+path(600)*u,.62+.16*u,-600-4.9*cos(viewYaw)*(1-u)-8.9*u)
   }
-  if(freeLook&&(!driverView||abs(smooth.yaw)+abs(smooth.pitch)>.0001)){
-   const at=teamView?trail.at(-1):follow(4.48)
+  if(freeLook&&(!angleMode||abs(smooth.yaw)+abs(smooth.pitch)>.0001)){
+   const at=teamView?trail.at(-1):follow(angleMode>=2?3.65:4.48)
    const pivot=new T.Vector3(at.x,groundAt(at.d,at.x)+(teamView?.65:camera.aspect<.85?.62:.34),-at.d)
    const offset=camera.position.clone().sub(pivot)
    const spherical=new T.Spherical().setFromVector3(offset)
@@ -2557,7 +2618,7 @@ function frame(now){
  }
  const sideAngle=abs(Math.atan2(sin(smooth.yaw),cos(smooth.yaw)))
  for(const dog of dogs){
-  const faceVisible=teamView||sideAngle>.38||abs(dog.head.rotation.y)>.41||abs(dog.root.rotation.y+camA)>.43
+  const faceVisible=angleMode===2||teamView||sideAngle>.38||abs(dog.head.rotation.y)>.41||abs(dog.root.rotation.y+camA)>.43
   dog.jaw.visible=faceVisible
   dog.jaw.userData.lower.morphTargetInfluences[0]=clamp01(-dog.jaw.rotation.x/.39)
  }
@@ -2576,6 +2637,18 @@ function frame(now){
   }
  }
  if(dt>0){
+  if(mode==='running'){
+   // A gust or a passing sled dislodges a clump from a loaded bough.
+   for(const tree of trunks){
+    if(!tree.h||abs(tree.X-x)>16||abs(tree.D-s)>16)continue
+    const near=Math.hypot(tree.X-x,tree.D-s)<4.7
+    const now=weatherTime.value
+    if(now<(tree.release||0)||rand()>dt*(near?.93:.037+.14*gust.value))continue
+    tree.release=now+8+rand()*9
+    const offset=.13*tree.w
+    scatterPowder(tree.X+offset*cos(tree.a),tree.Y+tree.h*(.32+.26*rand()),-tree.D+offset*sin(tree.a),.37,38,.68)
+   }
+  }
   for(let n=0;n<spray.length;n+=3){
    if(spray[n+1]<-20)continue
    velocities[n+1]-=dt*7.7
@@ -2613,11 +2686,14 @@ function frame(now){
  })
  mountains.position.set(x,.45*height,-s)
  streamTerrain(x,s)
+ moveFog(x,s)
+ updateContactMesh(x,s)
  panorama(x,s)
  managePixels(cameraDt)
  updateLight(cameraDt,x,s,viewYaw)
  updateJourney(dt)
  trackSun(x,s)
+ updateShafts()
  updateFlare()
  renderer.render(scene,camera);requestAnimationFrame(frame)
 }

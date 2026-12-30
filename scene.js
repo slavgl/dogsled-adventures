@@ -96,7 +96,7 @@ weatherNoise.generateMipmaps=weatherNoise.needsUpdate=true
 let eyeAdapt=0
 const daylight=new T.Vector3(.082,.194,-1).normalize()
 const weatherTime={value:0},polar={value:0},torchPos={value:new T.Vector3()},torchAim={value:new T.Vector2(0,-1)}
-let skyMode=routeParams.get('sky')==='aurora'||(lakeRun&&!routeParams.has('sky'))?'aurora':'sunset'
+let skyMode=routeParams.get('sky')==='cycle'?'cycle':routeParams.get('sky')==='aurora'||(lakeRun&&!routeParams.has('sky'))?'aurora':'sunset'
 polar.value=Number(skyMode==='aurora')
 const lunarAxis=new T.Vector3(.096,.227,-1).normalize()
 const lanternWorld={value:new T.Vector3()},lanternPower={value:0}
@@ -104,9 +104,22 @@ const bounceDay=new T.Color(0xa5bce1),bounceNight=new T.Color(0x697db8)
 const dayMist=new T.Color(0xbac4d6),nightMist=new T.Color(0x253d5d)
 const daySky=new T.Color(0xdee6ff),nightSky=new T.Color(0x95b9ff)
 const amberLight=new T.Color(0xffbd80),moonlight=new T.Color(0xbadfff)
+const noon={value:0},highSun=new T.Color(0xfff3dc),blueSky=new T.Color(0xc5e5ff)
+const fixedSun=daylight.clone(),sunPath=new T.Vector3()
+let solarTime=0
 function updateLight(dt,x,s,yaw){
- const u=polar.value+=(Number(skyMode==='aurora')-polar.value)*(1-Math.exp(-dt*4.8))
- skyFill.color.copy(daySky).lerp(nightSky,u)
+ // Eight minutes from first light back to dawn. Freeze on pause and in photos.
+ const cycling=skyMode==='cycle'
+ if(cycling&&mode==='running')solarTime=(solarTime+dt)%480
+ const phase=solarTime*PI/240+.12,altitude=sin(phase)
+ const blend=1-Math.exp(-dt*2.6)
+ const night=cycling?1-T.MathUtils.smoothstep(altitude,-.16,.105):Number(skyMode==='aurora')
+ noon.value+=((cycling?T.MathUtils.smoothstep(altitude,.16,.84):0)-noon.value)*blend
+ if(cycling)sunPath.set(-.62*cos(phase),Math.max(.028,.55*altitude),-1).normalize()
+ daylight.lerp(cycling?sunPath:fixedSun,blend).normalize()
+
+ const u=polar.value+=(night-polar.value)*(1-Math.exp(-dt*4.8))
+ skyFill.color.copy(daySky).lerp(blueSky,noon.value).lerp(nightSky,u)
  skyFill.groundColor.copy(bounceDay).lerp(bounceNight,u)
  const cover=landNoise(x,s,51,12)
  eyeAdapt+=(cover-eyeAdapt)*(1-Math.exp(-dt*1.65))
@@ -118,8 +131,8 @@ function updateLight(dt,x,s,yaw){
  const settle=1-Math.exp(-dt*1.24)
  scene.fog.near+=(29+11*lakeView-scene.fog.near)*settle
  scene.fog.far+=(157+8*lakeView-scene.fog.far)*settle
- sun.color.copy(amberLight).lerp(moonlight,u)
- sun.intensity=3.12-1.8*u
+ sun.color.copy(amberLight).lerp(highSun,noon.value).lerp(moonlight,u)
+ sun.intensity=3.12-1.8*u-.55*noon.value-2.1*u*(1-u)
  torchPos.value.set(x,1.5+surfaceHeight(x,s),-s)
  torchAim.value.set(sin(yaw),-cos(yaw))
 }
@@ -198,7 +211,7 @@ if(renderer.isWebGLRenderer&&renderer.capabilities.isWebGL2&&T.Data3DTexture){
 const lunarMap=renderer.isWebGLRenderer?new T.TextureLoader().load('lunar.jpg'):null
 const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
  defines:cloudBank.value?{VOLUME_SKY:1}:{},
- uniforms:{cloudBank,cloudOffset:{value:new T.Vector2(.37,.12)},lunarMap:{value:lunarMap},moonAxis:{value:lunarAxis},grain:{value:weatherNoise},polar,weatherTime:skyClock,lightDir:{value:daylight},sunsetStyle:{value:new T.Vector4(-.039,.01,.53,.95)}},
+ uniforms:{noon,cloudBank,cloudOffset:{value:new T.Vector2(.37,.12)},lunarMap:{value:lunarMap},moonAxis:{value:lunarAxis},grain:{value:weatherNoise},polar,weatherTime:skyClock,lightDir:{value:daylight},sunsetStyle:{value:new T.Vector4(-.039,.01,.53,.95)}},
  side:T.BackSide,depthWrite:false,
  vertexShader:`varying vec3 skyDir;
  void main(){
@@ -207,7 +220,7 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   gl_Position=p.xyww;
  }`,
  fragmentShader:`varying vec3 skyDir;
- uniform sampler2D grain;uniform vec4 sunsetStyle;uniform vec3 lightDir;uniform float weatherTime,polar;
+ uniform float noon;uniform sampler2D grain;uniform vec4 sunsetStyle;uniform vec3 lightDir;uniform float weatherTime,polar;
  float hashSky(vec2 cell){
   vec3 p=fract(cell.xyx*vec3(.1031,.1030,.0973));
   p+=dot(p,p.yzx+33.33);
@@ -230,7 +243,7 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
  // Integrate along the eye ray, with short probes toward the actual sun.
  // Texture Z is height. Horizontal travel is limited near the horizon.
  vec3 throughCloud(vec3 skyColor,vec3 ray,float alt,float facing,float marine){
-  const float night=0.,dusk=1.,rainfall=0.,clouds=.46;
+  const float night=0.,rainfall=0.,clouds=.46;float dusk=1.-noon;
   float fade=smoothstep(.064,.22,alt)*(1.-.75*marine)*(1.-night);
   vec2 anchor=cameraPosition.xz-vec2(13.,-5.)*weatherTime;
   float slope=inversesqrt(alt*alt+.014);
@@ -252,6 +265,7 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   base=mix(base,vec3(.042,.062,.094),rainfall);
   light=mix(light,vec3(.39,.47,.54),rainfall);
   base=mix(base,vec3(.018,.033,.082),polar);
+  light=mix(light,vec3(1.,.98,.98),noon);
   light=mix(light,vec3(.28,.45,.68),polar);
   vec3 sum=vec3(0.);
   float trans=1.;
@@ -536,6 +550,9 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
 
   vec3 winter=mix(vec3(.69,.56,.59),twilight,smoothstep(0.,.116,alt));
   winter*=mix(vec3(1.),vec3(.66,.78,1.12),smoothstep(.16,.58,alt));
+  vec3 daylightSky=mix(vec3(.73,.84,.96),vec3(.055,.24,.53),smoothstep(.01,.68,alt));
+  daylightSky+=vec3(1.,.94,.76)*(.61*exp(-8.*radius)+sunFace);
+  winter=mix(winter,daylightSky,noon);
   if(polar>.001)winter=mix(winter,borealis(dir),polar);
   #ifdef VOLUME_SKY
   winter=throughCloud(winter,dir,alt,mix(facing,max(0.,dot(dir,moonAxis)),polar),0.);
@@ -624,10 +641,10 @@ function mountainRange(layer){
  geom.setIndex(indices);geom.computeVertexNormals()
  const terrainMat=new T.MeshBasicMaterial({vertexColors:true,fog:false,side:T.DoubleSide})
  terrainMat.onBeforeCompile=program=>{
-  program.uniforms.mineral={value:weatherNoise};program.uniforms.polar=polar
+  program.uniforms.mineral={value:weatherNoise};program.uniforms.polar=polar;program.uniforms.noon=noon;program.uniforms.ridgeSun={value:daylight}
   const vary='varying vec3 crest; varying vec3 slope;\n'
   program.vertexShader=vary+program.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ncrest=position;slope=normal;')
-  program.fragmentShader=vary+'uniform float polar;uniform sampler2D mineral;\n'+program.fragmentShader.replace('#include <color_fragment>',`
+  program.fragmentShader=vary+'uniform float polar,noon;uniform vec3 ridgeSun;uniform sampler2D mineral;\n'+program.fragmentShader.replace('#include <color_fragment>',`
    #include <color_fragment>
    vec3 n=normalize(slope);
    if(n.y<0.)n=-n;
@@ -644,11 +661,11 @@ function mountainRange(layer){
    float peak=smoothstep(55.,206.,crest.y);
    float aspect=dot(n.xz,tangent);
    float planes=-aspect*.67+.73*(ridge.g-.5)+.62*warp.b+.19*(fracture.r-.5);
-   float face=smoothstep(-.26,.26,planes);
+   float face=smoothstep(-.26,.26,planes+.58*dot(n,ridgeSun)*noon);
    float deposit=n.y*.49+.4*ridge.r+.14*fracture.g+.12*detail.g+.17*warp.r;
    float ice=smoothstep(.51,.64,deposit+.07*face);
    vec3 granite=mix(vec3(.128,.138,.221),vec3(.477,.286,.239),face);
-   vec3 snowCap=mix(vec3(.364,.423,.657),vec3(1.16,.799,.618),face);
+   vec3 snowCap=mix(vec3(.364,.423,.657),mix(vec3(1.16,.799,.618),vec3(1.,.98,.94),noon),face);
    vec3 alpine=mix(granite,snowCap,ice);
    alpine*=.86+.16*fracture.b+.12*detail.r;
    diffuseColor.rgb=mix(diffuseColor.rgb,alpine,peak*.76);
@@ -1161,7 +1178,7 @@ const impressions=(()=>{
  const distant=new T.DataTexture(history,512,1024,map.format)
  distant.magFilter=distant.minFilter=T.LinearFilter
  const swaths=new Array(6)
- let changed=false,lastUpload=0
+ let changed=false,lastUpload=0,lastSnow=0
  const packed=new Map()
  const snowCell=(X,D)=>Math.round(D*4)*16777216+Math.round(X*4)
  function depthAt(X,D){
@@ -1172,7 +1189,7 @@ const impressions=(()=>{
   return base*(1-.72*compression)
  }
  const tileKey=(i,j)=>j*16777216+i
- function reset(){history.fill(0);distant.needsUpdate=true;swaths.fill(null);packed.clear();tiles.clear();data.fill(64);map.needsUpdate=true;prev=null;bx=bd=NaN}
+ function reset(){lastSnow=weatherTime.value;history.fill(0);distant.needsUpdate=true;swaths.fill(null);packed.clear();tiles.clear();data.fill(64);map.needsUpdate=true;prev=null;bx=bd=NaN}
  reset()
  function prepare(X,D){
   const a=Math.floor(X/2),b=Math.floor(D/2)
@@ -1187,14 +1204,34 @@ const impressions=(()=>{
    }
    historyOrigin.x+=mx;historyOrigin.y+=md;distant.needsUpdate=true
   }
+  // Fresh snowfall fills old trenches. Refresh the backing tiles over
+  // time, including unloaded ones when they return to the detail window.
+  const tick=Math.floor((weatherTime.value-lastSnow)/6)
+  if(tick>0){
+   lastSnow=weatherTime.value
+   for(const [cell,value] of packed){
+    if(value<.025)packed.delete(cell)
+    else packed.set(cell,value*.935)
+   }
+   for(let k=0;k<history.length;k++)history[k]=Math.round(history[k]*.937)
+   changed=true
+  }
   center.set(X,D)
   if(changed&&performance.now()-lastUpload>220){
    changed=false;lastUpload=performance.now();distant.needsUpdate=true
   }
-  if(a===bx&&b===bd)return
+  if(!tick&&a===bx&&b===bd)return
   for(let j=b-8;j<b+8;j++)for(let i=a-8;i<a+8;i++){
-   if(i>=bx-8&&i<bx+8&&j>=bd-8&&j<bd+8)continue
+   if(!tick&&i>=bx-8&&i<bx+8&&j>=bd-8&&j<bd+8)continue
    const tile=tiles.get(tileKey(i,j))
+   if(tile){
+    const age=weatherTime.value-(tile.dusted??weatherTime.value)
+    if(age>=5.9){
+     const remaining=Math.exp(-age/86)
+     for(let k=0;k<4096;k++)tile[k]=64+Math.trunc((tile[k]-64)*remaining)
+     tile.dusted=weatherTime.value
+    }
+   }
    let start=(j&15)*65536+(i&15)*64
    for(let y=0;y<64;y++,start+=1024){
     if(tile)data.set(tile.subarray(y*64,y*64+64),start)
@@ -1222,7 +1259,7 @@ const impressions=(()=>{
     if(r>1.95)continue
     const key=tileKey(i>>6,j>>6)
     let tile=tiles.get(key)
-    if(!tile){tile=new Uint8Array(4096).fill(64);tiles.set(key,tile)}
+    if(!tile){tile=new Uint8Array(4096).fill(64);tile.dusted=weatherTime.value;tiles.set(key,tile)}
     const k=(j&63)*64+(i&63)
     if(churn<0){
      if(r<1&&tile[k]<85)tile[k]=Math.max(7,tile[k]+104*churn*(1-r))
@@ -1419,13 +1456,129 @@ const panorama=(()=>{
   cx=x;cd=d;p.needsUpdate=lake.needsUpdate=true;g.computeVertexNormals()
  }
 })()
+// Red holds pressure fractures, green holds the trapped air below them.
+// Bake one repeatable atlas without consuming the wildlife random stream.
+const frozenInclusions=texture(1024,(c,n)=>{
+ let seed=85643
+ const random=()=> (seed=seed*16807%2147483647)/2147483647
+ c.fillStyle='#000';c.fillRect(0,0,n,n);c.globalCompositeOperation='lighter'
+ function fissure(x,y,a,len,w){
+  for(let j=0;j<9;j++){
+   const heading=a+.62*(random()-.5)
+   const X=x+len*cos(heading),Y=y+len*sin(heading)
+   c.beginPath();c.moveTo(x,y);c.lineTo(X,Y)
+   c.strokeStyle='#820000';c.lineWidth=w*(1-j/10);c.stroke()
+   if(w>1&&random()<.38)fissure(x,y,heading+random()*2-1,len*.37,w*.36)
+   a+=.53*(random()-.5);x=X;y=Y
+  }
+ }
+ for(let i=0;i<12;i++)fissure(n*random(),n*random(),random()*6.28,18+random()*26,1.2+random()*2)
+ for(let i=0;i<45;i++){
+  const x=32+random()*960,y=32+random()*960
+  for(let j=0;j<19;j++){
+   const r=1+random()**3*8,a=random()*6.28,d=32*random()
+   c.beginPath();c.arc(x+cos(a)*d,y+sin(a)*d,r,0,PI*2)
+   c.fillStyle='#003800';c.fill();c.lineWidth=1.4;c.strokeStyle='#008500';c.stroke()
+  }
+ }
+})
+frozenInclusions.colorSpace=T.NoColorSpace
+frozenInclusions.wrapS=frozenInclusions.wrapT=T.RepeatWrapping
+// A small stack of depth-tested slices integrates sunlight in the air
+// between the lens and the forest. Sample shadows per vertex for mobile.
+const winterShadow={value:null}
+const shaftStrength={value:0}
+const shaftGLSL=`
+ uniform sampler2D winterShadow;
+ uniform mat4 shadowSpace;
+ float sunThrough(vec3 point){
+  vec3 sc=(shadowSpace*vec4(point,1.)).xyz;
+  float cover=1.-smoothstep(.32,.48,max(abs(sc.x-.5),abs(sc.y-.5)));
+  vec4 depths=texture2D(winterShadow,sc.xy);
+  float blocker=dot(depths,vec4(1./16777216.,1./65536.,1./256.,1.))*(255./256.);
+  return cover*smoothstep(-.001,.001,blocker-sc.z+.00035);
+ }
+`
+let updateShafts=()=>{}
+if(renderer.capabilities?.vertexTextures){
+ const grid=new T.PlaneGeometry(2,2,48,48)
+ const slices=new T.InstancedBufferGeometry()
+ slices.setIndex(grid.index);slices.setAttribute('position',grid.attributes.position)
+ slices.setAttribute('planeDepth',new T.InstancedBufferAttribute(new Float32Array([2.7,4.8,7.3,10.3,14.1,18.8,24.6]),1))
+ slices.instanceCount=7
+ const haze=new T.Mesh(slices,new T.ShaderMaterial({
+  uniforms:{winterShadow,shadowSpace:{value:sun.shadow.matrix},shaftStrength,polar,lightAxis:{value:lightAxis},weatherTime,windShift},
+  depthWrite:false,transparent:true,blending:T.AdditiveBlending,
+  vertexShader:shaftGLSL+`
+   attribute float planeDepth;
+   uniform float weatherTime,windShift,shaftStrength;
+   uniform vec3 lightAxis;
+   varying float veil;
+   void main(){
+    vec3 eye=vec3(position.xy/vec2(projectionMatrix[0][0],projectionMatrix[1][1]),-1.)*planeDepth;
+    vec3 ray=eye*mat3(viewMatrix);
+    vec3 world=cameraPosition+ray;
+    float scatter=pow(max(0.,dot(normalize(ray),lightAxis)),5.);
+    float swirl=sin(.48*world.x+.36*world.z-.32*weatherTime-.6*windShift);
+    float trapped=.5+.5*sin(.67*world.y+.24*world.z+.26*weatherTime+swirl);
+    veil=sunThrough(world)*scatter*(.003+.013*trapped)*shaftStrength;
+    gl_Position=projectionMatrix*vec4(eye,1.);
+   }`,
+  fragmentShader:`
+   uniform float polar;
+   varying float veil;
+   void main(){gl_FragColor=vec4(mix(vec3(1.,.76,.47),vec3(.19,.35,.61),polar),veil);}
+  `
+ }))
+ haze.renderOrder=6;haze.frustumCulled=false
+ scene.add(haze)
+ const axis=new T.Vector3()
+ haze.onBeforeRender=()=>{winterShadow.value=sun.shadow.map?.texture||null}
+ updateShafts=()=>{
+  winterShadow.value=sun.shadow.map?.texture||null
+  const facing=camera.getWorldDirection(axis).dot(lightAxis)
+  haze.visible=facing>.32
+  shaftStrength.value=T.MathUtils.smoothstep(facing,.32,.92)*(.64+.42*gust.value)
+ }
+}
+// The contact mesh replaces only the metre triangles under the team.
+// Keep all interpolants on the same diagonal as the streamed tiles.
+const contactOrigin={value:new T.Vector2(1e7,1e7)}
 const packedMaterial=new T.MeshLambertMaterial({map:snowpack,vertexColors:true,side:T.DoubleSide})
 packedMaterial.onBeforeCompile=shader=>{
  shader.uniforms.overlook=overlook
  shader.fragmentShader='uniform float overlook;\n'+shader.fragmentShader.replace('#include <fog_fragment>','if(distance(ground.xz,cameraPosition.xz)>=150.)discard;\n'+valleyFogGLSL)
- shader.vertexShader='attribute vec4 powderDepth; varying float crossTrail,glacierSide,openLake;varying vec2 snowZone; varying vec3 ground,bankNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nfloat lodMix=smoothstep(109.,146.,distance(position.xz,cameraPosition.xz));transformed.y=mix(position.y,powderDepth.x,lodMix);ground=transformed;bankNormal=normal;crossTrail=position.x;glacierSide=powderDepth.z;openLake=mix(powderDepth.w,powderDepth.y,lodMix);snowZone=vec2(1.,position.x);')
+ shader.uniforms.frozen={value:frozenInclusions}
+ shader.uniforms.contactOrigin=contactOrigin
+ shader.vertexShader=`
+  uniform sampler2D imprint;
+  uniform vec2 printCenter;
+  attribute vec4 powderDepth;
+  varying float crossTrail,glacierSide,openLake;
+  varying vec2 snowZone;
+  varying vec3 ground,bankNormal;
+ `+shader.vertexShader.replace('#include <begin_vertex>',`
+  #include <begin_vertex>
+  float lodMix=smoothstep(109.,146.,distance(position.xz,cameraPosition.xz));
+  transformed.y=mix(position.y,powderDepth.x,lodMix);
+  bankNormal=normal;
+  crossTrail=position.x;
+  glacierSide=powderDepth.z;
+  openLake=mix(powderDepth.w,powderDepth.y,lodMix);
+  snowZone=vec2(1.,position.x);
+  if(powderDepth.y<0.){
+   snowZone.x=2.;
+   vec2 metres=vec2(position.x,-position.z);
+   float cut=texture2D(imprint,(metres*32.+.5)/1024.).r-64./255.;
+   vec2 span=abs(metres-printCenter);
+   transformed.y-=cut*.084*(1.-openLake)*(1.-smoothstep(4.6,6.9,max(span.x,span.y)));
+  }
+  ground=transformed;
+ `)
  Object.assign(shader.uniforms,{gust,windShift,weatherTime,lanternWorld,lanternPower})
  shader.uniforms.crust={value:weatherNoise}
+ shader.uniforms.noon=noon
+ shader.uniforms.snowLight={value:lightAxis}
  shader.uniforms.selectedLane=selectedLane
  shader.uniforms.winterProjection={value:sun.shadow.matrix}
  shader.uniforms.printCenter={value:impressions.center}
@@ -1439,7 +1592,7 @@ packedMaterial.onBeforeCompile=shader=>{
  shader.uniforms.lampCenters=lampCenters
  shader.uniforms.torchPos=torchPos
  shader.uniforms.torchAim=torchAim
- shader.fragmentShader='uniform float selectedLane;uniform mat4 winterProjection;uniform vec2 lampCenters[3];uniform vec3 anchor,torchPos,lanternWorld;uniform float lanternPower;uniform vec2 torchAim;uniform float polar;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',softKeyGLSL).replace('#include <opaque_fragment>',`
+ shader.fragmentShader='uniform float noon;uniform vec3 snowLight;uniform float selectedLane;uniform mat4 winterProjection;uniform vec2 lampCenters[3];uniform vec3 anchor,torchPos,lanternWorld;uniform float lanternPower;uniform vec2 torchAim;uniform float polar;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',softKeyGLSL).replace('#include <opaque_fragment>',`
   vec2 local=ground.xz-anchor.xz;
   float fade=1.-smoothstep(11.,17.8,abs(local.x+.082*local.y));
   fade*=1.-smoothstep(13.,37.,abs(local.y));
@@ -1454,7 +1607,7 @@ packedMaterial.onBeforeCompile=shader=>{
   float slopeLight=smoothstep(-.075,.44,dot(ridge,sunVector));
   float skylight=.87+.13*clamp(ridge.y,0.,1.);
   vec3 skylit=vec3(.364,.478,.68)*skylight;
-  vec3 key=vec3(.81,.607,.392)*mix(.06,1.18,slopeLight);
+  vec3 key=mix(vec3(.81,.607,.392),vec3(.54,.53,.48),noon)*mix(.06,1.18,slopeLight);
   outgoingLight=diffuseColor.rgb*(skylit+key*(1.-shadeAmount));
   outgoingLight+=vec3(.058,.032,.017)*fresh*windward*(1.-shadeAmount);
   outgoingLight+=vec3(.054,.066,.102)*shadeAmount*max(0.,ridge.y)*(1.-ice);
@@ -1469,10 +1622,10 @@ packedMaterial.onBeforeCompile=shader=>{
   float warmth=lanternPower*falloff*max(.0,dot(normalize(toFlame),ridge));
   outgoingLight+=vec3(.74,.303,.079)*warmth*diffuseColor.rgb;
   float lit=(1.-shadeAmount)*smoothstep(-.08,.19,dot(snowNormal,sunVector));
-  vec3 beam=mix(vec3(1.,.59,.28),vec3(.19,.36,.65),polar);
+  vec3 beam=mix(mix(vec3(1.,.59,.28),vec3(1.),noon),vec3(.19,.36,.65),polar);
   // Soft reflections from the winter sky, sharper on compressed tracks.
   vec3 skyTint=mix(vec3(.33,.52,.86),vec3(.024,.105,.164),polar);
-  vec3 warmSky=mix(vec3(1.,.56,.26),vec3(.15,.32,.57),polar);
+  vec3 warmSky=mix(mix(vec3(1.,.56,.26),vec3(.85,.95,1.),noon),vec3(.15,.32,.57),polar);
   outgoingLight+=mix(skyTint,warmSky,horizonGlow*lit)*(.023+.13*frost+.06*compact)*(1.-ice);
   outgoingLight+=beam*lit*(sheen*(.125+.385*ice+.13*frost+.32*compact)
     +broad*(.074+.096*windward)*(1.-ice));
@@ -1533,7 +1686,7 @@ packedMaterial.onBeforeCompile=shader=>{
     vec3 ray=mix(base,eyeCoord,(float(i)+.5)*.2);
     volume+=texture2DCompare(directionalShadowMap[0],ray.xy,ray.z-.0006);
    }
-   outgoingLight+=mix(vec3(.021,.011,.005),vec3(.002,.004,.008),polar)*volume*backlit*fade
+   outgoingLight+=mix(vec3(.014,.007,.003),vec3(.001,.003,.006),polar)*volume*backlit*fade
     *smoothstep(4.,19.,length(ground-cameraPosition))*(.65+gust);
   }
   #endif
@@ -1544,17 +1697,19 @@ packedMaterial.onBeforeCompile=shader=>{
   #include <opaque_fragment>
  `)
 
- shader.fragmentShader='varying float crossTrail,glacierSide,openLake;varying vec2 snowZone;varying vec3 ground,bankNormal;uniform vec2 printCenter,historyOrigin;uniform sampler2D crust,terrainDetail,imprint,oldTracks,grainMap;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.fragmentShader='uniform sampler2D frozen;uniform vec2 contactOrigin;varying float crossTrail,glacierSide,openLake;varying vec2 snowZone;varying vec3 ground,bankNormal;uniform vec2 printCenter,historyOrigin;uniform sampler2D crust,terrainDetail,imprint,oldTracks,grainMap;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
   #include <color_fragment>
   vec2 p=ground.xz;
+  vec2 localPatch=abs(vec2(p.x,-p.y)-contactOrigin);
+  if(snowZone.x<1.5 && max(localPatch.x,localPatch.y)<7.975)discard;
 
   float roadDist=12.; // Free roam has no pre-cut lane down the meridian.
   vec3 pattern=texture2D(crust,p*.071).rgb;
-  float fresh=smoothstep(.04,.96,snowZone.x+.24*(pattern.g-.5));
+  float fresh=smoothstep(.04,.96,min(1.,snowZone.x)+.24*(pattern.g-.5));
   float crest=texture2D(crust,p*vec2(.0038,.014)).r;
   vec3 snowNormal=normalize(bankNormal);
   snowNormal*=sign(snowNormal.y);
-  vec3 sunVector=normalize(mix(vec3(.082,.194,-1.),vec3(.096,.227,-1.),polar));
+  vec3 sunVector=snowLight;
   float sunlight=clamp(dot(snowNormal,sunVector)+.38,0.,1.);
   float track=roadDist-.5+(pattern.g-.5)*.008;
   float groove=exp(-pow(abs(track)*20.,2.));
@@ -1624,14 +1779,26 @@ packedMaterial.onBeforeCompile=shader=>{
    diffuseColor.rgb=mix(diffuseColor.rgb,glacier,ice);
    ridge=normalize(mix(ridge,snowNormal,.76*ice));
    if(openLake>.01){
-    // Parallel frosted runner lines mark the navigable strip.
-    float scored=1.-smoothstep(.022,.086,abs(track)+.017*pattern.r);
     vec3 reflected=reflect(-eye,ridge);
-    float streak=exp(-abs(reflected.x-sunVector.x+.024*(pattern.r-.5))*14.);
+    vec3 under=refract(-eye,snowNormal,.763);
+    vec2 tilt=under.xz/max(.51,-under.y);
+    vec2 slab=(p+.24*floe)/9.;
+    vec2 frontIce=texture2D(frozen,slab+tilt*.005).rg;
+    vec2 deepIce=texture2D(frozen,slab+tilt*.027).rg;
+    float bubbles=frontIce.g+.49*deepIce.g+.41*texture2D(frozen,slab*1.67+tilt*.019+.37).g;
+    float seams=frontIce.r+.66*deepIce.r;
+    vec3 below=mix(vec3(.014,.083,.145),vec3(.066,.31,.39),floe.g);
+    below+=vec3(.32,.55,.62)*(seams+.65*bubbles)*(1.-powderBand*.81);
+    below+=vec3(.25,.31,.36)*crack;
+    // The reflected sky is broken up by changing facet normals at the surface.
+    float align=max(0.,dot(normalize(reflected.xz+.0001),normalize(sunVector.xz)));
+    float streak=pow(align,116.)*exp(-3.7*abs(reflected.y-sunVector.y));
     float ribbon=.5+.5*sin(8.*reflected.x+.43*weatherTime+1.7*sin(5.*reflected.z-.26*weatherTime));
-    vec3 lightBand=mix(vec3(1.,.55,.23)*streak,vec3(.033,.78,.65)*ribbon*ribbon+vec3(.35,.34,.82)*streak,polar);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.063,.22,.34)+.32*crack+lightBand*(.32+.68*skyReflection),ice*.79);
-    diffuseColor.rgb+=vec3(.14,.21,.25)*scored*ice;
+    vec3 sky=mix(vec3(.48,.57,.76),vec3(.13,.23,.46),smoothstep(.03,.66,reflected.y));
+    sky+=mix(vec3(1.,.5,.22),vec3(1.),noon)*streak;
+    sky=mix(sky,vec3(.05,.16,.36)+vec3(.04,.63,.54)*ribbon*ribbon+vec3(.44,.69,1.)*streak,polar);
+    vec3 sheet=mix(below,sky,.16+.61*skyReflection);
+    diffuseColor.rgb=mix(diffuseColor.rgb,sheet,ice*.92);
     diffuseColor.rgb*=mix(vec3(.69,.83,.92),vec3(1.04,1.04,1.08),smoothstep(.25,.73,floe.y)*ice+1.-ice);
    }
   }
@@ -1884,13 +2051,27 @@ const needlesMap=texture(384,(c,n)=>{
  }
 })
 const branchPaint=new T.MeshLambertMaterial({map:needlesMap,vertexColors:true,side:T.DoubleSide,alphaTest:.42})
-function crown(variant){
+branchPaint.onBeforeCompile=shader=>{
+ Object.assign(shader.uniforms,{gust,weatherTime})
+ shader.vertexShader='uniform float gust,weatherTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+  vec3 transformed=position;
+  vec3 centre=instanceMatrix[3].xyz;
+  float phase=weatherTime*1.67+dot(centre.xz,vec2(.39,.18));
+  float flex=(.19+gust)*uv.y*(1.-smoothstep(22.,60.,length(centre-cameraPosition)));
+  transformed.y+=.024*flex*(sin(phase+position.y*5.)+.36*sin(3.*phase+position.x*13.));
+  transformed.x+=.013*flex*sin(phase*.73);
+  vColor.rgb*=mix(vec3(.79,.88,.96),vec3(1.06,1.03,1.),.5+.5*sin(centre.x*3.7+centre.z));
+ `)
+}
+function crown(variant,windward=false){
  const points=[],colors=[],tex=[],indices=[]
- for(let j=0;j<72;j++){
-  const t=j/72,a=j*2.399+.27*sin(j*3.7+variant)
-  const radius=(variant===2?.303-.25*t:.405-.351*t)*(.97+.21*sin(3.28*j+variant))
+ const layers=windward?44:68
+ for(let j=0;j<layers;j++){
+  const t=j/layers,a=j*2.399+.27*sin(j*3.7+variant)
+  const load=windward?.79+.19*sin(6*a)+.15*cos(a):1
+  const radius=(variant===2?.303-.25*t:.405-.351*t)*load*(.97+.21*sin(3.28*j+variant))
   const base=-.263+.746*t+(variant===2?.275:.055*variant)*(1-t)+.027*cos(j*1.63)
-  const fall=.212+.102*sin(3.18*j)+(variant===2?-.156:.054*variant)
+  const fall=(windward?.36:.212)+.102*sin(3.18*j)+(variant===2?-.156:.054*variant)
   for(let k=0;k<=3;k++)for(let l=-1;l<=1;l++){
    const u=k/3,r=u*radius,w=l*radius*.405
    const y=base-radius*(u*(fall+.087*sin(PI*u))+abs(l)*.154+.031*l*cos(a))
@@ -1908,7 +2089,7 @@ function crown(variant){
  g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
  g.setIndex(indices);g.computeVertexNormals();return g
 }
-const forestCrowns=[crown(0),crown(1),crown(2)]
+const forestCrowns=[crown(0),crown(1),crown(2),crown(0,true),crown(1,true),crown(2,true)]
 // Uneven fracture planes with snow collected on upward-facing ledges.
 const crags=[0,1,2].map(seed=>{
  const g=new T.IcosahedronGeometry(1,4),p=g.attributes.position
@@ -2051,8 +2232,9 @@ function terrainTile(tx,td){
  snow.receiveShadow=true;node.add(snow);tile.ground=g
  const groups=new Map()
  function plant(geometry,material,X,Y,D,w,h,a){
-  let batch=groups.get(geometry)
-  if(!batch){batch={geometry,material,items:[]};groups.set(geometry,batch)}
+  const batchKey=geometry.id*65536+material.id
+  let batch=groups.get(batchKey)
+  if(!batch){batch={geometry,material,items:[]};groups.set(batchKey,batch)}
   batch.items.push(new T.Matrix4().makeRotationY(a).scale(new T.Vector3(w,h,w)).setPosition(X,Y,-D))
  }
  const smoothEdge=T.MathUtils.smoothstep
@@ -2117,11 +2299,11 @@ function terrainTile(tx,td){
   const birch=landNoise(X,D,61,17)>.604&&pick(4)<.77
   const h=(2.6+pick(5)*8.8)*(.66+.66*canopy+(kind===2?.21:0)),w=h*(birch?.74:.38+.32*pick(6)),a=pick(7)*PI*2
   const Y=altitude
-  trees.push({X,D,r:1.16+h*.023})
-  if(birch)plant(sprays3D,firs[6],X,Y+h*.482,D,w,h,a)
+  trees.push({X,D,Y,w,a,h,r:1.16+h*.023})
+  if(birch)plant(sprays3D,firs[6+Math.floor(pick(10)*3)],X,Y+h*.482,D,w,h,a)
   else{
    plant(kind===2?pineTrunk:woodCores[kind],corePaint,X,Y+h*.48,D,w,h,a)
-   plant(forestCrowns[kind],branchPaint,X,Y+h*.48,D,w,h,a)
+   plant(forestCrowns[kind+(pick(9)<.34?3:0)],branchPaint,X,Y+h*.48,D,w,h,a)
   }
   for(let q=0;q<3;q++){
    const u=a+q*2.4,px=X+.51*cos(u),pd=D+.51*sin(u)
@@ -2197,6 +2379,87 @@ function streamTerrain(X,D){
   trunks.push(...landTiles.get(id).trees)
  }
 }
+const updateContactMesh=(()=>{
+ if(!renderer.capabilities?.vertexTextures)return ()=>{}
+ const n=128,g=new T.PlaneGeometry(1,1,n,n),origin=contactOrigin.value
+ for(const [name,size] of [['powderDepth',4],['color',3]])g.setAttribute(name,new T.BufferAttribute(new Float32Array((n+1)**2*size),size))
+ const mesh=new T.Mesh(g,packedMaterial)
+ mesh.frustumCulled=false;mesh.receiveShadow=true;scene.add(mesh)
+ const dst=g.attributes,names=Object.keys(dst)
+ return (X,D)=>{
+  const cx=Math.round(X/2)*2,cd=Math.round(D/2)*2
+  if(origin.x===cx&&origin.y===cd)return
+  origin.set(cx,cd)
+  for(let j=0;j<=16;j++)for(let i=0;i<=16;i++){
+   const x=cx+i-8,d=cd+j-8,tx=Math.floor(x/56),td=Math.floor(d/56)
+   const src=landTiles.get(tx+','+td).ground.attributes
+   const k=x-56*tx+(d-56*td)*57
+   for(let v=0;v<(j===16?1:8);v++)for(let u=0;u<(i===16?1:8);u++){
+    const index=(8*j+v)*(n+1)+8*i+u
+    const a=u+v<=8?k:k+58,b=k+1,c=k+57
+    const wa=abs(8-u-v)/8,wb=Math.min(u,8-v)/8,wc=Math.min(v,8-u)/8
+    for(const name of names){
+     const from=src[name].array,to=dst[name].array,m=src[name].itemSize
+     for(let l=0;l<m;l++)to[index*m+l]=from[a*m+l]*wa+from[b*m+l]*wb+from[c*m+l]*wc
+    }
+    dst.powderDepth.setY(index,-1)
+   }
+  }
+  for(const attr of Object.values(dst))attr.needsUpdate=true
+ }
+})()
+// Ground fog occupies fixed hollows. Only the wisps drift, so turning
+// the sled doesn't tow the fog along with the camera.
+const moveFog=(()=>{
+ const geo=new T.PlaneGeometry(1,1)
+ const mat=new T.ShaderMaterial({
+  transparent:true,depthWrite:false,uniforms:{polar,weatherTime,windShift,crust:{value:weatherNoise},noon},
+  vertexShader:`
+   varying vec2 st;varying float opacity,offset;
+   void main(){
+    vec4 base=instanceMatrix[3];
+    vec4 mv=viewMatrix*base;
+    float range=length(base.xyz-cameraPosition);
+    st=uv;offset=base.x*.077+base.z*.13;
+    opacity=smoothstep(22.,48.,range)*(1.-smoothstep(82.,114.,range))*(1.-smoothstep(3.,21.,base.y));
+    opacity*=1.-smoothstep(.32,.68,abs(base.y-cameraPosition.y)/max(1.,range));
+    mv.xy+=position.xy*vec2(40.,5.7);
+    gl_Position=projectionMatrix*mv;
+   }`,
+  fragmentShader:`
+   varying vec2 st;varying float opacity,offset;
+   uniform sampler2D crust;
+   uniform float weatherTime,windShift,polar,noon;
+   void main(){
+    vec2 p=st-.5;
+    vec2 uv=st*vec2(.071,.012)+vec2(offset-.00064*weatherTime-.0007*windShift,offset);
+    float fold=texture2D(crust,uv).r-.5;
+    p.y+=fold*.25;
+    float veil=1.-smoothstep(.02,.5,length(p));
+    float lace=texture2D(crust,uv*2.8+.0006*weatherTime).g;
+    vec3 tint=mix(mix(vec3(1.,.84,.78),vec3(.83,.94,1.),noon),vec3(.31,.53,.69),polar);
+    gl_FragColor=vec4(tint,opacity*veil*(.042+.16*lace+.06*fold));
+   }`
+ })
+ const fog=new T.InstancedMesh(geo,mat,121)
+ fog.frustumCulled=false;fog.renderOrder=5;scene.add(fog)
+ const m=new T.Matrix4()
+ let lastX,lastD
+ return (X,D)=>{
+  const x=Math.round(X/26),d=Math.round(D/26)
+  if(lastX===x&&lastD===d)return
+  lastX=x;lastD=d
+  let count=0
+  for(let i=x-5;i<=x+5;i++)for(let j=d-5;j<=d+5;j++){
+   if(terrainRandom(i,j,701)<.51)continue
+   const px=i*26+12*terrainRandom(i,j,702),pd=j*26+12*terrainRandom(i,j,703)
+   const h=surfaceHeight(px,pd)
+   if(h>21)continue
+   fog.setMatrixAt(count++,m.makeTranslation(px,h+.82,-pd))
+  }
+  fog.count=count;fog.instanceMatrix.needsUpdate=true
+ }
+})()
 streamTerrain(0,0)
 
 const hut=group(scene,path(600),0,-622)
