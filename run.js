@@ -1197,7 +1197,9 @@ function snowLayer(count,radius,size,opacity){
     float t=clock*(.64+1.3*variation.x)+variation.y*31.;
     float flutter=sin(t*2.46+variation.z*14.);
     float sink=.37+.79*variation.z+.15*variation.x;
-    p.y-=clock*sink+.064*flutter;
+    float eddy=sin(clock*.84+position.z*.24+position.x*.19);
+    p.y-=clock*sink+.064*flutter+.14*gust*eddy;
+    p.x+=gust*.58*eddy*(.54+.46*variation.z);
     p.x+=clock*.31+windShift*(.56+.78*variation.y)+sin(t)*.36+.11*cos(t*1.61);
     p.z+=sin(t*1.17)*.26+.065*flutter;
     p=mod(p-cameraPosition+R,2.*R)-R;
@@ -1234,7 +1236,7 @@ function snowLayer(count,radius,size,opacity){
  cloud.frustumCulled=false;cloud.renderOrder=9;scene.add(cloud)
  return mat
 }
-const snowfall=[snowLayer(5900,22,43,.94),snowLayer(980,8.2,23,.96),snowLayer(130,4.2,15.5,.84)]
+const snowfall=[snowLayer(7680,22,44,.96),snowLayer(1340,8.2,24,.98),snowLayer(154,4.2,15.5,.84)]
 
 // Landmarks live in separate groups so only the nearby stretch is drawn.
 const landmarks=[]
@@ -1251,32 +1253,56 @@ function beam(parent,color,from,to,width,depth=width){
  return obj
 }
 const bark=0x503330,antler=0xb59871,snowWhite=0xf2f5ff,lakeRed=0xb72d1b
-const bull=landmark(68,path(68)+6,snowHeight(path(68)+6,68)+.09)
-bull.rotation.y=.35
-part(bull,bark,0,1.45,0,2.04,1.09,.79,ball)
-part(bull,0x36272a,-.45,1.83,0,1.14,.62,.77,ball)
-part(bull,0x392925,-.79,1.63,0,.87,.97,.71,ball)
-for(let a of [-1,1])for(let b of [-1,1]){
- let hip=a*.61,knee=hip+a*.14,foot=hip+a*.11+b*.095
- part(bull,bark,hip,1.16,b*.215,.47,.85,.355,ball)
- beam(bull,0x463032,[hip,1.21,b*.23],[knee,.59,b*.26],.15)
- beam(bull,0x766051,[knee,.63,b*.26],[foot,-.17,b*.31],.117)
+const bull=landmark(68,6),neck=group(bull,-.64,1.76,0)
+const mooseLegs=[],mooseEars=[]
+function tapered(parent,color,from,to,wide,narrow){
+ const a=new T.Vector3(...from),b=new T.Vector3(...to),length=a.distanceTo(b)
+ const mesh=part(parent,color,0,0,0,1,length,1,new T.CylinderGeometry(narrow,wide,1,10))
+ mesh.position.copy(a).lerp(b,.5)
+ mesh.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),b.sub(a).normalize())
+ return mesh
 }
-const neck=group(bull,-.64,1.76,0)
-beam(neck,bark,[0,0,0],[-.69,.38,0],.49,.48)
-part(neck,bark,-.64,.35,.01,.63,.66,.53,ball)
-part(neck,0x69463b,-.96,.16,.035,.67,.48,.41,ball).rotation.z=.39
-part(neck,0x302326,-1.23,.066,.045,.28,.31,.355,ball)
-part(neck,0x301e21,-.79,-.007,0,.19,.52,.17,ball)
-for(let side of [-1,1]){
- part(neck,0x15151b,-.811,.379,side*.23,.094,.075,.067,ball)
- part(neck,bark,-.51,.636,side*.244,.19,.385,.135,ball).rotation.x=side*.72
- beam(neck,antler,[-.71,.51,side*.13],[-.52,.68,side*.74],.079)
- part(neck,antler,-.47,.807,side*.744,.63,.13,.42,ball).rotation.x=-side*.59
- for(let j=0;j<5;j++){
-  let x=-.79+j*.146
-  beam(neck,antler,[x,.77,side*.78],[x+.036,.973+.136*sin(j*1.93),side*(.978+.04*j)],.046)
+for(const a of [-1,1])for(const side of [-1,1]){
+ const thigh=group(bull,a*.639,1.27,side*.217),shin=group(thigh,a*.093,-.65,0)
+ const hoof=group(shin,-a*.093,-.55,0)
+ part(thigh,0x4b322d,0,.029,0,.515,.932,.348,ball)
+ tapered(thigh,0x513732,[0,-.14,0],[a*.093,-.65,0],.151,.07)
+ part(shin,0x6c5041,0,0,0,.163,.21,.169,ball)
+ tapered(shin,0x907866,[0,0,0],[-a*.093,-.555,0],.068,.046)
+ for(const toe of [-1,1])part(hoof,0x282327,-.032,0,.031*toe,.177,.139,.079,ball).rotation.z=.24
+ batchParts(thigh);batchParts(shin);batchParts(hoof)
+ mooseLegs.push({a,side,thigh,shin,hoof})
+}
+part(bull,bark,.988,1.52,0,.23,.42,.18,ball).rotation.z=.35
+part(neck,0x332324,-.758,-.075,0,.151,.52,.137,ball)
+for(let i=0;i<26;i++){
+ const a=i*2.399,r=.071*Math.sqrt(i/26)
+ tapered(neck,i%2?0x49312a:0x372422,[-.756+r*sin(a),-.102,r*cos(a)],
+   [-.688+r*sin(a),-.387+.055*sin(3.72*i),r*.68*cos(a)],.033,.003)
+}
+for(const side of [-1,1]){
+ const ear=group(neck,-.49,.58,.159*side)
+ part(ear,0x51362d,.032,.107,0,.165,.394,.129,ball)
+ part(ear,0xa17867,-.012,.131,0,.112,.291,.113,ball)
+ batchParts(ear);mooseEars.push({ear,side})
+ part(neck,0x271d1a,-.829,.406,side*.191,.151,.112,.061,ball)
+ part(neck,0x120f0e,-.836,.402,side*.213,.086,.071,.043,ball)
+ part(neck,0xffe6c9,-.851,.418,side*.234,.019,.014,.01,ball)
+ part(neck,0x251917,-1.245,.13,side*.157,.113,.061,.053,ball).rotation.z=.51
+ part(neck,0x312124,-1.119,-.011,side*.156,.299,.022,.049,ball).rotation.z=.24
+ tapered(neck,0x96704e,[-.684,.515,side*.14],[-.53,.728,side*.71],.069,.087)
+ const hand=group(neck,-.455,.798,side*.77)
+ hand.rotation.x=-side*.71
+ part(hand,0xb6926b,0,0,0,.807,.117,.483,ball)
+ for(let j=0;j<8;j++){
+  const u=j/7,q=u-.5,X=.743*q,Y=.137+.18*sin(PI*u)+.069*cos(23*j)
+  const start=[X*.87,0,.066*side],elbow=[X,.056,side*(.173+.043*cos(u*7))]
+  const bend=[X*1.18,Y*.58,(.208+.031*sin(j*3.6))*side]
+  tapered(hand,0xb6926b,start,elbow,.081,.059)
+  tapered(hand,0xc6a478,elbow,bend,.059,.036)
+  tapered(hand,0xdbbf97,bend,[X*1.37+.033*sin(j),Y,.19*side],.036,.004)
  }
+ batchParts(hand)
 }
 batchParts(neck);batchParts(bull)
 const pond=landmark(187,pondX,.087)
@@ -1829,7 +1855,7 @@ cameraButton.onclick=()=>{
  cameraButton.setAttribute('aria-pressed',String(teamView))
  cameraButton.title=teamView?'Return to sled':'See the team'
 }
-let trail,heading,skid=0,skidSpeed=0,runnerRoll=0,lean=0,turnRate=0,viewYaw=0,viewRoll=0
+let trail,heading,skid=0,skidSpeed=0,driftYaw=0,runnerRoll=0,lean=0,turnRate=0,viewYaw=0,viewRoll=0
 // The player's heading is never corrected to a centreline. A fork locks
 // once the two drivable envelopes separate, and unlocks at the merge.
 const corners=ridgeRun?[39,79,122,166,216,270,315,366,427,478,533,575]:lakeRun?[61,125,208,248,321,416,470,538]:[61,111,224,261,322,429,463,535,566]
@@ -1883,9 +1909,10 @@ function trailCue(front,returning){
  if(iceAt(d,ridingLane(d))>.5&&(!lakeRun||d<34||abs(slip)>.126))return 'Ice  ·  Brake early'
  return ''
 }
+let treeStop=-10,retreat=0,reverseSpeed=0,walkingTurn=false,clearanceWalk=0
 function resetTrail(){
  for(const f of junctions)f.chosen=0
- roughAt=-20;tipTimer=0
+ roughAt=-20;tipTimer=0;retreat=reverseSpeed=clearanceWalk=0;walkingTurn=false
  selectedLane.value=slip=rollRisk=impactKick=cleanTurns=turnIndex=expires=0
  dirty=false;feedback=''
  trail=[]
@@ -1894,7 +1921,7 @@ function resetTrail(){
   trail.push({d,x:path(d),a:Math.atan(path(d+.5)-path(d-.5)),length:d})
  }
  heading=trail.at(-1).a
- skid=skidSpeed=runnerRoll=lean=turnRate=viewRoll=0;viewYaw=trail[30].a
+ skid=skidSpeed=driftYaw=runnerRoll=lean=turnRate=viewRoll=0;viewYaw=trail[30].a
 }
 resetTrail()
 function follow(back){
@@ -1909,7 +1936,7 @@ function follow(back){
 }
 // Trail samples are shared by both files of dogs and the runners. Test
 // the full team width at the front before recording a new sample.
-let treeStop=-10
+
 function trunkAt(X,D){
  for(const t of trunks){
   const dx=t.X-X
@@ -1917,59 +1944,44 @@ function trunkAt(X,D){
  }
  return false
 }
-function blockedPivot(yaw){
- const c=cos(yaw),sn=sin(yaw)
- for(const t of trunks){
-  const X=t.X-x,D=t.D-s
-  if(X*X+D*D>84)continue
-  const tx=x+X*c-D*sn,td=s+D*c+X*sn
-  for(let j=trail.length-1;j>=0;j--){
-   const p=trail[j]
-   if(p.length<trail.at(-1).length-9)break
-   if((p.x-tx)**2+(p.d-td)**2<t.r*t.r)return true
-  }
- }
- return false
+// Retrace the packed line so every pair takes its own steps backwards.
+function backTeam(dt){
+ const end=trail.at(-1).length
+ const distance=Math.min(retreat,dt*1.32,Math.max(0,end-trail[0].length-8.7))
+ if(!distance){retreat=0;return}
+ const pose=follow(distance)
+ while(trail.at(-2).length>=end-distance)trail.pop()
+ Object.assign(trail.at(-1),pose,{length:end-distance})
+ retreat-=distance;reverseSpeed+=distance
+ heading=pose.a
+ const base=follow(7.4)
+ dx=(base.x-x)/dt;x=base.x;s=base.d
 }
 function angleGap(a,b){return Math.atan2(sin(a-b),cos(a-b))}
 function advance(dt,steer){
  if(freeRoam){
   const front=trail.at(-1)
-  // Turn the whole team on the spot when stationary. In motion, keep
-  // the bend radius large enough for three pairs and the towline.
-  if(time-treeStop<2&&v<.3&&keys.ArrowDown&&!steer&&front.length-trail[0].length>9.4){
-   const prev=trail[trail.length-2],u=Math.min(1,dt*1.8/(front.length-prev.length))
-   for(const k of ['x','d','a','length'])front[k]+=(prev[k]-front[k])*u
-   if(u===1)trail.pop()
-   heading=trail.at(-1).a
-   const base=follow(7.4)
-   dx=(base.x-x)/dt;x=base.x;s=base.d;v=0
+  if(retreat>0){
+   v=turnRate=0
+   backTeam(dt)
    return
   }
-  if(time-treeStop<2&&!steer&&v<.3&&trunkAt(front.x+.05*sin(heading),front.d+.05*cos(heading))){
-   v=dx=0;return
-  }
-  const demand=steer*Math.min(1.21,v*.213)
-  turnRate+=(demand-turnRate)*(1-Math.exp(-dt*(steer?9:13)))
-  const yaw=(v<.3?steer*1.22:turnRate)*dt
-  if(v<.3&&yaw&&blockedPivot(yaw)){treeStop=time;return}
+  if(v<.015){dx=turnRate=0;return}
+  // At a walk, the lead pair can round a tight bend. Each following
+  // pair and the sled arrive at that same bend in turn.
+  const curvature=.204+.302*(1-T.MathUtils.smoothstep(v,1.8,4.8))
+  const demand=steer*Math.min(1.21,v*curvature)
+  turnRate+=(demand-turnRate)*(1-Math.exp(-dt*(steer?11:16)))
+  const yaw=clamp(turnRate,-v*curvature,v*curvature)*dt
   heading+=yaw
-  lean+=((v<.3?0:yaw/dt)-lean)*Math.min(1,dt*7)
-  if(v<.3){
-   for(const point of trail){
-    const X=point.x-x,D=point.d-s
-    point.x=x+X*cos(yaw)+D*sin(yaw)
-    point.d=s+D*cos(yaw)-X*sin(yaw)
-    point.a+=yaw
-   }
-   dx=0;return
-  }
+  lean+=(yaw/dt-lean)*Math.min(1,dt*7)
   const step=dt*v,X=front.x+sin(heading)*step,D=front.d+cos(heading)*step
   if(trunkAt(X,D)){
    if(time-treeStop>.8)pulse(32)
-   treeStop=time;v=dx=pushTime=0;return
+   heading=front.a;treeStop=time;v=dx=pushTime=turnRate=0;walkingTurn=false;return
   }
   if(time-treeStop<2&&v>1.5)treeStop=-10
+  clearanceWalk=Math.max(0,clearanceWalk-step)
   trail.push({x:X,d:D,a:heading,length:front.length+step})
   while(trail[1].length<front.length-25)trail.shift()
   const base=follow(7.4)
@@ -2048,7 +2060,7 @@ function frame(now){
  const ice=1-T.MathUtils.smoothstep(lakeMargin(x,s),.86,1.09)
  const resistance=clamp01((impressions.depthAt(leader.x-.61*cos(heading),leader.d+.61*sin(heading))+impressions.depthAt(leader.x+.61*cos(heading),leader.d-.61*sin(heading)))/.39)
  const cruise=11-3.9*resistance+1.5*ice-(gravity>0?1.93:1.34)*gravity
- const drag=rollRisk*rollRisk*7+impactKick*2
+ const drag=rollRisk*rollRisk*7+impactKick*2+ice*abs(driftYaw)*1.63
  let target=brake?0:keys.ArrowUp?cruise:driving?(launch?5.9:6.8)-1.32*gravity:0
  // A command changes pace, never direction. Runners drag more in loose snow.
  const tight=Number(routeID==="mail")*(1-ridingLane(leader.d))*T.MathUtils.smoothstep(leader.d,416,429)*(1-T.MathUtils.smoothstep(leader.d,454,469))
@@ -2060,7 +2072,7 @@ function frame(now){
   target=Math.min(target,Math.sqrt(room*10))
   if(room<.035)target=0
  }
- if(freeRoam&&v>1){
+ if(freeRoam&&v>1&&(!steer||v>3)){
   // Check the line of travel far enough ahead to slow the sled.
   for(const t of trunks){
    const X=t.X-leader.x,D=t.D-leader.d
@@ -2072,7 +2084,7 @@ function frame(now){
    }
   }
  }
- const iceGrip=1-(lakeRun?.35:.41)*ice
+ const iceGrip=1-.64*ice
  const coasting=!driving&&!brake&&edge<2.55&&v>.25
  if(coasting){
   v=Math.max(0,v-dt*((1.02+.14*v)*iceGrip+gravity+loose*2.35+drag+.94*resistance))
@@ -2084,21 +2096,39 @@ function frame(now){
   v=Math.max(0,v+clamp(target-v,-dt*(rolling?1.1+Math.max(0,gravity):decel),dt*accel)-dt*drag)
  }
  if(target===0&&v<.04)v=0
+ reverseSpeed=0
+ if(freeRoam){
+  const turning=steer||nudgeLeft>0
+  const blocked=v<.45&&trunkAt(leader.x+.12*sin(heading),leader.d+.12*cos(heading))
+  if(blocked)treeStop=time
+  if(blocked&&!retreat&&(turning||brake)){
+   retreat=1.96;clearanceWalk=3.35;pushTime=0
+  }
+  const walkingWasActive=walkingTurn
+  if(turning&&!brake&&v<.45&&!driving)walkingTurn=true
+  if(!turning||brake||driving)walkingTurn=false
+  if(!turning&&walkingWasActive)v=Math.max(0,v-dt*3.1)
+  if(walkingTurn)v=Math.min(1.86,v+dt*5.6)
+  if(clearanceWalk>0&&turning)v=Math.min(v,1.86)
+  if(!v&&!retreat)lean*=Math.exp(-dt*8)
+  if(retreat||blocked)v=0
+ }
  for(let t=dt;t>0;t-=.016){
   const step=Math.min(.016,t)
   const direction=steer||((!keys.ArrowLeft&&!keys.ArrowRight&&nudgeLeft>0)?nudge:0)
   advance(step,direction)
   nudgeLeft=Math.max(0,nudgeLeft-step)
  }
+ reverseSpeed/=Math.max(.001,dt)
  if(!freeRoam)terrainEvents(trail.at(-1),dt)
- stopped=v===0
+ stopped=v===0&&!reverseSpeed
  phase+=dt*2*PI*Math.min(v/1.64,1.36+v*.092)
  soundFrame()
 
  }
 
 
- $('#pace').textContent=Math.round(v*3.6)
+ $('#pace').textContent=Math.round((v-reverseSpeed)*3.6)
  $('#needle').setAttribute('stroke-dasharray',Math.min(170,v*11.25)+' 227')
  const nose=trail.at(-1)
  const returning=abs(roadOffset(nose.x+sin(heading),nose.d+cos(heading)))<abs(leadOffset())
@@ -2121,15 +2151,27 @@ function frame(now){
  const curve=angleGap(bow.a,stern.a)/1.52
  const grip=T.MathUtils.smoothstep(looseDepth(x,s),.002,.12)
  const force=clamp(curve*v*v,-14,14)
- const desired=-force*(.026-.016*grip)*(keys.ArrowDown?.55:1)
+ // On ice the runners keep lateral momentum after the leaders straighten.
+ // Sample both ends so a bank catches the bow before the tail settles.
+ const lineAngle=base.a
+ const onIce=point=>1-T.MathUtils.smoothstep(lakeMargin(point.x,point.d),.83,1.075)
+ const glaze=.47*onIce(stern)+.53*onIce(bow)
+ const sliding=glaze*T.MathUtils.smoothstep(v,1.2,6.2)
+ const brakeLoad=Number(!!keys.ArrowDown||brakeTap>0)
+ const desired=-force*((.026-.016*grip)*(1-sliding)+.104*sliding)*(1-.36*brakeLoad)
+ const spring=58-47*sliding
+ const damping=10+grip*4-5.4*sliding+brakeLoad*3.7
  for(let t=dt;t>0;t-=.012){
   const h=Math.min(t,.012)
-  skidSpeed+=((desired-skid)*58-skidSpeed*(10+grip*4))*h
+  skidSpeed+=((desired-skid)*spring-skidSpeed*damping)*h
   skid+=skidSpeed*h
-  runnerRoll+=(-force*.004-runnerRoll)*(1-Math.exp(-h*8))
+  if(abs(skid)>1.56){skid=Math.sign(skid)*1.56;skidSpeed*=.32}
+  const yawTarget=clamp(.33*curve-(.18+.15*glaze)*skid-.061*sliding*skidSpeed,-.56,.56)
+  driftYaw+=(yawTarget-driftYaw)*(1-Math.exp(-h*(14-5*sliding)))
+  runnerRoll+=(-force*(.004+.002*sliding)-runnerRoll)*(1-Math.exp(-h*8))
  }
- base.a+=clamp(.33*curve-.18*skid,-.132,.132)
- const cx=x+skid*cos(base.a),cd=s-skid*sin(base.a)
+ base.a+=driftYaw
+ const cx=x+skid*cos(lineAngle),cd=s-skid*sin(lineAngle)
  impressions.prepare(x,s)
  const sampleRunner=(side,along)=>{
   const X=cx+side*cos(base.a)+along*sin(base.a)
@@ -2174,8 +2216,9 @@ function frame(now){
  dog.lastAngle=angle
  const stepDt=mode==='running'?dt:0
  const closing=stepDt>0?side*.61*turnDelta/stepDt:0
- const pivoting=v<.3&&abs(turnDelta)>.0001&&stepDt>0
- const speed=pivoting?Math.min(2.52,abs(turnDelta/stepDt)*(7.4-back)*.39):clamp(v-closing,.64*v,1.36*v)
+ const reversing=reverseSpeed>0
+ const motion=reversing?-reverseSpeed:v
+ const speed=clamp(abs(motion-closing),.59*abs(motion),1.41*abs(motion))
  const filter=t=>1-Math.exp(-stepDt/t)
  const lateralX=pos.x+side*.607*cos(angle),lateralD=pos.d-side*.607*sin(angle)
  const softSnow=impressions.depthAt(lateralX,lateralD)
@@ -2194,7 +2237,7 @@ function frame(now){
  else if(dog.speed<upshift-1.15)dog.cantering=false
  dog.lope+=(Number(dog.cantering)-dog.lope)*filter(.105+response*.31)
  const gallop=dog.lope
- const stride=T.MathUtils.smoothstep(.62*speed+.38*dog.speed,0,1.62)
+ const stride=T.MathUtils.smoothstep(.68*speed+.32*dog.speed,0,.86)
  const release=clamp01(speed*.41+.39*dog.effort-.34*dog.bracing)
  dog.load+=(release-dog.load)*filter(.06+response*.4)
  const surge=.122*dog.effort-.087*dog.bracing+.054*dog.load*sin(clock*(.96+.09*i)+i*2.67)
@@ -2204,7 +2247,7 @@ function frame(now){
  const sweeping=stepDt>0?clamp(turnDelta/stepDt,-1,1):0
  const beat=Math.min(pace/(1.38-.41*walking),1.72+pace*.089)
  const rate=beat*dog.shape[3]*(1+.065*buried+.063*dog.effort+.042*dog.bracing+.029*sin(clock*(1.27+.087*i)+i*.93))
- dog.steps+=stepDt*2*PI*rate
+ dog.steps+=stepDt*2*PI*rate*(reversing?-1:1)
  const p=dog.steps
  const relaxed=1-stride,rest=sin(clock*(1.55+.083*i)+i)
  const restTime=(clock+i*1.68)%(8.6+.34*i)
@@ -2217,7 +2260,7 @@ function frame(now){
  const lane=side*(.606+stride*(.027*sin(clock*.98+i)+.014*sin(p)+.043*side*sweeping))
  const lead=dog.reach+(.046*sin(clock*(.86+i*.059)+i*2.4)+.031*sin(p-.45)*suspension)*stride
  root.position.set(pos.x+lane*cos(angle)+lead*sin(angle),0,-pos.d+lane*sin(angle)-lead*cos(angle))
- if(mode==='running'&&(v>.28||pivoting))impressions.passage(i,root.position.x,-root.position.z,angle)
+ if(mode==='running'&&(speed>.22))impressions.passage(i,root.position.x,-root.position.z,angle)
  const onBank=freeRoam||abs(root.position.x-driveX(-root.position.z))>2
  if(onBank){
   const level=bankDepth(root.position.x,-root.position.z)
@@ -2302,6 +2345,7 @@ function frame(now){
   dog.ears[j].rotation.x= .086+.34*stride+.22*twitch+.067*sin(2*p-.85+.3*j)*stride+.18*alert+.13*stride*gust.value+.21*stride*Math.max(0,(j?1:-1)*lean)
  }
  head.rotation.y=-side*.73*glance+clamp(angle-ahead.a-(back===0?lean*.25:0),-.55,.55)+.26*sin(clock+i*4)*(1-stride)+side*alert*(.35-.24*stride)-.048*sin(p)*stride
+ if(back===0)head.rotation.y-=.41*(Number(!!keys.ArrowRight)-Number(!!keys.ArrowLeft))*(1-T.MathUtils.smoothstep(v,1,4))
  head.rotation.y+=stride*(.09*listen*side+.036*sin(clock*1.39+i))-.73*side*glanceBack
  const greet=(1-stride)*Math.max(0,(dog.greeting||0)-clock)/2.3
  if(greet>0){
@@ -2319,7 +2363,7 @@ function frame(now){
   const lead=a*preferred<0
   const duty=pace<.01?.43:Math.min(.44+.16*walking,(.55+.126*gallop+.05*walking+.041*(rear?dog.effort:dog.bracing))*rate/Math.max(.01,pace))
   const offset=(rear?rearDelay:0)+(lead?0:delay)+.019*dog.bracing*(rear?-1:1)
-  const cycle=(lap+2-offset)%1
+  const cycle=lap-offset-Math.floor(lap-offset)
   const swing=clamp((cycle-duty)/(1-duty),0,1)
   const lift=sin(PI*(swing+.054*sin(PI*swing)))**1.4*(1-.41*walking)
   const travel=pace/Math.max(rate,.01)/root.scale.z
@@ -2336,8 +2380,8 @@ function frame(now){
     +(rear?.023:.009)*stride*lift)
   const ca=cos(angle),sa=sin(angle)
   const furrow=width*root.scale.x
-  if(v<.7||mode==='done')track.planted=false
-  if(cycle<=duty&&v>=.7){
+  if(speed<.35||mode==='done')track.planted=false
+  if(cycle<=duty&&speed>=.35){
    if(!track.planted){
     const longitudinal=(z-reach)*root.scale.z
     track.x=root.position.x+furrow*ca-longitudinal*sa
@@ -2389,9 +2433,9 @@ function frame(now){
   contact.scale.set(.245+air*.48,1,.32+air*.64)
   contact.material.opacity=(.69-.32*buried)/(1+air*22)
   // Detect crossings, including an entire short stance between mobile frames.
-  const wrapped=track.cycle!==undefined&&cycle<track.cycle
-  const skipped=wrapped&&cycle>=duty
-  if(wrapped&&(v>.5||pivoting)){
+  const wrapped=track.cycle!==undefined&&(reversing?cycle<=duty&&track.cycle>duty:cycle<track.cycle)
+  const skipped=!reversing&&wrapped&&cycle>=duty
+  if(wrapped&&(speed>.35)){
    const hit=pad.clone()
    if(skipped){
     const behind=(cycle-duty*.5)*travel*root.scale.z
@@ -2418,9 +2462,10 @@ function frame(now){
  viewRoll+=(-.026*(focus.a-base.a)-viewRoll)*(1-Math.exp(-dt*5))
  const camA=viewYaw
  const groundAt=(d,X)=>freeRoam?surfaceHeight(X,d):driveY(d)
- const chase=camera.aspect<.85?5.37:7.51
- camera.position.set(x-chase*sin(camA),groundAt(s-chase*cos(camA),x-chase*sin(camA))+3.31+sin(phase*2)*.008*stride,chase*cos(camA)-s)
- camera.lookAt(x+4.9*sin(viewYaw), groundAt(s+4.9*cos(viewYaw),x+4.9*sin(viewYaw))+(camera.aspect<.85?.62:.34),-4.9*cos(viewYaw)-s)
+ const chase=(camera.aspect<.85?5.37:7.51)+abs(driftYaw)*1.82
+ const pan=.83*skid,eyeX=x-chase*sin(camA)+pan*cos(camA),eyeD=s-chase*cos(camA)-pan*sin(camA)
+ camera.position.set(eyeX,groundAt(eyeD,eyeX)+3.31+sin(phase*2)*.008*stride,-eyeD)
+ camera.lookAt(x+4.9*sin(viewYaw)+.27*pan*cos(camA), groundAt(s+4.9*cos(viewYaw),x+4.9*sin(viewYaw))+(camera.aspect<.85?.62:.34),-4.9*cos(viewYaw)-s+.27*pan*sin(camA))
  camera.rotateZ(viewRoll)
  if(teamView){
   const front=trail.at(-1),yaw=heading*.63+follow(1.1).a*.37
@@ -2476,11 +2521,11 @@ function frame(now){
  skyClock.value+=framing?0:cameraDt*(reduceMotion?.28:1)
  powder.visible=mode!=='ready'
 
- if(mode==='running'&&v>.1){
-  impressions.runners(cx,cd,base.a)
+ if(mode==='running'&&v+reverseSpeed>.1){
+  impressions.runners(cx,cd,base.a,glaze*abs(driftYaw))
   for(let side of [-1,1]){
    const point=new T.Vector3(side*.401,0,-.95).applyAxisAngle(T.Object3D.DEFAULT_UP,-base.a).add(sled.position)
-   const carve=Math.max(0,side*lean)+Number(!!keys.ArrowDown)
+   const carve=Math.max(0,side*lean)+Number(!!keys.ArrowDown)+glaze*abs(driftYaw)*4
    kick(point,base.a,1+Math.round(3*carve),Math.min(1.16,.21+.024*v+.38*carve),side)
   }
  }

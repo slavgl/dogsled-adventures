@@ -119,6 +119,7 @@ letter.visible=false
 let lastPost=null,sentTime=0,activePost
 function resetJourney(){
  valley.reset()
+ sinceAnimal=encounterNumber=0;encounters=[]
  impressions.reset()
  lastPost=activePost=null
  letter.visible=false
@@ -136,10 +137,10 @@ deliveryBtn.onclick=deliver
 function updateJourney(dt){
  const now=weatherTime.value
  flicker(now)
- weather(dt,now)
  arrival(now)
  animateOutposts(now,dt)
  wildlife(dt,now)
+ weather(dt,now)
  alongTrail(now)
 
  lake.material.color.setRGB(1-.87*polar.value,1-.78*polar.value,1-.6*polar.value)
@@ -233,6 +234,12 @@ function foxCoat(parent,rows,kind){
    1-T.MathUtils.smoothstep(v+noise,kind===1?-.26:-.58,kind===1?-.08:-.28)
   color.multiplyScalar(1-.26*Math.max(v,0)).lerp(ivory,bib)
   if(kind===2)color.multiplyScalar(1-.56*Math.exp(-((t-.562)**2)*196))
+  if(kind>=3){
+   color.setHex(kind===4&&t<.3?0x805849:0x543832)
+   color.lerp(new T.Color(0x281e21),.28+.36*v+.24*sin(t*5))
+   if(kind===4&&t<.13)color.multiplyScalar(.52)
+   color.multiplyScalar(.96+.064*cos(a*27+19*t))
+  }
   return [x,y+h*v,w*q,color]
  }
  const count=rows.length*3
@@ -297,22 +304,112 @@ fox.scale.setScalar(1.19)
 batchParts(fox);batchParts(vixen);casts(fox)
 const foxShadow=group(foxHome);shadow(foxShadow,1.62,.61,.54)
 let crossing=-1
+// Profile sections give the bull a high withers, a sloping croup and
+// the long, overhanging muzzle. The head turns separately from the chest.
+foxCoat(bull,[[-1.04,1.58,.069,.109],[-.924,1.571,.392,.306],[-.692,1.62,.568,.388],[-.49,1.62,.612,.419],[-.27,1.55,.587,.424],[.07,1.48,.497,.394],[.399,1.45,.407,.337],[.675,1.43,.444,.357],[.898,1.4,.359,.277],[1.018,1.42,.089,.065]],3)
+foxCoat(neck,[[-1.352,.069,.038,.082],[-1.311,.087,.128,.163],[-1.215,.112,.184,.196],[-1.059,.173,.196,.185],[-.938,.264,.221,.187],[-.805,.344,.238,.203],[-.632,.375,.281,.234],[-.463,.34,.297,.254],[-.335,.21,.341,.26],[-.106,.051,.392,.311],[.17,.029,.196,.19]],4)
+casts(bull)
+const mooseShade=shadow(bull,3.1,1.46,.64)
+let encounters=[],sinceAnimal=0,encounterNumber=0
+function clearing(moose,forward){
+ // Search a clear strip across the line of travel before placing an animal.
+ for(let k=0;k<22;k++){
+  const sign=(k+encounterNumber)%2?-1:1
+  const a=heading+(sign<0?PI:0)
+  const range=forward+Math.floor(k/2)*3.7
+  const X=x+range*sin(heading),D=s+range*cos(heading)
+  const along=moose?-8:0
+  const px=X+along*cos(a),pd=D-along*sin(a)
+  if(lakeMargin(px,pd)<1.12)continue
+  if(trunks.some(t=>{
+   const dx=t.X-px,dd=t.D-pd
+   return abs(dx*sin(a)+dd*cos(a))<t.r+1.7&&abs(dx*cos(a)-dd*sin(a))<(moose?6:8)+t.r
+  }))continue
+  return {moose,sign,X,D,a,t:-1,moved:0}
+ }
+}
+function visit(dt,now){
+ foxHome.visible=bull.visible=false
+ if(mode==='running'){
+  sinceAnimal+=v*dt
+  if((!encounterNumber&&sinceAnimal>=0)||sinceAnimal>59+26*terrainRandom(encounterNumber,52)){
+   const moose=encounterNumber%2===1
+   if(!encounters.some(e=>e.moose===moose)){
+    const event=clearing(moose,encounterNumber?48:35)
+    if(event){encounters.push(event);sinceAnimal=0;encounterNumber++}
+    else sinceAnimal-=6
+   }
+  }
+ }
+ const front=trail.at(-1)
+ for(const e of encounters){
+  const {X,D,a,moose,sign}=e
+  if(Math.hypot(X-x,D-s)>104){e.expired=true;continue}
+  const dist=Math.hypot(X-front.x,D-front.d)
+  if(e.t<0&&dist<(moose?11:Math.max(9,v*1.37)))e.t=0
+  if(e.t>=0)e.t+=dt
+  if(!moose){
+   foxHome.visible=true
+   foxHome.position.set(X,0,-D);foxHome.rotation.y=-a
+   crossing=e.t
+   animateFox(now,e)
+   continue
+  }
+  bull.visible=true
+  const ramp=T.MathUtils.smoothstep
+  const walk=ramp(e.t,0,.63)*(1-ramp(e.t,3.6,4.36))
+  e.moved+=walk*dt*1.87
+  const beat=e.moved*3.24,offset=-4.6-e.moved
+  const px=X+offset*cos(a),pd=D-offset*sin(a)
+  const tilt=Math.atan((surfaceHeight(px+.78*cos(a),pd-.78*sin(a))-surfaceHeight(px-.78*cos(a),pd+.78*sin(a)))/1.56)
+  const bob=.024*walk*cos(beat*2)+.009*sin(now*2.2)
+  bull.position.set(px,surfaceHeight(px,pd)+bob-.049,-pd)
+  bull.rotation.set(0,-a,tilt,'YXZ')
+  mooseShade.position.y=.084-bob
+  const attention=1-ramp(dist,16,35)
+  neck.rotation.z=.42*(1-attention)+.052*sin(now*1.91)+.061*walk*cos(beat-.4)
+  neck.rotation.y=sign*(.16+attention*1.03)*(1-.94*walk)+.071*sin(now)
+  neck.rotation.x=.07*cos(now*1.4)
+  for(const {ear,side} of mooseEars){
+   ear.rotation.x=side*(.83+.26*sin(now*2+side))
+   ear.rotation.z=-.25+.41*attention+.27*Math.pow(Math.max(0,sin(now*4+side)),14)
+  }
+  for(const {a:limb,side,thigh,shin,hoof} of mooseLegs){
+   // Stance stays on the snow. The hock folds the opposite way to the knee.
+   const phase=(beat/(2*PI)+(side<0?.5:0)+(limb<0?.27:0))%1
+   const swing=clamp01((phase-.58)/.42),fold=sin(PI*swing)
+   const stride=walk*(phase<.58?(phase-.29)*1.94:.563*cos(PI*swing)+.082*sin(2*PI*swing))
+   const footX=limb*.639+stride+.071*side
+   const floor=surfaceHeight(px+footX*cos(a)+side*.217*sin(a),pd-footX*sin(a)+side*.217*cos(a))
+   const down=clamp(1.25+bull.position.y+tilt*footX-floor-.183*walk*fold,.86,1.23)
+   const reach=footX-limb*.639
+   const flex=-limb*Math.acos(clamp((reach*reach+down*down-.67**2-.57**2)/(2*.67*.57),-1,1))
+   const hip=Math.atan2(reach,down)-Math.atan2(.57*sin(flex),.67+.57*cos(flex))
+   thigh.position.y=1.27+Math.max(0,down-Math.sqrt(Math.max(.1,1.24**2-reach**2)))*-1
+   thigh.rotation.z=hip-limb*.142
+   shin.rotation.z=flex+limb*.31
+   hoof.rotation.z=-thigh.rotation.z-shin.rotation.z-.35*walk*fold
+  }
+ }
+ encounters=encounters.filter(e=>!e.expired)
+}
 function wildlife(dt,now){
- if(s<240)crossing=-1
- if(!foxHome.visible)return
- if(s>Math.min(279,287-v*1.71)&&crossing<0)crossing=0
- if(crossing>=0)crossing+=dt
+ if(freeRoam)visit(dt,now)
+}
+function animateFox(now,event){
  const t=Math.max(0,crossing),distance=Math.min(12.1,t*6.55)
  const run=T.MathUtils.smoothstep(t,0,.16)*(1-T.MathUtils.smoothstep(t,1.55,1.84))
  const offset=5.87-distance,phase=distance*2.81
- const bank=surfaceHeight(foxHome.position.x+offset,294+distance*.19)-elevation(294)
+ const {X,D,a:yaw,sign}=event
+ const ahead=sign*distance*.15
+ const bank=surfaceHeight(X+offset*cos(yaw)+ahead*sin(yaw),D-offset*sin(yaw)+ahead*cos(yaw))-.039
  const beat=phase/(2*PI)
  const height=run*(-.027-.058*cos(2*phase-1.49))
  fox.rotation.z=run*.116*cos(phase-.79)
- fox.position.set(offset,bank+height+.54*(1-cos(fox.rotation.z)),-distance*.19)
- foxShadow.position.set(offset,bank+.018,-distance*.19)
- fox.rotation.y=-.19
- vixen.rotation.y=(1-run)*(1.19+.21*sin(now*2))+.17*run
+ fox.position.set(offset,bank+height+.54*(1-cos(fox.rotation.z)),-ahead)
+ foxShadow.position.set(offset,bank+.018,-ahead)
+ fox.rotation.y=-sign*.15
+ vixen.rotation.y=sign*((1-run)*(1.19+.21*sin(now*2))+.17*run)
  vixen.rotation.z=.09*cos(phase)*run+.047*sin(now*2.8)
  plume.rotation.z=.243*cos(phase-.94)*run-.16+.073*sin(now*1.54)
  plume.rotation.y=.19*sin(now*2)
@@ -1098,7 +1195,7 @@ function makeValley(){
    if(journal.length>6000)journal.splice(0,1000)
    compass.lastChild.textContent=expanded?'':azimuth(heading)
    drawCompass(-heading)
-   $('#cue').textContent=time-treeStop<2?'Turn away · Hold Brake to back up':stopped?'Hike to go · Haw or Gee to turn':''
+   $('#cue').textContent=retreat>0?'Backing up · Hold Haw or Gee':time-treeStop<2?'Hold Haw or Gee to walk around':stopped?'Hike to go · Haw or Gee to turn':''
   }
   routeLabel.textContent='Distance'
   $('#meters').textContent=mileage>=1000?(mileage/1000).toFixed(2)+' km':Math.floor(mileage)+' m'

@@ -951,7 +951,9 @@ function landHeight(X,D,margin=lakeMargin(X,D)){
  const folds=landNoise(X,D,31,2)-.5
  const warp=8*folds+3*landNoise(X,D,14,6)
  const drift=landNoise(X+.24*D,D*.57+warp,7.5,9)
- const height=(broad*(7+11*hills)+folds*(2.1+2.4*hills)+.78*(landNoise(X,D,14,10)-.5)
+ const ridge=T.MathUtils.smoothstep(landNoise(X,D,95,72),.39,.8)
+ const spine=1-abs(2*landNoise(X+warp,D*.69,39,39)-1)
+ const height=(ridge*(spine*spine*2.55+1.45)+broad*(7+11*hills)+folds*(2.1+2.4*hills)+.78*(landNoise(X,D,14,10)-.5)
     +.46*drift*drift+.068*landNoise(X,D,3,18))*smooth(margin,1,1.83)
  const bank=-.58+.58*smooth(margin,.91,1.24)
  const radius=Math.hypot(X,D+9)
@@ -1167,7 +1169,7 @@ const impressions=(()=>{
    press(x+l*cos(a)+f*sin(a),d-l*sin(a)+f*cos(a),.024,.031,a,163-75*churn)
   }
  }
- function runners(x,d,a){
+ function runners(x,d,a,scrub=0){
   if(!renderer.isWebGLRenderer)return
   const step=prev?Math.hypot(x-prev.x,d-prev.d):0
   if(prev&&step<.037)return
@@ -1175,7 +1177,7 @@ const impressions=(()=>{
   for(let k=1;k<=count;k++){
    const u=k/count,b=prev?prev.a+(a-prev.a)*u:a
    const X=prev?prev.x+(x-prev.x)*u:x,D=prev?prev.d+(d-prev.d)*u:d
-   for(const offset of [-.395,.395])press(X+offset*cos(b),D-offset*sin(b),.047,.085,b,133)
+   for(const offset of [-.395,.395])press(X+offset*cos(b),D-offset*sin(b),.047+.126*scrub,.085+.18*scrub,b,133+80*scrub)
   }
   prev={x,d,a}
  }
@@ -1376,6 +1378,7 @@ packedMaterial.onBeforeCompile=shader=>{
    vec2 slope=vec2(texture2D(imprint,at+texel).r-texture2D(imprint,at-texel).r,
                    texture2D(imprint,at+texel.yx).r-texture2D(imprint,at-texel.yx).r);
    float weight=(1.-smoothstep(10.,13.8,edge))*(1.-.8*ice);
+   diffuseColor.rgb+=vec3(.54,.61,.65)*ice*max(0.,depth-.251)*(1.-smoothstep(10.,13.8,edge));
    pressed=(depth-.251)*weight;
    ridge=normalize(ridge+vec3(slope.x,0.,-slope.y)*weight*.94);
    diffuseColor.rgb*=1.-pressed*vec3(.68,.52,.32);
@@ -1598,15 +1601,15 @@ function crown(variant){
  const points=[],colors=[],tex=[],indices=[]
  for(let j=0;j<72;j++){
   const t=j/72,a=j*2.399+.27*sin(j*3.7+variant)
-  const radius=(.405-.351*t)*(.97+.21*sin(3.28*j+variant))
-  const base=-.263+.746*t+.055*variant*(1-t)+.027*cos(j*1.63)
-  const fall=.212+.102*sin(3.18*j)+.054*variant
+  const radius=(variant===2?.303-.25*t:.405-.351*t)*(.97+.21*sin(3.28*j+variant))
+  const base=-.263+.746*t+(variant===2?.275:.055*variant)*(1-t)+.027*cos(j*1.63)
+  const fall=.212+.102*sin(3.18*j)+(variant===2?-.156:.054*variant)
   for(let k=0;k<=3;k++)for(let l=-1;l<=1;l++){
    const u=k/3,r=u*radius,w=l*radius*.405
    const y=base-radius*(u*(fall+.087*sin(PI*u))+abs(l)*.154+.031*l*cos(a))
    points.push(r*cos(a)-w*sin(a),y,r*sin(a)+w*cos(a))
    tex.push(.5+.5*l,u)
-   const tint=(.51+.46*u+.23*t)*(1-.24*abs(l))*(.89+.13*sin(j*2))
+   const tint=(variant===2?.71:1)*(.51+.46*u+.23*t)*(1-.24*abs(l))*(.89+.13*sin(j*2))
    colors.push(tint,tint,tint)
    const b=points.length/3-1
    if(k&&l>-1)indices.push(b-4,b-3,b,b-4,b,b-1)
@@ -1618,7 +1621,58 @@ function crown(variant){
  g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
  g.setIndex(indices);g.computeVertexNormals();return g
 }
-const forestCrowns=[crown(0),crown(1)]
+const forestCrowns=[crown(0),crown(1),crown(2)]
+// Uneven fracture planes with snow collected on upward-facing ledges.
+const crags=[0,1,2].map(seed=>{
+ const g=new T.IcosahedronGeometry(1,4),p=g.attributes.position
+ const color=[]
+ for(let i=0;i<p.count;i++){
+  const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+  const chip=.93+.099*sin(6*x+4*z+seed*21)+.077*cos(5*y-7*z+seed)
+  const ledge=Math.sign(y)*Math.pow(abs(y),.61)
+  p.setXYZ(i,x*chip+.21*y,ledge*chip+.17*x-.14*z,.69*z*chip)
+ }
+ g.computeVertexNormals()
+ const normals=g.attributes.normal,shared=new Map()
+ const vertex=i=>[p.getX(i),p.getY(i),p.getZ(i)].map(q=>Math.round(q*1e4)).join(',')
+ for(let i=0;i<p.count;i++){
+  const key=vertex(i)
+  if(!shared.has(key))shared.set(key,new T.Vector3())
+  shared.get(key).add(new T.Vector3().fromBufferAttribute(normals,i))
+ }
+ const shelves=[]
+ for(let i=0;i<p.count;i++){
+  const n=shared.get(vertex(i)).normalize()
+  const face=new T.Vector3().fromBufferAttribute(normals,i).lerp(n,.74).normalize()
+  normals.setXYZ(i,face.x,face.y,face.z)
+  const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+  shelves.push(n.y+.32*y)
+  const seam=sin(y*28+x*12+4*sin(z*3+seed))
+
+  const c=new T.Color(0x414254).lerp(new T.Color(0x958379),.37+.23*seam+.13*y)
+
+  color.push(c.r,c.g,c.b)
+ }
+ g.setAttribute('color',new T.Float32BufferAttribute(color,3))
+ g.setAttribute("shelf",new T.Float32BufferAttribute(shelves,1))
+ return g
+})
+const pineTrunk=new T.CylinderGeometry(.006,.033,1,8)
+pineTrunk.setAttribute('color',new T.Float32BufferAttribute(Array.from({length:pineTrunk.attributes.position.count},()=>[.105,.059,.036]).flat(),3))
+const granitePaint=new T.MeshLambertMaterial({vertexColors:true})
+granitePaint.onBeforeCompile=s=>{
+ s.uniforms.grain={value:weatherNoise}
+ s.vertexShader='attribute float shelf;varying float frost;varying vec3 rock;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nrock=position;frost=shelf;')
+ s.fragmentShader='uniform sampler2D grain;varying float frost;varying vec3 rock;\n'+s.fragmentShader.replace('#include <color_fragment>',`
+  #include <color_fragment>
+  vec2 uvRock=vec2(rock.x+.71*rock.z,rock.y+.26*rock.x);
+  float speck=texture2D(grain,uvRock*.23).r;
+  float band=texture2D(grain,uvRock*vec2(.032,.19)+speck*.006).b;
+  float cover=smoothstep(.56,.68,frost+.25*(band-.5)+.14*(speck-.5));
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.81,.89,1.),cover);
+  diffuseColor.rgb*=1.+(speck+.7*band-.85)*mix(.72,.11,smoothstep(.27,.69,diffuseColor.b));
+ `)
+}
 const trunks=[],cabinPosts=[]
 function terrainTile(tx,td){
  const N=spanMetres,L=N+3,x0=tx*N,d0=td*N
@@ -1652,21 +1706,37 @@ function terrainTile(tx,td){
   batch.items.push(new T.Matrix4().makeRotationY(a).scale(new T.Vector3(w,h,w)).setPosition(X,Y,-D))
  }
  const smoothEdge=T.MathUtils.smoothstep
- for(let i=0;i<54;i++){
+ for(let i=0;i<13;i++){
+  const pick=k=>terrainRandom(tx,td,1720+i*19+k)
+  const X=x0+pick(0)*N,D=d0+pick(1)*N
+  const outcrop=landNoise(X,D,48,72)
+  if(outcrop<.43+.31*pick(2)||lakeMargin(X,D)<1.19||Math.hypot(X,D+5)<21||abs(X)<6&&abs(D)<66)continue
+  const radius=.68+pick(3)*1.85,az=pick(4)*6.28
+  for(let k=0;k<4;k++){
+   const r=radius*(k?(.16+.41*pick(5+k)):1)
+   const a=az+k*2.28,px=X+(k?radius*cos(a):0),pd=D+(k?radius*sin(a):0)
+   const h=r*(.54+.77*pick(10+k))
+   plant(crags[(i+k)%3],granitePaint,px,worldSurface(px,pd)-h*.23,pd,r,h,az+.23*k)
+   trees.push({X:px,D:pd,r:r+1.05,rock:true})
+  }
+ }
+ for(let i=0;i<60;i++){
   const pick=k=>terrainRandom(tx,td,i*11+91+k)
   const X=x0+N*pick(0),D=d0+N*pick(1)
   const fringe=.84*smoothEdge(abs(X),6,14)*(1-smoothEdge(abs(X),26,53))*(1-smoothEdge(abs(D-15),29,66))
   const grove=Math.max(fringe,landNoise(X,D,35,12)*.74+landNoise(X,D,12,44)*.26)
   if(grove<.432+pick(2)*.243||lakeMargin(X,D)<1.1)continue
   if((X*X+(D+6)**2<231)||(abs(X)<5&&D>0&&D<42))continue
-  const kind=pick(3)<.59?0:1
-  const birch=landNoise(X,D,61,17)>.68&&pick(4)<.67
-  const h=2.7+pick(5)*9.3,w=h*(birch?.74:.49+.21*pick(6)),a=pick(7)*PI*2
+  if(trees.some(t=>t.rock&&Math.hypot(X-t.X,D-t.D)<t.r-.66))continue
+  const canopy=landNoise(X,D,51,81)
+  const kind=canopy>.62&&pick(3)<.83?2:pick(3)<.59?0:1
+  const birch=landNoise(X,D,61,17)>.604&&pick(4)<.77
+  const h=(2.6+pick(5)*8.8)*(.66+.66*canopy+(kind===2?.21:0)),w=h*(birch?.74:.38+.32*pick(6)),a=pick(7)*PI*2
   const Y=worldSurface(X,D)
   trees.push({X,D,r:1.16+h*.023})
   if(birch)plant(sprays3D,firs[6],X,Y+h*.482,D,w,h,a)
   else{
-   plant(woodCores[kind],corePaint,X,Y+h*.48,D,w,h,a)
+   plant(kind===2?pineTrunk:woodCores[kind],corePaint,X,Y+h*.48,D,w,h,a)
    plant(forestCrowns[kind],branchPaint,X,Y+h*.48,D,w,h,a)
   }
   for(let q=0;q<3;q++){
@@ -1678,6 +1748,7 @@ function terrainTile(tx,td){
  for(const {geometry,material,items} of groups.values()){
   const mesh=new T.InstancedMesh(geometry,material,items.length)
   items.forEach((m,i)=>mesh.setMatrixAt(i,m))
+  mesh.receiveShadow=material===granitePaint
   mesh.castShadow=geometry!==drift
   node.add(mesh)
  }
