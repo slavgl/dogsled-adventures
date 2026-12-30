@@ -1,4 +1,4 @@
-// Lake Zvon. Places, letter bag, and story all share the same open-world coordinates.
+// Echo Lake. Places, letter bag, and story all share the same open-world coordinates.
 const winterPost=(()=>{
  const towns=settlements,stock=0x54332c,snow=0xf1f3ff
  const pole=new T.CylinderGeometry(.5,.5,1,9)
@@ -153,7 +153,7 @@ const winterPost=(()=>{
   const name=texture(512,(c,n)=>{
    c.fillStyle='#412824';c.fillRect(0,0,n,n)
    c.fillStyle='#ffdf9d';c.textAlign='center';c.font='bold 76px Georgia'
-   c.save();c.scale(1,3.55);c.fillText(t.ru,256,99,476);c.restore()
+   c.save();c.scale(1,3.55);c.fillText(t.name,256,99,476);c.restore()
   })
   const sign=new T.Mesh(new T.PlaneGeometry(2.69,.69),new T.MeshBasicMaterial({map:name}))
   sign.position.set(0,2.03,.14);plinth.add(sign)
@@ -291,7 +291,7 @@ const winterPost=(()=>{
  }
  function person(id){
   const t=towns[id]
-  return '<div class="sig">'+portrait(id)+'<div><h3>'+t.person+'</h3><div class="note">'+t.trade+' · '+t.name+'<br>'+t.ru+'</div></div></div>'
+  return '<div class="sig">'+portrait(id)+'<div><h3>'+t.person+'</h3><div class="note">'+t.trade+' · '+t.name+'</div></div></div>'
  }
  let returnMode,ceremony
  function toll(){
@@ -333,9 +333,9 @@ const winterPost=(()=>{
    document.body.classList.add('inPost')
   }
   box.hidden=false;box.setAttribute('aria-label',title)
-  box.innerHTML='<div id="postCard"><div class="band">Lake Zvon · Winter Post <span>'+(step<5?'0'+(step+1)+' / 05':'Afterword')+'</span></div><div class="sheet"><h2>'+title+'</h2>'+body+'</div></div>'
+  box.innerHTML='<div id="postCard"><div class="band">Echo Lake · Winter Post <span>'+(step<5?'0'+(step+1)+' / 05':'Afterword')+'</span></div><div class="sheet"><h2>'+title+'</h2>'+body+'</div></div>'
   const sheet=box.querySelector('.sheet')
-  if(step<5&&title!=='Lake Zvon'){
+  if(step<5&&title!=='Echo Lake'){
    const stamps=document.createElement('div')
    stamps.className='stamps'
    stamps.innerHTML=Array.from({length:5},(_,i)=>'<b class="'+(i<step+Number(title.startsWith('Delivered'))?'done':'')+'"></b>').join('')
@@ -370,7 +370,7 @@ const winterPost=(()=>{
  }
  function intro(){
   if(step===5)return show('The winter post',person(0)+'<p>“You can stay for tea. But if you’re heading out, there’s a parcel on the bench.”</p><div class="note">Five lights lit · '+rounds+' extra deliveries</div>',
-    [['Continue the errands',()=>dispatch(true)],['Replay The Fifth Light',()=>show('Start a new story?','<p>This will replace your completed route and errand count on this device.</p>',[['Keep progress',intro],['Start again',()=>{step=rounds=0;west=true;save();go.textContent='The Fifth Light →';hint.textContent='Carry the winter post across Lake Zvon.';intro()}]])],['Back',close]])
+    [['Continue the errands',()=>dispatch(true)],['Replay The Fifth Light',()=>show('Start a new story?','<p>This will replace your completed route and errand count on this device.</p>',[['Keep progress',intro],['Start again',()=>{step=rounds=0;west=true;save();go.textContent='The Fifth Light →';hint.textContent='Carry the winter post across Echo Lake.';intro()}]])],['Back',close]])
   if(step)return dispatch(true)
   show('The Fifth Light',person(0)+
    '<p>“My husband used to steer the last ferry home by five lights. One in each village. The ferry’s gone now, and last night I counted just four.”</p>'+
@@ -394,7 +394,7 @@ const winterPost=(()=>{
    dispatch()
   }
   const choose=toWest=>{west=toWest;next()}
-  const actions=step===0?[['Love letter first · Beryozki',()=>choose(true)],['Signal lamp first · Klyuchi',()=>choose(false)]]:[[step===3?'Raise the fifth light →':step===4?'Light Vera’s window →':'Take the next parcel →',next]]
+  const actions=step===0?[['Love letter first · '+towns[2].name,()=>choose(true)],['Signal lamp first · '+towns[3].name,()=>choose(false)]]:[[step===3?'Raise the fifth light →':step===4?'Light Vera’s window →':'Take the next parcel →',next]]
   show('Delivered · '+towns[id].name,person(id)+'<div class="note">Received · '+current[1]+'</div><p>“'+current[3]+'”</p>'+
    (step===0?'<div class="note">Anya hands you a sealed letter and a broken red lens. Whose door will you knock on first?</div>':''),actions)
   if(!muted)postSound(1)
@@ -409,7 +409,7 @@ const winterPost=(()=>{
  function atlas(back){
   const t=target(),inRun=active&&!dialog&&mode==='running'
   const from=inRun?{X:x,D:s}:towns[origin()]
-  show('Lake Zvon', '<canvas width="600" height="568" aria-label="Postal chart of Lake Zvon"></canvas><p class="note">Gold dots show the bearing to '+t.name+'. The red arrow marks your team. Choose your own path around the islands.</p>',[[inRun?'Back to the sled':'Back to the letter',back]])
+  show('Echo Lake', '<canvas width="600" height="568" aria-label="Postal chart of Echo Lake"></canvas><p class="note">Gold dots show the bearing to '+t.name+'. The red arrow marks your team. Choose your own path around the islands.</p>',[[inRun?'Back to the sled':'Back to the letter',back]])
   const c=box.querySelector('canvas').getContext('2d')
   c.scale(2,2)
   const scale=Math.min(.79,126/Math.max(1,abs(from.X-22)),114/Math.max(1,abs(from.D-133)))
@@ -486,7 +486,7 @@ const winterPost=(()=>{
   keyboard(e)
  }
  go.textContent=step===5?'Village errands →':step?'Continue post →':'The Fifth Light →'
- hint.innerHTML=step===5?'Five lights are burning. The post is open.':step?'Your next parcel is waiting in '+towns[origin()].name+'.':'Five villages. One lamp gone dark.<br>Carry the winter post across Lake Zvon.'
+ hint.innerHTML=step===5?'Five lights are burning. The post is open.':step?'Your next parcel is waiting in '+towns[origin()].name+'.':'Five villages. One lamp gone dark.<br>Carry the winter post across Echo Lake.'
 
  function update(dt){
   packet.visible=active&&!ceremony
@@ -518,8 +518,8 @@ const winterPost=(()=>{
   }
   hud.hidden=!active||framing||mode!=='running'||dialog
   let nearby=towns.findIndex(t=>distance(t)<20)
-  if(nearby>=0)region.textContent='Lake Zvon · '+towns[nearby].name
-  else if(active&&region.textContent.endsWith('Free roam'))region.textContent='Lake Zvon · Winter post'
+  if(nearby>=0)region.textContent='Echo Lake · '+towns[nearby].name
+  else if(active&&region.textContent.endsWith('Free roam'))region.textContent='Echo Lake · Winter post'
   if(!active)return
   const to=target(),d=distance(to),ready=atDoor()
   if(!hud.hidden){

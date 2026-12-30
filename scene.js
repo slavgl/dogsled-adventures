@@ -1025,11 +1025,11 @@ function drainage(X,D){
 // The post yards are world coordinates shared by the landscape, collision
 // geometry, route chart and the people who live here. Positive D is north.
 const settlements=[
- {name:'Sosnovka',ru:'Сосновка',X:0,D:0,person:'Vera',trade:'Postmistress',color:0x933c28},
- {name:'Ostrov',ru:'Остров',X:38,D:144,person:'Anya',trade:'Island nurse',color:0x28716c},
- {name:'Beryozki',ru:'Берёзки',X:-102,D:214,person:'Lev',trade:'Boatbuilder',color:0x416783},
- {name:'Klyuchi',ru:'Ключи',X:145,D:189,person:'Galina',trade:'Glassworker',color:0xb26724},
- {name:'Zvonki',ru:'Звонки',X:-29,D:258,person:'Misha',trade:'Bell keeper',color:0x68466b}
+ {name:'Pinewood',X:0,D:0,person:'Vera',trade:'Postmistress',color:0x933c28},
+ {name:'Gull Isle',X:38,D:144,person:'Anya',trade:'Island nurse',color:0x28716c},
+ {name:'Birch Bay',X:-102,D:214,person:'Lev',trade:'Boatbuilder',color:0x416783},
+ {name:'Springs',X:145,D:189,person:'Galina',trade:'Glassworker',color:0xb26724},
+ {name:'Bell Hill',X:-29,D:258,person:'Misha',trade:'Bell keeper',color:0x68466b}
 ]
 function yardDistance(X,D){
  if(X< -140||X>183||D< -38||D>296)return 100
