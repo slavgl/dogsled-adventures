@@ -112,6 +112,9 @@ function updateLight(dt,x,s,yaw){
  eyeAdapt+=(cover-eyeAdapt)*(1-Math.exp(-dt*1.65))
  skyFill.intensity=1.56-.74*u+.16*eyeAdapt
  scene.fog.color.copy(dayMist).lerp(nightMist,u)
+ const lakeView=1-T.MathUtils.smoothstep(lakeMargin(x,s),.28,1.3)
+ scene.fog.near=16+26*lakeView
+ scene.fog.far=139+19*lakeView
  sun.color.copy(amberLight).lerp(moonlight,u)
  sun.intensity=3.12-1.8*u
  torchPos.value.set(x,1.5+surfaceHeight(x,s),-s)
@@ -934,15 +937,40 @@ function landNoise(X,D,period,salt){
  return (1-w)*((1-u)*terrainRandom(i,j,salt)+u*terrainRandom(i+1,j,salt))+
   w*((1-u)*terrainRandom(i,j+1,salt)+u*terrainRandom(i+1,j+1,salt))
 }
+// Basin coordinates are stable across streamed tiles. The shore transition
+// is measured in metres so even the broadest lakes have crisp ice edges.
 function lakeMargin(X,D){
- const i=Math.floor((X+120)/320),j=Math.floor((D+55)/320)
- if((i||j)&&terrainRandom(i,j,52)<.32)return 3
- const px=i*320+40+(i||j?(terrainRandom(i,j,33)-.5)*42:0)
- const pd=j*320+105+(i||j?(terrainRandom(i,j,35)-.5)*42:0)
- const w=i||j?23+terrainRandom(i,j,28)*43:31,h=i||j?32+terrainRandom(i,j,29)*35:48
- const u=(X-px)/w,v=(D-pd)/h
- if(abs(u)>2||abs(v)>2)return 3
- return Math.sqrt(u*u+v*v)+.24*(landNoise(X,D,21,13)-.5)+.069*(landNoise(X,D,9,15)-.5)
+ const i=Math.floor((X+234)/512),j=Math.floor((D+58)/512)
+ const home=!i&&!j
+ if(!home&&terrainRandom(i,j,52)<.23)return 3
+ const cx=22+512*i+(home?0:(terrainRandom(i,j,33)-.5)*44)
+ const cd=198+512*j+(home?0:(terrainRandom(i,j,35)-.5)*44)
+ const w=home?115:62+terrainRandom(i,j,28)*77,h=home?155:80+terrainRandom(i,j,29)*75
+ const px=X-cx,pd=D-cd
+ if(abs(px)>224||abs(pd)>224)return 3
+ const flip=home||terrainRandom(i,j,41)>.5?1:-1
+ const u=px*flip/w,v=pd/h
+ const oval=(x,z,a,b)=>(Math.sqrt(x*x/(a*a)+z*z/(b*b))-1)*Math.min(w*a,h*b)
+ // A broad central sheet with two asymmetric arms and sheltered bays.
+ let edge=Math.min(oval(u,v,1,1),oval(u-.87,v-.34,.38,.33),oval(u+.91,v+.28,.36,.26))
+ const shore=8*(landNoise(X,D,26,13)-.5)+3*(landNoise(X,D,10,15)-.5)
+ edge+=shore
+ if(w>87&&h>99){
+  const island=home?
+   Math.min(oval(u-.145,v+.346,.153,.143),oval(u+.438,v-.39,.129,.159)):
+   Math.min(oval(u-.51,v+.18,.16,.131),oval(u+.52,v-.47,.129,.159))
+  edge=Math.max(edge,-island+.61*shore)
+ }
+ return Math.min(3,1+edge/36)
+}
+// Raised shoulders around a winding low pass. Broad shelves alternate
+// with steep exposed rock on the outside of the bends.
+function passHeight(X,D){
+ const cross=X*.826+D*.564,along=D*.826-X*.564
+ const channel=abs(cross+39*landNoise(along,0,92,63)+118)
+ const side=abs(channel-242*Math.round(channel/242))
+ const wall=T.MathUtils.smoothstep(side,9,33)*(1-T.MathUtils.smoothstep(side,35,78))
+ return wall*(2.6+8.4*landNoise(along,cross,86,81))
 }
 function landHeight(X,D,margin=lakeMargin(X,D)){
  const smooth=T.MathUtils.smoothstep
@@ -955,7 +983,13 @@ function landHeight(X,D,margin=lakeMargin(X,D)){
  const spine=1-abs(2*landNoise(X+warp,D*.69,39,39)-1)
  const height=(ridge*(spine*spine*2.55+1.45)+broad*(7+11*hills)+folds*(2.1+2.4*hills)+.78*(landNoise(X,D,14,10)-.5)
     +.46*drift*drift+.068*landNoise(X,D,3,18))*smooth(margin,1,1.83)
+ const bluff=passHeight(X,D)*smooth(margin,1.09,2.26)
  const bank=-.58+.58*smooth(margin,.91,1.24)
+ // Lift snow-covered headlands above the sheet of ice, even where
+ // the broad valley noise would otherwise dip below lake level.
+ const shoreline=1-smooth(margin,1.33,2.17)
+ const relief=height+bluff
+ const land=relief+shoreline*Math.max(0,1.45*smooth(margin,1.09,1.53)-relief)
  const radius=Math.hypot(X,D+9)
  // Wind packs long banks across the slope, with shorter, steeper lips
  // on the sheltered side. Keep these independent of the cabin hill mask.
@@ -965,7 +999,7 @@ function landHeight(X,D,margin=lakeMargin(X,D)){
  const lip=landNoise(.45*along,across+1.4*bend,2.85,110)
  const banked=.48*smooth(shelf,.21,.86)+.164*smooth(lip,.31,.91)-.29
  const powder=banked*(.65+.62*drift)*smooth(margin,1,1.33)*smooth(radius,6,16)
- return (height*(.085+.915*smooth(radius,32,151))+bank)*smooth(radius,7,25)+powder
+ return (land*(.085+.915*smooth(radius,32,151))+bank)*smooth(radius,7,25)+powder
 }
 function worldSurface(X,D){
  const i=Math.floor(X),j=Math.floor(D),u=X-i,v=D-j
@@ -1360,7 +1394,13 @@ packedMaterial.onBeforeCompile=shader=>{
   if(openLake>.01){
    ice=openLake*smoothstep(.79,.98,snowNormal.y);
    ice*=.55+.45*smoothstep(-.21,.31,sastrugi+.28*shade);
-   float crack=1.-smoothstep(.095,.294,texture2D(terrainDetail,p*vec2(.108,.063)).b);
+   // Broad bands of wind-scoured ice and narrower fingers of frost.
+   // Warp the fine cracks so they do not tile across long crossings.
+   vec2 floe=texture2D(crust,p*.00053).rg;
+   vec2 iceUV=p*vec2(.108,.063)+floe*.37;
+   float crack=1.-smoothstep(.095,.294,texture2D(terrainDetail,iceUV).b);
+   float powderBand=smoothstep(.58,.84,floe.x+.19*(rippleHeight-.5)+.16*(crest-.5));
+   ice*=1.-.47*powderBand;
    float skyReflection=pow(1.-abs(dot(eye,snowNormal)),3.);
    vec3 glacier=vec3(.206,.443,.59)*(.78+.37*shade)+vec3(.43,.53,.62)*(skyReflection+.68*crack);
    diffuseColor.rgb=mix(diffuseColor.rgb,glacier,ice);
@@ -1374,6 +1414,7 @@ packedMaterial.onBeforeCompile=shader=>{
     vec3 lightBand=mix(vec3(1.,.55,.23)*streak,vec3(.033,.78,.65)*ribbon*ribbon+vec3(.35,.34,.82)*streak,polar);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.063,.22,.34)+.32*crack+lightBand*(.32+.68*skyReflection),ice*.79);
     diffuseColor.rgb+=vec3(.14,.21,.25)*scored*ice;
+    diffuseColor.rgb*=mix(vec3(.69,.83,.92),vec3(1.04,1.04,1.08),smoothstep(.25,.73,floe.y)*ice+1.-ice);
    }
   }
   float pressed=0.;
@@ -1726,7 +1767,7 @@ function terrainTile(tx,td){
  for(let i=0;i<13;i++){
   const pick=k=>terrainRandom(tx,td,1720+i*19+k)
   const X=x0+pick(0)*N,D=d0+pick(1)*N
-  const outcrop=landNoise(X,D,48,72)
+  const outcrop=landNoise(X,D,48,72)+.21*smoothEdge(passHeight(X,D),3,8)
   if(outcrop<.43+.31*pick(2)||lakeMargin(X,D)<1.19||Math.hypot(X,D+5)<21||abs(X)<6&&abs(D)<66)continue
   const radius=.68+pick(3)*1.85,az=pick(4)*6.28
   for(let k=0;k<4;k++){
@@ -1741,9 +1782,11 @@ function terrainTile(tx,td){
   const pick=k=>terrainRandom(tx,td,i*11+91+k)
   const X=x0+N*pick(0),D=d0+N*pick(1)
   const fringe=.84*smoothEdge(abs(X),6,14)*(1-smoothEdge(abs(X),26,53))*(1-smoothEdge(abs(D-15),29,66))
-  const grove=Math.max(fringe,landNoise(X,D,35,12)*.74+landNoise(X,D,12,44)*.26)
-  if(grove<.432+pick(2)*.243||lakeMargin(X,D)<1.1)continue
-  if((X*X+(D+6)**2<231)||(abs(X)<5&&D>0&&D<42))continue
+  const shore=lakeMargin(X,D)
+  const shoreline=.72*(1-smoothEdge(shore,1.28,1.54))
+  const grove=Math.max(fringe,shoreline,landNoise(X,D,35,12)*.74+landNoise(X,D,12,44)*.26)
+  if(grove<.432+pick(2)*.243||shore<1.1)continue
+  if((X*X+(D+6)**2<231)||(abs(X)<5&&D>0&&D<68))continue
   if(trees.some(t=>t.rock&&Math.hypot(X-t.X,D-t.D)<t.r-.66))continue
   const canopy=landNoise(X,D,51,81)
   const kind=canopy>.62&&pick(3)<.83?2:pick(3)<.59?0:1
