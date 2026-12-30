@@ -159,7 +159,7 @@ function line(i,a,b,dt){
    indices.push(u,w,w+4,u,w+4,u+4)
   }
   geo.setIndex(indices);geo.setAttribute('position',new T.BufferAttribute(positions,3))
-  const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({color:i<6?0x6d3427:0x332d32,side:T.DoubleSide}))
+  const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({color:i<6?0x262831:0x191b21,side:T.DoubleSide}))
   mesh.frustumCulled=false;scene.add(mesh)
   cord=ropes[i]={mesh,positions,y:0,vy:0,x:0,vx:0}
  }
@@ -240,27 +240,64 @@ function pelt(parent,profile,fur,brush=false,ruffed=false){
  parent.add(new T.Mesh(tufts,hairMaterial))
 }
 
-const webbing=new Map()
-function ribbon(parent,points,color){
+// Black nylon with a rolled graphite binding and two rows of lockstitch.
+const braid=texture(256,(ctx,n)=>{
+ ctx.fillStyle='#181b21';ctx.fillRect(0,0,n,n)
+ for(let i=-8;i<n+8;i+=4){
+  ctx.strokeStyle='#30333a';ctx.lineWidth=1.5;ctx.beginPath()
+  for(let x=0;x<=n;x+=8)ctx.lineTo(x,i+(x%16?3:0))
+  ctx.stroke()
+ }
+ for(let x of [0,n]){
+  ctx.fillStyle='#101218';ctx.fillRect(x-22,0,44,n)
+  ctx.fillStyle='#636972';ctx.fillRect(x-10,0,20,n)
+  ctx.fillStyle='#a2a294'
+  for(let y=0;y<n;y+=32)ctx.fillRect(x?x-33:28,y,5,19)
+ }
+})
+braid.wrapT=T.RepeatWrapping;braid.anisotropy=4
+const webbing=new T.MeshStandardMaterial({map:braid,roughness:.76,side:T.DoubleSide})
+function ribbon(parent,points,rib,halfWidth,over=false){
  const curve=new T.CatmullRomCurve3(points.map(q=>new T.Vector3(...q)))
- const pos=[],uv=[],indices=[]
- for(let j=0;j<=26;j++){
-  const u=j/26,center=curve.getPoint(u),axis=curve.getTangent(u)
-  const normal=new T.Vector3(center.x,center.y-.04,Math.max(0,center.z-.32)+Math.min(0,center.z+.35)).normalize()
-  const width=new T.Vector3().crossVectors(axis,normal).normalize()
-  if(j===26&&center.z<-.54)width.set(0,Math.sign(width.y),0)
-  for(const side of [-1,1]){
-   let v=center.clone().addScaledVector(width,side*.022).addScaledVector(normal,.009)
-   pos.push(v.x,v.y,v.z);uv.push((side+1)/2,u)
+ const pos=[],uv=[],indices=[],length=curve.getLength(),rows=Math.max(18,Math.ceil(length*40))
+ const profile=[[-1,-.004],[-.96,0],[-.76,.002],[0,.003],[.76,.002],[.96,0],[1,-.004]]
+ // Project the flexible web onto each dog's own elliptical rib sections.
+ function fit(v){
+  const z=v.z
+  let k=1
+  while(k<rib.length-1&&rib[k][0]<z)k++
+  const a=rib[k-1],b=rib[k],t=clamp01((z-a[0])/(b[0]-a[0]))
+  const y=a[1]+(b[1]-a[1])*t,w=a[2]+(b[2]-a[2])*t,h=a[3]+(b[3]-a[3])*t
+  const scale=Math.hypot(v.x/w,(v.y-y)/h)
+  const normal=new T.Vector3(v.x/(w*w),(v.y-y)/(h*h),0).normalize()
+  if(z<-.40){
+   normal.lerp(new T.Vector3(v.x,0,z+.35).normalize(),1-T.MathUtils.smoothstep(z,-.535,-.40)).normalize()
   }
-  let a=j*2
-  if(j<26)indices.push(a,a+1,a+2,a+1,a+3,a+2)
+  if(z>-.52&&z<.455&&scale>0){
+   const blend=T.MathUtils.smoothstep(z,-.52,-.46)*(1-T.MathUtils.smoothstep(z,.405,.455))
+   v.x+=(v.x/scale-v.x)*blend;v.y+=((v.y-y)/scale+y-v.y)*blend
+  }else if(z>=.455)normal.set(v.x,v.y-.04,z-.32).normalize()
+  return normal
+ }
+ for(let j=0;j<=rows;j++){
+  const u=j/rows,center=curve.getPointAt(u),axis=curve.getTangentAt(u)
+  const normal=fit(center),width=new T.Vector3().crossVectors(axis,normal).normalize()
+  if(j===rows&&center.z<-.54)width.set(0,Math.sign(width.y),0)
+  const lift=over?.005*Math.exp(-(((center.z+.025)/.058)**2)):0
+  for(let k=0;k<profile.length;k++){
+   const [side,pad]=profile[k]
+   const v=center.clone().addScaledVector(width,side*halfWidth)
+   const out=fit(v)
+   v.addScaledVector(out,.012+pad+lift-.005*Math.exp(-((v.z+.025)**2)*70))
+   pos.push(v.x,v.y,v.z);uv.push((side+1)/2,u*length/(2*halfWidth))
+   const a=j*profile.length+k,b=a+profile.length
+   if(j<rows&&k<profile.length-1)indices.push(a,a+1,b,a+1,b+1,b)
+  }
  }
  const geo=new T.BufferGeometry()
  geo.setIndex(indices);geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
  geo.computeVertexNormals()
- if(!webbing.has(color))webbing.set(color,new T.MeshLambertMaterial({color,side:T.DoubleSide,emissive:new T.Color(color).multiplyScalar(.19)}))
- parent.add(new T.Mesh(geo,webbing.get(color)))
+ parent.add(new T.Mesh(geo,webbing))
 }
 // Layer short tapered guard hairs over the saddle, ruff, haunches and brush.
 const hairMaterial=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
@@ -953,10 +990,15 @@ for(let i=0;i<6;i++){
  for(let a of [-1,1]){
  // Padded X-back webs converge at the tug loop above the base of the tail.
 
- ribbon(body,[[a*.195,.081,-.35],[a*.175,.055,-.435],[a*.138,.004,-.505],[a*.081,-.021,-.541],[0,-.037,-.555]],i<2?0xaa381e:0x34495b)
- const web=[[a*.196,-.012,-.355],[a*.196,.103,-.278],[a*.153,.163,-.192],[a*.087,.209,-.105],[0,.224,-.025],[-a*.083,.193,.077],[-a*.145,.119,.193],[-a*.16,.115,.30],[-a*.117,.122,.403],[0,.104,.47]]
- ribbon(body,web.map(([x,y,z])=>[x*stock,y,z]),i<2?0xbb4228:i<4?0x285765:0xc55731)
- ribbon(body,[[a*.194,.046,-.272],[a*.174,.19,-.321],[a*.105,.274,-.34],[0,.309,-.365]],0x572829)
+ const junction=[a*.194,.064,-.348]
+ ribbon(body,[junction,[a*.175,.055,-.435],[a*.127,.014,-.505],[a*.074,-.001,-.543],[0,-.008,-.557]],rib,.029)
+ const web=[junction,[a*.196,.103,-.278],[a*.153,.163,-.192],[a*.087,.209,-.105],[0,.224,-.025],[-a*.083,.193,.077],[-a*.145,.119,.193],[-a*.16,.115,.30],[-a*.117,.122,.403],[0,.104,.47]]
+ ribbon(body,web,rib,.023,a>0)
+ ribbon(body,[junction,[a*.174,.19,-.321],[a*.105,.274,-.34],[0,.309,-.365]],rib,.027)
+ // Rounded, reinforced junction where the breast band takes the load.
+ const tab=part(body,0x1a1c22,a*(.191*stock+.014),.065,-.348,.023,.084,.093,ball)
+ tab.rotation.y=-a*.12
+ part(body,0x92836d,a*(.191*stock+.025),.065,-.348,.007,.014,.014,ball)
  for(let z of [-.31,.31]){
  const {leg,shin,paw,foot}=canineLeg(body,a,z,fur)
  let contact=new T.Mesh(shadowPlane,new T.MeshBasicMaterial({map:soft,color:0x364461,transparent:true,depthWrite:false,opacity:.64}))
