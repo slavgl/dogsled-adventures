@@ -2440,6 +2440,7 @@ function frame(now){
  body.rotation.x-=bow*.15
  head.rotation.x-=bow*.14
  tail.rotation.x-=bow*.32
+ winterLife.react(dog,i,angle,lateralX,lateralD,stepDt)
  if(dt&&shake>.36)scatterPowder(root.position.x,root.position.y+.64,root.position.z,.21,2,.84)
  // Diagonal trot becomes a staggered lope. Stance travels at ground speed.
  for(let {leg,shin,paw,foot,contact,a,z} of legs){

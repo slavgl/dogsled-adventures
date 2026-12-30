@@ -129,8 +129,9 @@ function updateLight(dt,x,s,yaw){
  // Gradual changes in visibility keep crossing a shoreline from pulling
  // the fog back and forth on every small change of surface.
  const settle=1-Math.exp(-dt*1.24)
- scene.fog.near+=(29+11*lakeView-scene.fog.near)*settle
- scene.fog.far+=(157+8*lakeView-scene.fog.far)*settle
+ const drift=typeof winterLife==="undefined"?0:winterLife.drift
+ scene.fog.near+=((29+11*lakeView)*(1-.91*drift)-scene.fog.near)*settle
+ scene.fog.far+=((157+8*lakeView)*(1-.79*drift)-scene.fog.far)*settle
  sun.color.copy(amberLight).lerp(highSun,noon.value).lerp(moonlight,u)
  sun.intensity=3.12-1.8*u-.55*noon.value-2.1*u*(1-u)
  torchPos.value.set(x,1.5+surfaceHeight(x,s),-s)

@@ -705,7 +705,7 @@ const winterPost=(()=>{
  }
  function save(track=null){
   checkpoint=track
-  try{localStorage.setItem(key,JSON.stringify({step,west,rounds,track,district:2}))}catch{}
+  try{localStorage.setItem(key,JSON.stringify({step,west,rounds,track,cleared:track?cleared:0,district:2}))}catch{}
  }
  function saveTrip(){
   if(!active||dialog||time<3||!trail.length)return
@@ -723,39 +723,68 @@ const winterPost=(()=>{
   return winterWays.find(w=>w.i===Math.min(a,b)&&w.j===Math.max(a,b))
  }
  function formatDist(n){return n>=1000?(n/1000).toFixed(2)+' km':Math.ceil(n)+' m'}
- const stakes=[]
- if(renderer.isWebGLRenderer)for(let k=0;k<20;k++){
-  const g=group(scene)
-  part(g,stock,0,.61,0,.088,1.58,.088,pole)
-  part(g,0xe64519,0,1.18,0,.105,.45,.105,pole)
-  part(g,snow,0,1.22,0,.108,.061,.108,pole)
-  part(g,snow,0,1.425,0,.14,.081,.14,ball)
-  batchParts(g);g.visible=false;stakes.push(g)
+ // A crossing is a sequence of map-only gates. Interpolate by trail
+ // distance so reversed deliveries present the same gates in reverse.
+ const radius=49
+ let cleared=0,lastRing=-10,paintedAt=-1
+ function gates(){
+  const way=postalWay()
+  if(!way.gates){
+   const n=Math.max(2,Math.round(way.metres/480))
+   way.gates=Array.from({length:n},(_,i)=>{
+    const at=(i+1)*way.metres/(n+1),f=way.segments.find(q=>q.start+q.l>=at)
+    return {X:f.X+f.u*(at-f.start),D:f.D+f.v*(at-f.start)}
+   })
+   way.reverseGates=way.gates.slice().reverse()
+  }
+  return origin()===way.i?way.gates:way.reverseGates
  }
- function guide(){
-  const way=postalWay(),forward=way.i===origin()
-  let least=Infinity,index=0,progress=0
-  for(const [i,f] of way.segments.entries()){
-   const X=x-f.X,D=s-f.D,h=Math.min(f.l,Math.max(0,X*f.u+D*f.v))
-   const away=(X-h*f.u)**2+(D-h*f.v)**2
-   if(away<least){least=away;index=i;progress=f.start+h}
-  }
-  let used=0
-  if(least<22000)for(let i=Math.max(2,index-7);i<=Math.min(index+7,way.segments.length-2);i++){
-   const f=way.segments[i]
-   for(const side of [-1,1]){
-    const X=f.X+f.v*5.6*side,D=f.D-f.u*5.6*side
-    if(Math.hypot(X-x,D-s)>114||yardDistance(X,D)<43||used>=stakes.length)continue
-    const o=stakes[used++];o.visible=true
-    o.position.set(X,surfaceHeight(X,D),-D)
+ function ring(c,u,v,r,label,done,next){
+  c.beginPath();c.arc(u,v,r,0,2*PI)
+  c.fillStyle=done?'#387369':next?'#ffbc53':'#364f60'
+  c.fill();c.strokeStyle=next?'#743815':'#fff2c7';c.lineWidth=1.1;c.stroke()
+  c.font='bold 10px system-ui';c.textAlign='center';c.fillStyle=next?'#412319':'#fff5d0'
+  c.fillText(done?'✓':label,u,v+3.5)
+ }
+ const tiles=new Map()
+ function miniChart(route){
+  const c=mini.getContext('2d'),zoom=.193
+  c.setTransform(2,0,0,2,0,0)
+  c.fillStyle='#e8d9b6';c.fillRect(0,0,96,96)
+  // Cache relief by world grid cell. Only newly exposed edges need sampling.
+  if(tiles.size>2600)tiles.clear()
+  for(let i=Math.floor(x/20)-13;i<=Math.floor(x/20)+13;i++)
+   for(let j=Math.floor(s/20)-13;j<=Math.floor(s/20)+13;j++){
+    const u=48+(i*20-x)*zoom,w=48+(s-j*20)*zoom
+    if((u-48)**2+(w-48)**2>2704)continue
+    const key=i+65536*j
+    if(!tiles.has(key)){
+     const X=i*20,D=j*20,h=landHeight(X,D)
+     tiles.set(key,lakeMargin(X,D)<1?0:h>16?1:terrainRandom(i,j,6)>.67&&yardDistance(X,D)>42?2:3)
+    }
+    const f=tiles.get(key)
+    if(f<2){c.fillStyle=f?'#c8b797':'#7aafb8';c.fillRect(u-2.1,w-2.1,4.3,4.3)}
+    if(f===2){c.fillStyle='#788d78';c.beginPath();c.moveTo(u,w-1.9);c.lineTo(u-1.5,w+1.5);c.lineTo(u+1.5,w+1.5);c.fill()}
    }
+  c.lineWidth=1.7;c.strokeStyle='#984225';c.beginPath()
+  for(const [X,D] of valley.journal.slice(-230))c.lineTo(48+(X-x)*zoom,48+(s-D)*zoom)
+  c.stroke()
+  const q=route[cleared]||target(),dx=(q.X-x)*zoom,dy=(s-q.D)*zoom
+  const limit=Math.max(1,Math.hypot(dx,dy)/37),a=48+dx/limit,b=48+dy/limit
+  if(limit===1){
+   c.beginPath();c.arc(a,b,zoom*(route[cleared]?radius:19.5),0,2*PI)
+   c.fillStyle='#f49e2066';c.fill();c.strokeStyle='#9c461d';c.lineWidth=1.4;c.stroke()
+   if(Math.hypot(dx,dy)>14)ring(c,a,b,6,route[cleared]?cleared+1:'⌂',false,true)
+  }else ring(c,a,b,8,route[cleared]?cleared+1:'⌂',false,true)
+  c.save();c.translate(48,48);c.rotate(heading)
+  c.beginPath();c.moveTo(0,-8);c.lineTo(5.7,6);c.lineTo(0,3.8);c.lineTo(-5.7,6);c.closePath()
+  c.strokeStyle='#fff8dc';c.lineWidth=2.4;c.stroke();c.fillStyle='#a02e18';c.fill();c.restore()
+  if(time-lastRing<1.2){
+   c.beginPath();c.arc(48,48,9+(time-lastRing)*31,0,2*PI);c.strokeStyle='#367669';c.lineWidth=2;c.stroke()
   }
-  for(;used<stakes.length;used++)stakes[used].visible=false
-  const ahead=progress+(forward?1:-1)*Math.min(40,17+v*1.15)
-  const seg=way.segments.find(f=>ahead<=f.start+f.l)
-  const aim=seg&&ahead>0?{X:seg.X+seg.u*(ahead-seg.start),D:seg.D+seg.v*(ahead-seg.start)}:target()
-  return {aim,remaining:(forward?way.metres-progress:progress)+Math.sqrt(least)}
-
+  if(b>19||abs(a-48)>10){
+   c.fillStyle='#173749';c.font='bold 10px Georgia';c.textAlign='center';c.fillText('N',48,12)
+  }
  }
  // Once the five lights are lit the bag continues to circulate.
  const after=[
@@ -771,6 +800,7 @@ const winterPost=(()=>{
    step=save.step;west=!!save.west;rounds=save.rounds||0
    if(save.track?.length===105&&save.track.every(f=>[f.x,f.d,f.a,f.length].every(Number.isFinite)))checkpoint=save.district===2?save.track:relocate(save.track)
   }
+  if(checkpoint)cleared=Math.min(gates().length,Math.max(0,save.cleared|0))
  }catch{}
  function letters(){
   const a=[1,'Medicine tin','The lake froze before the last ferry got through. Anya’s clinic is down to its last tin. Take this one to the island.','Good. Now I can close the clinic for supper. Wait. You’re going back out? I have two things that can’t stay here.']
@@ -784,12 +814,12 @@ const winterPost=(()=>{
  function origin(){return step===5?(rounds?after[(rounds-1)%5][0]:0):step?letters()[step-1][0]:0}
  function target(){return towns[job()[0]]}
  function distance(t){return Math.hypot(x-t.X,s-t.D)}
- function atDoor(){return distance(target())<=19.5&&v<.15&&!retreat}
+ function atDoor(){return cleared===gates().length&&distance(target())<=19.5&&v<.15&&!retreat}
  const css=document.createElement('style')
  css.textContent=`
- #postHud{position:fixed;z-index:4;top:78px;left:50%;transform:translateX(-50%);width:min(53vw,225px);padding:8px 5px;background:#102335e8;border-radius:20px;font:600 12px system-ui;display:grid;grid-template-columns:31px auto;align-items:center;text-align:left;line-height:1.3}
+ #postHud{position:fixed;z-index:4;top:78px;left:50%;transform:translateX(-50%);width:min(53vw,225px);padding:3px 6px 3px 3px;background:#102335ed;border-radius:45px 18px 18px 45px;font:600 12px system-ui;display:grid;grid-template-columns:clamp(65px,19vw,83px) auto;gap:6px;align-items:center;text-align:left;line-height:1.3}
  #postHud span{display:block;font:600 11px system-ui;color:#ffe1ab}
- #postHud svg{width:23px;height:23px;justify-self:center;fill:#ffda90;stroke:#9e572e}
+ #postHud canvas{width:100%;height:auto;border-radius:50%;box-shadow:0 0 0 1px #ffdf9e}
  #postHud.arrived{background:#933619;border-color:#ffc978}
  #postal{position:fixed;inset:0;background:#0b172955;display:grid;align-items:safe center;justify-items:center;z-index:18;overflow-y:auto;overscroll-behavior:contain;padding:15px 0 max(15px,env(safe-area-inset-bottom));backdrop-filter:blur(3px)}
  #postal,#postal *{touch-action:pan-y}
@@ -810,15 +840,15 @@ const winterPost=(()=>{
  #postCard .stamps b{flex:1;height:5px;background:#c9b692;border-radius:6px}
  #postCard .stamps b.done{background:#be512e}
  body.inPost header,body.inPost section,body.inPost footer,body.inPost>button,body.inPost #views{visibility:hidden}
- @media(max-height:520px){#postHud{top:55px;width:195px}}
+ @media(max-height:520px){#postHud{top:52px;width:195px;grid-template-columns:56px auto}}
  `
  document.head.append(css)
  const box=document.createElement('div'),hud=document.createElement('button')
  box.id='postal';box.hidden=hud.hidden=true;hud.id='postHud';hud.setAttribute('aria-label','Open postal chart')
  box.setAttribute('role','dialog');box.setAttribute('aria-modal','true')
- hud.innerHTML='<svg viewBox="0 0 24 24"><path d="M12 2 21 21 12 17 3 21Z"/></svg><div><strong></strong><span></span></div>'
+ hud.innerHTML='<canvas width="192" height="192" aria-hidden="true"></canvas><div><strong></strong><span></span></div>'
  document.body.append(hud,box)
- const arrow=hud.firstChild,goal=hud.querySelector('strong'),line=hud.querySelector('span')
+ const mini=hud.firstChild,goal=hud.querySelector('strong'),line=hud.querySelector('span')
  const region=$('#stamp + div small'),roam=$('#roam')
  function flatPortrait(i){
   const cloth=['#a13e2d','#24736d','#356181','#b46a29','#5c4367'][i]
@@ -957,7 +987,8 @@ const winterPost=(()=>{
    trail=checkpoint.map(f=>({...f}))
    x=trail[30].x;s=trail[30].d;heading=trail.at(-1).a;viewYaw=trail[30].a
    streamTerrain(x,s);pushTime=0;launch=false;stopped=true
-  }else save()
+  }else {cleared=0;save()}
+  lastRing=-10;paintedAt=-1
   $('#restart').textContent='Back to post'
   roam.textContent='Free roam'
   $('h1').textContent='The Fifth Light'
@@ -974,12 +1005,12 @@ const winterPost=(()=>{
   if(step)return dispatch(true)
   show('The Fifth Light',person(0)+
    '<p>“My husband used to steer the last ferry home by five lights. One in each village. The ferry’s gone now, and last night I counted just four.”</p>'+
-   '<div class="note">Vera packs a tin of medicine for Anya’s island clinic. Steer between the red poles and brake at the village.<br>Gull Isle · '+formatDist(postalWay().metres)+' · about '+Math.round(postalWay().metres/690)+' min</div>',
+   '<div class="note">Vera packs a tin of medicine for Anya’s island clinic. Visit both numbered checkpoints in order, then brake at the clinic. Choose your own way between them.<br>Gull Isle · '+formatDist(postalWay().metres)+' · about '+Math.round(postalWay().metres/690)+' min</div>',
    [['Take the medicine →',launchPost],['See the five villages',()=>atlas(intro)],['Back',close]])
  }
  function dispatch(resume=false){
   const id=origin(),to=target(),from=towns[id]
-  show(job()[1],person(id)+'<p>“'+job()[2]+'”</p><div class="note">'+from.name+' → '+to.name+' · '+formatDist(postalWay().metres)+' · about '+Math.round(postalWay().metres/690)+' min<br>Brake near '+to.name+' and tap the delivery button.</div>',
+  show(job()[1],person(id)+'<p>“'+job()[2]+'”</p><div class="note">'+from.name+' → '+to.name+' · '+formatDist(postalWay().metres)+' · about '+Math.round(postalWay().metres/690)+' min<br>Clear all '+gates().length+' checkpoints in order. Brake near '+to.name+' and tap the delivery button.</div>',
     [[(resume?'Resume from '+from.name:'Set out for '+to.name)+' →',launchPost],['See route map',()=>atlas(()=>dispatch(resume))],...(resume?[['Back',close]]:[])])
  }
  function handoff(){
@@ -988,7 +1019,7 @@ const winterPost=(()=>{
   const next=()=>{
    if(step===5)rounds++
    else step++
-   save()
+   cleared=0;save()
    if(step===4)return raiseLamp()
    if(step===5&&rounds===0)return finale()
    dispatch()
@@ -1009,7 +1040,7 @@ const winterPost=(()=>{
  function atlas(back){
   const t=target(),inRun=active&&!dialog&&mode==='running'
   const from=inRun?{X:x,D:s}:towns[origin()]
-  show('Echo Lake', '<canvas width="600" height="568" aria-label="Postal chart of Echo Lake"></canvas><p class="note">The gold trail and red poles lead to '+t.name+'. The red arrow marks your team. You can leave the trail at any time.</p>',[[inRun?'Back to the sled':'Back to the letter',back]])
+  show('Echo Lake', '<canvas width="600" height="568" aria-label="Postal chart of Echo Lake"></canvas><p class="note">Enter each numbered circle in order, then deliver to '+t.name+'. Gold marks your next stop. The red arrow is your team.</p>',[[inRun?'Back to the sled':'Back to the letter',back]])
   const c=box.querySelector('canvas').getContext('2d')
   c.scale(2,2)
   const scale=Math.min(.106,125/Math.max(1,abs(from.X-307.2)),109/Math.max(1,abs(from.D-1020)))
@@ -1048,12 +1079,6 @@ const winterPost=(()=>{
      }
     }
    }
-   for(const route of winterWays){
-    g.beginPath();g.strokeStyle='#785b437a';g.setLineDash([2,3]);g.lineWidth=1
-    for(const q of route.points)g.lineTo(...pt(q.X,q.D))
-    g.stroke()
-   }
-   g.setLineDash([])
    const center=pt(towns[1].X,towns[1].D)
    g.fillStyle='#8ab2b7';g.beginPath();g.ellipse(...center,10,14,.4,0,2*PI);g.fill()
    g.lineWidth=1;g.strokeStyle='#ac8856';g.strokeRect(4,4,292,276)
@@ -1066,12 +1091,10 @@ const winterPost=(()=>{
    for(const [X,D] of valley.journal)c.lineTo(...pt(X,D))
    c.stroke()
   }
-  c.beginPath()
-  for(const q of postalWay().points)c.lineTo(...pt(q.X,q.D))
-  c.strokeStyle='#194058';c.lineWidth=4.8;c.stroke()
-  c.lineWidth=2.6;c.strokeStyle='#ffcb61';c.stroke()
+  const route=gates()
+  route.forEach((q,i)=>ring(c,...pt(q.X,q.D),8,i+1,i<cleared,i===cleared))
   c.fillStyle='#123447';c.fillRect(209,257,84,21);c.fillStyle='#fff1cf'
-  c.font='bold 11px system-ui';c.fillText('300 m',215,271);c.fillRect(254,266,scale*300,2)
+  c.textAlign='left';c.font='bold 11px system-ui';c.fillText('300 m',215,271);c.fillRect(254,266,scale*300,2)
   c.textAlign='center';c.font='bold 12px system-ui'
   c.fillStyle='#163a48';c.fillText('N ↑',21,21)
   for(const [i,q] of towns.entries()){
@@ -1081,7 +1104,7 @@ const winterPost=(()=>{
    c.beginPath();c.roundRect(left,top,bw,20,6);c.fill()
    c.beginPath();c.arc(px,py,7,0,7);c.fill()
    c.fillStyle='#fff2d1';c.fillText(q.name,left+35,top+14)
-   c.fillStyle=q===t?'#ffcb57':'#f8ecd6';c.fillRect(px-3,py-3,6,6)
+   c.fillStyle=q===t&&cleared===route.length?'#ffcb57':'#f8ecd6';c.fillRect(px-3,py-3,6,6)
   }
   c.translate(u,w);c.rotate(inRun?heading:Math.atan2(t.X-from.X,t.D-from.D))
   c.beginPath();c.moveTo(0,-10);c.lineTo(7,8);c.lineTo(0,5);c.lineTo(-7,8);c.closePath()
@@ -1157,19 +1180,29 @@ const winterPost=(()=>{
   let nearby=towns.findIndex(t=>distance(t)<20)
   if(nearby>=0)region.textContent='Echo Lake · '+towns[nearby].name
   else if(active&&region.textContent.endsWith('Free roam'))region.textContent='Echo Lake · Winter post'
-  if(!active){for(const stake of stakes)stake.visible=false;return}
+  if(!active)return
   if(mode==='running'&&!dialog&&time-lastSave>9)saveTrip()
   const to=target(),d=distance(to),ready=atDoor()
-  if(!hud.hidden){
-   const {aim,remaining}=guide()
-   goal.textContent=ready?'Deliver to '+to.person:to.name+' · '+formatDist(d<50?d:remaining)
-   line.textContent=ready?'Tap to hand over':d<19.5?'Hold Brake to deliver':job()[1]
-   arrow.style.transform='rotate('+(Math.atan2(aim.X-x,aim.D-s)-heading)+'rad)'
+  if(mode==='running'&&!dialog){
+   const route=gates()
+   if(route[cleared]&&distance(route[cleared])<=radius){
+    cleared++;lastRing=time;saveTrip()
+    messageOnTrail('✓ Checkpoint '+cleared+' / '+route.length+(cleared===route.length?' · Head to '+to.name:''),2.2)
+    if(!muted)postSound(1)
+   }
+   if(hud.hidden)return
+   const next=route[cleared]
+   if(time-paintedAt>.087||time<paintedAt||time===lastRing){
+    miniChart(route);paintedAt=time
+   }
+   goal.textContent=next?'Checkpoint '+(cleared+1)+' / '+route.length:ready?'Deliver to '+to.person:to.name+' · '+formatDist(d)
+   line.textContent=next?formatDist(distance(next))+' · '+to.name:ready?'Tap to hand over':d<19.5?'Hold Brake to deliver':job()[1]
    hud.classList.toggle('arrived',ready)
    hud.setAttribute('aria-label',ready?'Deliver to '+to.person:'Open postal chart for '+to.name)
-   if(d<19.5)$('#cue').textContent=ready?'Tap the delivery above':'Hold Brake to stop'
+   if(next&&d<32)$('#cue').textContent='Clear checkpoint '+(cleared+1)+' first'
+   else if(d<19.5)$('#cue').textContent=ready?'Tap the delivery above':'Hold Brake to stop'
    else if(d<32&&v>4)$('#cue').textContent='Approaching '+to.name+' · Brake'
-   else if(time-treeStop>2&&time<4)$('#cue').textContent='Follow the arrow · Tap for map'
+   else if(time-treeStop>2&&time<4)$('#cue').textContent='Enter the gold circle · Tap for map'
   }
  }
  return {update,cameraShot}

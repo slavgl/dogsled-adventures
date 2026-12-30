@@ -479,12 +479,12 @@ function forestMotion(e,dt,now){
 }
 let sightings=[],nextAnimal=0,previousKind=''
 function resetSightings(){
- nextAnimal=95+Math.random()*125
+ winterLife.reset();nextAnimal=65+Math.random()*94
 }
 function nextSpecies(){
- if(!sightings.length)sightings=['fox','fox','hare','hare','hare','moose','bear']
+ if(!sightings.length)sightings=['fox','hare','hare','moose','bear','owl','grouse','wolves','post','camp','tracks','squall']
  const options=sightings.filter(k=>k!==previousKind)
- const kind=options.length?options[Math.floor(Math.random()*options.length)]:'fox'
+ const kind=options.length?options[Math.floor(Math.random()*options.length)]:(previousKind==='fox'?'hare':'fox')
  if(sightings.includes(kind))sightings.splice(sightings.indexOf(kind),1)
  return kind
 }
@@ -493,31 +493,38 @@ function visit(dt,now){
  if(mode==='running'){
   sinceAnimal+=v*dt
   if(sinceAnimal>nextAnimal&&!encounters.length){
-   const kind=nextSpecies(),large=kind==='moose'||kind==='bear'
-   const event=clearing(large,69+Math.random()*10)
+   const ice=winterLife.iceVisit(previousKind)
+   const kind=ice?.kind||nextSpecies(),large=kind==='moose'||kind==='bear'
+   const event=ice||(large||kind==='fox'||kind==='hare'?clearing(large,69+Math.random()*10):winterLife.place(kind))
    if(event){
     event.kind=kind;event.age=0;encounters.push(event);encounterNumber++
-    previousKind=kind;sinceAnimal=0;nextAnimal=175+Math.random()*186
+    previousKind=kind;sinceAnimal=0;nextAnimal=158+Math.random()*144
    }else {sightings.push(kind);nextAnimal=sinceAnimal+23}
   }
  }
+ winterLife.begin()
  const front=trail.at(-1)
  for(const e of encounters){
   const {X,D,a,moose,sign,kind}=e
   const range=Math.hypot(X-x,D-s)
   if(range>128){e.expired=true;continue}
   e.age+=dt
+  if(e.special){winterLife.update(e,dt,now,range);continue}
   const presence=forestCast[kind]?.presence||(moose?bullPresence:foxPresence)
   presence.value=T.MathUtils.smoothstep(e.age,0,1.65)*(1-T.MathUtils.smoothstep(range,87,127))
   const dist=Math.hypot(X-front.x,D-front.d)
   if(e.t<0&&dist<(moose?20:Math.max(11,v*1.57)))e.t=0
   if(e.t>=0)e.t+=dt
-  if(forestCast[kind]){forestMotion(e,dt,now);continue}
+  const target=forestCast[kind]?.root||bull
+  if(forestCast[kind]){
+   forestMotion(e,dt,now);winterLife.notice(e,target.position);continue
+  }
   if(!moose){
    foxHome.visible=true
    foxHome.position.set(X,0,-D);foxHome.rotation.y=-a
    crossing=e.t
    animateFox(now,e)
+   winterLife.notice(e,foxHome.localToWorld(fox.position.clone()))
    continue
   }
   bull.visible=true
@@ -530,6 +537,7 @@ function visit(dt,now){
   const bob=.024*walk*cos(beat*2)+.009*sin(now*2.2)
   bull.position.set(px,surfaceHeight(px,pd)+bob-.049,-pd)
   bull.rotation.set(0,-a,tilt,'YXZ')
+  winterLife.notice(e,bull.position)
   mooseShade.position.y=.084-bob
   const attention=1-ramp(dist,16,35)
   neck.rotation.z=.42*(1-attention)+.052*sin(now*1.91)+.061*walk*cos(beat-.4)
@@ -639,6 +647,7 @@ function weather(dt,now){
  const lakeWind=Math.max(T.MathUtils.smoothstep(surfaceHeight(x,s),16,42),1-T.MathUtils.smoothstep(lakeMargin(x,s),.95,1.65))
  const breeze=.5+.5*sin(now*.78+sin(now*.421))
  gust.value=(ridgeRun?.62+.59*breeze:(.19+.7*lakeWind+.19*(1-cos(s*.057)))*breeze)
+ gust.value+=winterLife.drift*1.2
  windShift.value+=dt*gust.value*2.37
  for(let i=0;i<spindrift.length;i++){
   const mist=spindrift[i],period=3.3+i%4*.58
@@ -1440,7 +1449,7 @@ function makeValley(){
    if(!last||Math.hypot(x-last[0],s-last[1])>1.5)journal.push([x,s])
    if(journal.length>6000)journal.splice(0,1000)
    if(!panel.hidden)drawMap()
-   $('#cue').textContent=retreat>0?'Backing up · Hold Haw or Gee':time-treeStop<2?'Hold Haw or Gee to walk around':stopped?'Hike to go · Haw or Gee to turn':''
+   $('#cue').textContent=retreat>0?'Backing up · Hold Haw or Gee':time-treeStop<2?'Hold Haw or Gee to walk around':time<expires&&feedback?feedback:stopped?'Hike to go · Haw or Gee to turn':''
   }
   if(region)region.textContent='Echo Lake · '+regionName()
   routeLabel.textContent='Distance'
