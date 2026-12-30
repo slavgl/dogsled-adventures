@@ -2616,6 +2616,11 @@ function frame(now){
    camera.lookAt(pivot)
   }
  }
+ if(mode==='ready'&&!teamView&&!angleMode&&!freeLook&&!framing){
+  camera.position.set(-7.4,2.38,5.44)
+  camera.lookAt(1.82,1.07,-4.02)
+ }
+ winterPost.cameraShot(cameraDt)
  const sideAngle=abs(Math.atan2(sin(smooth.yaw),cos(smooth.yaw)))
  for(const dog of dogs){
   const faceVisible=angleMode===2||teamView||sideAngle>.38||abs(dog.head.rotation.y)>.41||abs(dog.root.rotation.y+camA)>.43

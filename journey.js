@@ -34,7 +34,7 @@ snapBtn.onclick=()=>{
  viewport.toBlob(blob=>{
   if(!blob)return
   const a=document.createElement('a')
-  a.href=URL.createObjectURL(blob);a.download='Yukon-'+skyMode+'-'+Date.now()+'.jpg'
+  a.href=URL.createObjectURL(blob);a.download='Lake-Zvon-'+skyMode+'-'+Date.now()+'.jpg'
   document.body.append(a);a.click();a.remove()
   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
   snapBtn.textContent='Photo taken ✓'
@@ -157,7 +157,7 @@ function updateJourney(dt){
   }
  }
  deliveryBtn.hidden=true;activePost=null
- if(freeRoam){valley.update(dt);return}
+ if(freeRoam){valley.update(dt);winterPost.update(dt);return}
  if(mode!=='running')return
  const next=posts.find(p=>!p.sent&&p.d-s<46&&p.d-s>=-4)
  const hit=lastPost&&elapsed<2.8
@@ -1301,6 +1301,13 @@ function makeValley(){
    ctx.fillStyle=gold;ctx.beginPath();ctx.moveTo(0,-16);ctx.lineTo(-4,-10);ctx.lineTo(4,-10);ctx.fill()
   }
   ctx.restore()
+  for(const town of settlements.slice(1)){
+   const [X,Y]=pos(town.X,town.D)
+   ctx.fillStyle=ink;ctx.beginPath();ctx.arc(X,Y,7,0,7);ctx.fill()
+   ctx.fillStyle=gold;ctx.fillRect(X-3,Y-3,6,6)
+   ctx.fillStyle=ink;ctx.fillRect(X-32,Y+8,64,16)
+   label(town.name,X,Y+20,'center',11,cream)
+  }
   ctx.save();ctx.translate(150,160);ctx.rotate(heading)
   ctx.beginPath();ctx.moveTo(0,-12);ctx.lineTo(8,9);ctx.lineTo(0,5);ctx.lineTo(-8,9);ctx.closePath()
   ctx.strokeStyle=ink;ctx.lineWidth=5;ctx.stroke()
@@ -1329,7 +1336,7 @@ function makeValley(){
    if(!panel.hidden)drawMap()
    $('#cue').textContent=retreat>0?'Backing up · Hold Haw or Gee':time-treeStop<2?'Hold Haw or Gee to walk around':stopped?'Hike to go · Haw or Gee to turn':''
   }
-  if(region)region.textContent='Yukon · '+regionName()
+  if(region)region.textContent='Lake Zvon · '+regionName()
   routeLabel.textContent='Distance'
   $('#meters').textContent=mileage>=1000?(mileage/1000).toFixed(2)+' km':Math.floor(mileage)+' m'
  }
@@ -1347,8 +1354,7 @@ function makeValley(){
   c.translate(x,-s);c.rotate(heading)
   c.fillStyle='#173657';c.beginPath();c.moveTo(0,-9);c.lineTo(2,1);c.lineTo(-2,1);c.fill();c.restore()
  }
- return {reset,update,flatView}
+ return {reset,update,flatView,openMap,journal}
 }
 
 const valley=makeValley()
-requestAnimationFrame(frame)

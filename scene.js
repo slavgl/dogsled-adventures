@@ -1,5 +1,5 @@
 const routeParams=new URLSearchParams(location.hash.includes('route=')?location.hash.slice(1):location.search)
-// Keep older saved links in the open valley while story modes are parked.
+// Both the postal route and free exploration use the open valley.
 const routeID='roam',freeRoam=true,ridgeRun=false,lakeRun=false
 const routeTitle='Dogsled Adventures'
 const skyClock={value:0}
@@ -1022,9 +1022,38 @@ function drainage(X,D){
  const lift=26*ramp(t,163,321)*(1-ramp(t,323,396))
  return {axis,width,offset,edge,gorge,lift,t,water}
 }
+// The post yards are world coordinates shared by the landscape, collision
+// geometry, route chart and the people who live here. Positive D is north.
+const settlements=[
+ {name:'Sosnovka',ru:'Сосновка',X:0,D:0,person:'Vera',trade:'Postmistress',color:0x933c28},
+ {name:'Ostrov',ru:'Остров',X:38,D:144,person:'Anya',trade:'Island nurse',color:0x28716c},
+ {name:'Beryozki',ru:'Берёзки',X:-102,D:214,person:'Lev',trade:'Boatbuilder',color:0x416783},
+ {name:'Klyuchi',ru:'Ключи',X:145,D:189,person:'Galina',trade:'Glassworker',color:0xb26724},
+ {name:'Zvonki',ru:'Звонки',X:-29,D:258,person:'Misha',trade:'Bell keeper',color:0x68466b}
+]
+function yardDistance(X,D){
+ if(X< -140||X>183||D< -38||D>296)return 100
+ let d=10000
+ for(const town of settlements){
+  const dx=town.X-X,dd=town.D-D
+  d=Math.min(d,dx*dx+dd*dd)
+ }
+ return Math.sqrt(d)
+}
+// Leave space to turn the seven-metre team around in each post yard.
+function postRoad(X,D){
+ if(yardDistance(X,D)<21)return true
+ if(abs(X)>180||D<0||D>285)return false
+ for(const [i,j] of [[0,1],[0,4],[1,2],[1,3],[2,3],[2,4],[3,4],[0,2],[1,4],[0,3]]){
+  const a=settlements[i],b=settlements[j],dx=b.X-a.X,dd=b.D-a.D
+  const u=((X-a.X)*dx+(D-a.D)*dd)/(dx*dx+dd*dd)
+  if(u>0&&u<1&&(X-a.X-u*dx)**2+(D-a.D-u*dd)**2<18)return true
+ }
+ return false
+}
 function lakeMargin(X,D,flow=drainage(X,D)){
  const basin=basinMargin(X,D)
- return flow?Math.min(basin,flow.water):basin
+ return Math.max(flow?Math.min(basin,flow.water):basin,1+(17-yardDistance(X,D))/36)
 }
 // The high divide runs between the basins. Lower saddles offset by
 // longitude let the team traverse it without climbing the summit faces.
@@ -1103,9 +1132,10 @@ function landHeight(X,D,margin,flow=drainage(X,D)){
  const powder=banked*(.65+.62*drift)*smooth(margin,1,1.33)*smooth(radius,6,16)
  const base=uplandHeight(X,D,flow)+(land*(.085+.915*smooth(radius,32,151))+bank)*smooth(radius,7,25)
  const trail=traverseWeight(X,D)*smooth(margin,1.02,1.39)
- if(!trail)return base+powder
  const saddle=43*smooth(X,131,278)+.019*abs(D-eastSaddle(X))
- return base+(saddle-base)*trail+powder
+ const natural=base+(saddle-base)*trail+powder
+ const yard=yardDistance(X,D)
+ return natural+(.22+.08*drift-natural)*(1-smooth(yard,14,26))*smooth(radius,1,6)
 }
 function worldSurface(X,D){
  const i=Math.floor(X),j=Math.floor(D),u=X-i,v=D-j
@@ -2270,6 +2300,7 @@ function terrainTile(tx,td){
  for(let i=0;i<13;i++){
   const pick=k=>terrainRandom(tx,td,1720+i*19+k)
   const X=x0+pick(0)*N,D=d0+pick(1)*N
+  if(postRoad(X,D))continue
   if(glacierMask(drainage(X,D))>.12||traverseWeight(X,D)>.46)continue
   const outcrop=landNoise(X,D,48,72)+.21*smoothEdge(passHeight(X,D),3,8)+.12*smoothEdge(divideHeight(X,D),24,59)
   if(outcrop<.43+.31*pick(2)||lakeMargin(X,D)<1.19||Math.hypot(X,D+5)<21||abs(X)<6&&abs(D)<66)continue
@@ -2285,6 +2316,7 @@ function terrainTile(tx,td){
  for(let i=0;i<60;i++){
   const pick=k=>terrainRandom(tx,td,i*11+91+k)
   const X=x0+N*pick(0),D=d0+N*pick(1)
+  if(postRoad(X,D))continue
   const fringe=.84*smoothEdge(abs(X),6,14)*(1-smoothEdge(abs(X),26,53))*(1-smoothEdge(abs(D-15),29,66))
   const shore=lakeMargin(X,D)
   const shoreline=.72*(1-smoothEdge(shore,1.28,1.54))
