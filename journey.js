@@ -446,16 +446,6 @@ for(let side of [-1,1]){
   const halo=new T.Sprite(new T.SpriteMaterial({color:0xffad50,map:soft,blending:T.AdditiveBlending,opacity:.4,transparent:true,depthWrite:false}))
   halo.position.set(x,y,5.72);halo.scale.setScalar(.41);bulbs.add(halo);halos.push(halo)
  }
- const pile=group(hut,side*4.56,.04,5.86)
- for(let i=0;i<3;i++){
-  for(let k=0;k<4-i;k++){
-   const X=(k-(3-i)/2)*.255
-   part(pile,0x543122,X,.146+.231*i,0,.264,1.03,.264,roundBase).rotation.x=PI/2
-   part(pile,0xb98758,X,.146+.231*i,.52,.217,.038,.217,roundBase).rotation.x=PI/2
-  }
- }
- part(pile,cap,0,.788,0,.901,.17,1.17,ball)
- batchParts(pile)
 }
 batchParts(wreath);batchParts(bulbs)
 const steam=[]
@@ -537,16 +527,6 @@ for(const [d,r,h] of [[18,-5.7,5.3],[44,6,7],[76,5.7,5],[118,5.5,5],[148,-6,7],[
   fir.add(dust);shedding.push({dust,d,r})
  }
 }
-for(const [d,r] of [[54,-5.7],[128,5.5],[219,5.4],[327,6.1],[506,-5.3],[581,-5.7]]){
- if(lakeRun)continue
- const log=roadside(d,r)
- const dir=Math.sign(r)
- beam(log,bark,[0,.12,0],[dir*2.5,.57,-1.98],.41,.38)
- beam(log,snowWhite,[0,.35,0],[dir*2.5,.8,-1.98],.16,.38)
- for(let j=0;j<5;j++)beam(log,trim,[dir*j*.5,.15+.1*j,-.39*j],[dir*(j*.5+.25),.81+.12*j,-.39*j+.14],.077)
- for(let j=0;j<8;j++)part(log,0xe0e8fd,.32*j*dir,.4+.06*j,-.25*j,.66,.19,.64,twigGeo)
- finishScenery(log)
-}
 // Frozen cascade on the shaded face of the pass.
 const cascade=landmark(435,path(435))
 for(let k=0;!lakeRun&&k<56;k++){
@@ -568,7 +548,7 @@ for(let k=0;!lakeRun&&k<56;k++){
 }
 finishScenery(cascade)
 for(const o of cascade.children)if(o.material===enamelPaint)o.material=frozenWall
-// Canvas survey camp with a stovepipe, stacked wood and a storm lamp.
+// Canvas survey camp with a stovepipe and a storm lamp.
 const camp=roadside(350,6.8)
 camp.rotation.y=-.72
 for(const a of [-1,1]){
@@ -585,9 +565,8 @@ part(camp,0x532d26,0,.51,1.79,1,1.27,.045)
 part(camp,0x454047,.74,1.74,-.5,.154,2.05,.154)
 lantern(camp,-1.48,1.14,1.99)
 part(camp,trim,-1.48,.33,1.99,.085,1.61,.085)
-for(let i=0;i<6;i++)part(camp,bark,1.48+.21*(i%3),.08+.2*Math.floor(i/3),1.92,.2,.2,.89,new T.CylinderGeometry(.5,.5,1,8).rotateX(PI/2))
 finishScenery(camp)
-for(const [d,r,label] of [[29,4.1,'OTTER LAKE'],[306,4.2,ridgeRun?'SUMMIT':'ICE CROSSING'],[512,4.2,'BIRCH LODGE']]){
+for(const [d,r,label] of [[29,4.1,ridgeRun?'EAGLE PASS':lakeRun?'ICE LAKE':'OTTER LAKE'],[306,4.2,ridgeRun?'SUMMIT':'ICE CROSSING'],[512,4.2,'BIRCH LODGE']]){
  const post=roadside(d,r)
  post.rotation.y=-Math.sign(r)*.49
  part(post,trim,0,.79,0,.155,2,.145)
@@ -651,13 +630,23 @@ for(const obstacle of obstacles){
  obstacle.mound=mound;obstacle.ground=mound.position.y
  // Low snow-covered debris yields under the runners. A striped wand
  // marks the inner edge, leaving the opposite half of the trail open.
- for(let j=0;j<11;j++){
-  const r=.3+j*.348,xx=X+side*r,y=surfaceHeight(xx,d)-mound.position.y
-  const a=.26+.15*sin(j*2)**2+.043*j
-  const z=.16*cos(j*2.4)
-  const tint=kind==='Rockfall'?0x53596a:kind==='Broken ice'?0x74b1cb:0xe1e9fa
-  part(mound,tint,side*r,y+.04,z,1.01,a*1.26,1.02+sin(j)**2,twigGeo).rotation.z=.19*sin(j)
-  part(mound,snowWhite,side*r,y+a*.48,z,.92,.22,.89,twigGeo)
+ // Scattered slabs, small rock fans and rounded drifts each have
+ // a different silhouette. Keep the inner edge by the warning wand.
+ for(let j=0;j<10;j++){
+  const r=.39+.37*j,z=.61*sin(2.32*j+d),xx=X+side*r
+  const y=surfaceHeight(xx,d-z)-mound.position.y
+  const size=.38+.52*sin(j*4.23+d)**2+.04*j
+  if(kind==='Drift'){
+   part(mound,snowWhite,side*r,y-.14,z*.62,1.6*size,.94*size,1.96*size,ball)
+  }else if(kind==='Broken ice'){
+   const slab=group(mound,side*r,y+.08,z)
+   slab.rotation.set(.36*cos(j),.53*sin(d+j),side*(.16+.63*sin(j*3.57)))
+   part(slab,j%2?0x6db7d5:0x93cfe3,0,0,0,.72*size,.26*size,1.23*size,pack)
+   part(slab,cap,0,.13*size,0,.69*size,.061,1.19*size,pack)
+  }else{
+   part(mound,j%2?0x53596a:0x706971,side*r,y+.07,z,size,.84*size,size,twigGeo).rotation.y=j
+   part(mound,snowWhite,side*r,y+.37*size,z,.8*size,.23*size,.81*size,ball)
+  }
  }
  const r=side*1.12
  part(mound,trim,r,.62,0,.056,1.29,.056)
@@ -818,7 +807,11 @@ if(lakeRun){
 if(ridgeRun){
  for(const d of [59,241,461]){
   const lift=landmark(d,path(d))
-  const depth=(x)=>13.5+.145*x+.0019*x*x
+  // Follow the high side of the pass so the cabins clear every outcrop.
+  const uphill=Math.sign(alpineFace(d,1))
+  let clearance=13.5
+  for(let x=-22;x<=22;x++)clearance=Math.max(clearance,surfaceHeight(path(d)+x,d)-elevation(d)+5.5-.24*x*uphill)
+  const depth=x=>clearance+.24*x*uphill+.0019*x*x
   for(const side of [-1,1]){
    const x=side*22,base=surfaceHeight(path(d)+x,d)-elevation(d),top=depth(x)
    for(const a of [-1,1]){

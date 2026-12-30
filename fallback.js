@@ -22,7 +22,7 @@ function softwareView(){
  }
  for(let j=100;j>=-1;j--){
  const d=j-s%1,a=path(s+d),b=path(s+d+1)
- for(const [r,l,color] of [[-3.4,3.4,'#b5c9e6'],[-1,-.93,'#95aecf'],[.93,1,'#95aecf']])
+ for(const [r,l,color] of [[-3.4,3.4,lakeCover(s+d)>.4?'#7cadce':'#b5c9e6'],[-1,-.93,'#95aecf'],[.93,1,'#95aecf']])
  poly(color,point(a+r,0,d),point(a+l,0,d),point(b+l,0,d+1),point(b+r,0,d+1))
  if(junction(s+d)){
   const A=courseX(s+d,1),B=courseX(s+d+1,1)
@@ -31,7 +31,12 @@ function softwareView(){
  }
  for(const o of obstacles)if(abs(o.d-s-d)<.45){
   const cx=courseX(o.d,o.lane)
-  stroke(point(cx,0,d),point(cx+3.6*o.side,.25,d),Math.max(3,45/(d+3)),'#814530')
+  for(let i=0;i<9;i++){
+   const [X,Y,k]=point(cx+(.31+i*.41)*o.side,.08,d)
+   const h=(.19+.15*sin(i*5)**2+.032*i)*k
+   oval(o.kind==='Rockfall'?'#656f85':o.kind==='Broken ice'?'#559bbf':'#acbed9',X,Y,.53*k,h)
+   oval('#eef6ff',X,Y-.66*h,.48*k,h*.49)
+  }
   stroke(point(cx+o.side,0,d),point(cx+o.side,1.2,d),Math.max(2,24/(d+3)),'#d04b22')
  }
  if(Math.abs(s+d-618)<.01){
@@ -42,7 +47,7 @@ function softwareView(){
  }
  for(let side of [-1,1]){
  let n=Math.round(s+d)*side
- if(n%3||abs(splitAt(s+d)-side*(6+4*(1+sin(n*43))))<5)continue
+ if(n%3||clearTrees(a+side*(6+4*(1+sin(n*43))),s+d)||abs(splitAt(s+d)-side*(6+4*(1+sin(n*43))))<5)continue
  const [X,Y,k]=point(a+side*(6+4*(1+sin(n*43))),0,d)
  if(X<-3*k||X>w+3*k)continue
  ctx.globalAlpha=Math.max(0,Math.min(1,1.35-d*.014))

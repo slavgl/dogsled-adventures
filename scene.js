@@ -673,7 +673,7 @@ function path(d){
 function lakeCover(d){
  if(!lakeRun)return 0
  const ramp=T.MathUtils.smoothstep
- return ramp(d,-14,14)*(1-ramp(d,546,584))*(1-.95*ramp(d,344,368)*(1-ramp(d,395,416)))
+ return (1-ramp(d,246,260)*(1-ramp(d,278,294)))*ramp(d,-14,14)*(1-ramp(d,546,584))*(1-.95*ramp(d,344,368)*(1-ramp(d,395,416)))
 }
 function altRise(d){
  if(d<198||d>481)return 0
@@ -801,7 +801,9 @@ const pondDistance=(x,d)=>Math.hypot((x-pondX)/10,(d-187)/15)
 function clearTrees(x,d){
  const delta=x-path(d)
  if(lakeRun&&lakeCover(d)>.03&&abs(delta)<46+6*sin(d*.13))return true
- if(ridgeRun&&abs(delta)<28&&delta*(sin(.036*d+.5)>0?-1:1)>0)return true
+ if(ridgeRun&&abs(delta)<39&&alpineFace(d,Math.sign(delta))<-.21)return true
+ if(ridgeRun&&abs(delta)<19&&alpineFace(d,Math.sign(delta))>.48)return true
+ if(routeID==='mail'&&creek(d,delta)>.05)return true
  if(junction(d)&&abs(delta-splitAt(d))<5.9)return true
  if(abs(d-316-.18*delta)<7&&abs(delta)<32 || abs(d-350)<5&&delta>0&&delta<11)return true
  // Keep the downhill sightlines open and the steepest ledges bare.
@@ -813,9 +815,9 @@ function clearTrees(x,d){
 }
 // Distance, crest and vertical rise in metres. Leave the ice, stops,
 // airstrip and bridge level. Each transition has zero slope at both ends.
-const hills=lakeRun?[[347,374,402,1.61],[548,572,597,1.33]]:
- ridgeRun?[[1,47,93,7.24],[93,126,162,4.86],[204,255,313,9.6],[313,334,359,2.9],
- [407,449,484,6.28],[503,546,596,8.35]]:
+const hills=lakeRun?[[250,269,289,1.85],[347,374,402,1.61],[548,572,597,1.33]]:
+ ridgeRun?[[1,47,93,8.31],[93,126,162,4.86],[204,255,313,11.35],[313,334,359,2.9],
+ [407,449,484,6.28],[503,546,596,9.48]]:
  [[5,63,133,6.45],[133,146,161,.79],
  [204,220,237,1.29],[237,276,316,5.78],[316,333,358,1.99],
  [404,428,451,2.71],[451,466,485,1.13],[503,552,596,6.53]]
@@ -839,15 +841,48 @@ function alignToSlope(obj,d,yaw){
 }
 // Relief is baked once, outside the dogs' corridor. Let distant ground
 // follow world coordinates so it doesn't echo every turn of the track.
+// Signed profiles: the two faces separate at the saddle, then swap
+// at the switchback. Tree placement follows the same exposures.
+function reach(d,a,b,c,e){
+ const ramp=T.MathUtils.smoothstep
+ return ramp(d,a,b)*(1-ramp(d,c,e))
+}
+function alpineFace(d,side){
+ return side*(reach(d,-9,15,68,90)-reach(d,92,108,141,166)
+  +reach(d,196,215,257,282)-reach(d,291,309,330,356)
+  -reach(d,399,417,465,487)+reach(d,502,523,562,591))
+  -reach(d,257,282,291,309)
+}
+// Low braided creek in the spruce valley, away from both forks.
+function creek(d,x){
+ const u=x+10.7+2.4*sin(d*.115)+.7*sin(.27*d)
+ return reach(d,18,35,124,148)*(1-T.MathUtils.smoothstep(abs(u),1.35+.55*cos(.29*d),3.16))
+}
+function glacierBank(d,side){
+ return side>0?reach(d,61,86,119,143)+reach(d,221,237,246,264)*.46+reach(d,408,435,457,488):
+  reach(d,101,121,146,167)*.55+reach(d,188,209,233,250)+reach(d,427,445,473,492)*.72
+}
 function relief(d,r,side){
  if(r<=4.78)return 0
- if(lakeRun&&lakeCover(d)>.01&&r<34)return 0
+ const edge=T.MathUtils.smoothstep
+ const X0=path(d)+side*r
+ const rib=sin(.46*d+.23*X0)+.48*cos(.94*d-.62*X0)+.19*sin(1.96*d+.93*r)
+ if(lakeRun){
+  const shelf=glacierBank(d,side)
+  const u=r-9.8-1.6*cos(d*.19+side)-.84*rib
+  const lip=edge(u,-1.4,.4)+.47*edge(u,1.6,3.1)+.36*edge(u,4,8)
+  const serac=shelf*lip*(2.62+.82*rib+.86*sin(.23*d+side))*(1-edge(r,18,30))
+  const shore=edge(r,30+6*cos(.094*d+side),55)*(1-edge(r,72,138))
+  return serac+shore*(6+3.5*sin(.083*d+.11*X0)+rib)
+ }
  if(ridgeRun){
-  const edge=T.MathUtils.smoothstep
-  const exposure=edge(d,-8,18)*(1-edge(d,144,168))+edge(d,204,227)*(1-edge(d,338,360))+edge(d,399,418)*(1-edge(d,469,489))+edge(d,503,521)*(1-edge(d,565,590))
-  const flank=sin(.036*d+.5)*side
-  const spine=edge(r,4.8,17+sin(.3*d)*2)*(1-edge(r,31,79))
-  return exposure*spine*(flank*11.7-3.6+1.32*sin(d*.32+r)+.79*cos(r*.52+d*.55))
+  const face=alpineFace(d,side)
+  const u=r-7.5-.64*rib-1.16*sin(.23*d)
+  const crags=(edge(u,-1,1.52)*5.3+edge(u,2.4,4.1)*4.6+edge(u,5.4,9)*3.7)
+  const cliff=crags*(.88+.14*rib+.17*cos(.19*d))*(1-edge(r,16,31))
+  const ravine=edge(r,4.8,14+rib)*(15+1.67*rib)*(1-edge(r,34,76))
+  const peaks=edge(r,24,54)*(1-edge(r,60,132))*(10+6*sin(.085*d+.12*X0)+2*rib)
+  return peaks+Math.max(0,face)*cliff+Math.min(0,face)*ravine
  }
  const ease=T.MathUtils.smoothstep
  const band=(a,b,c,e)=>ease(d,a,b)*(1-ease(d,c,e))
@@ -870,7 +905,7 @@ function relief(d,r,side){
   const ledge=ease(u,-.9,1.7)*3.9+ease(u,2.1,5.1)*4.4+ease(u,5,11)*2.1
   y+=cut*ease(r,4.78,6.2)*ledge*(.88+.17*folds+.091*cos(d*.79+side*r))*(1-ease(r,18,35))
  }
- return y
+ return y*(1-creek(d,side*r))-.7*creek(d,side*r)
 }
 const crossSection=[0,.19,.36,.422,.456,.50,.54,.588,.65,.84,1.15,1.52,1.86,2.16,2.46,2.73,3.04,3.36,3.69,4.02,4.38,4.78,...Array.from({length:38},(_,i)=>5.2+.44*i),25,32,43,58,80,112,155,192]
 const columns=crossSection.length*2-2,rowIndices=columns*6
@@ -901,14 +936,16 @@ for(let j=firstSnowRow;j<=lastSnowRow;j++){
   const clearing=side>0?T.MathUtils.smoothstep(Math.min(abs(d-390)-7,abs(d-68)-3),0,8):1
   const snowBank=.002+grooves+loose*(.016+.009*wind)+(bank*(drift*clearing+.27*(1-clearing))+shoulder*loose+swell*clearing)*falloff*T.MathUtils.smoothstep(water,.9,1.14)
   const stream=1-T.MathUtils.smoothstep(abs(d-316-.18*r*side),4.4,7.8)
-  const wet=Math.max(stream,lakeCover(d)*(1-T.MathUtils.smoothstep(r,26,44)))
+  const river=routeID==='mail'?creek(d,offset):0
+  const lakeMask=lakeCover(d)*(1-T.MathUtils.smoothstep(r,25+5*sin(.098*d+side),42))
+  const wet=Math.max(stream,lakeMask,river)
   const h=snowBank*(1-wet)+.002*wet
-  const shelfIce=iceAt(d,1)*Number(d<280)*(1-T.MathUtils.smoothstep(-other,12,28))*Number(other<0)
+  const shelfIce=gap?iceAt(d,1)*Number(d<280)*(1-T.MathUtils.smoothstep(-other,12,28))*Number(other<0):0
   const terrain=relief(d,abs(offset),Math.sign(offset))*(gap?T.MathUtils.smoothstep(abs(other),4.25,13):1)*(1-shelfIce)
   const damper=shelfIce*(1-T.MathUtils.smoothstep(-other,9,16))
   points.push(path(d)+offset,h*(1-damper)+.002*damper+elevation(d)+blend*altRise(d)+terrain,-d)
   uv.push(Math.max(.01,Math.min(.99,u)),d*.1)
-  depths.push(loose,offset,gap,lakeCover(d))
+  depths.push(loose,offset,gap,lakeMask+river)
   const shadow=Math.max(0,.77*sin(d*.43+side*r*.46)+.48*sin(d*1.29+side*r*.94)-.18)
   const warm=.46+.36*cos(d*.16+r*.39)
   const value=.93-.06*shadow+.023*wind
@@ -1071,7 +1108,14 @@ packedMaterial.onBeforeCompile=shader=>{
    float chips=texture2D(terrainDetail,uvRock*3.61).b;
    float stone=1.-smoothstep(.58,.89,snowNormal.y+.27*(bed-.5)+.13*(grain-.5));
    float strata=.038+.63*bed*bed+.12*chips+.085*grain;
-   outgoingLight=mix(outgoingLight,outgoingLight*vec3(.82,.89,.99)*strata,stone);
+   vec3 faceColor=outgoingLight*vec3(.82,.89,.99)*strata;
+   if(openLake>.01){
+    float bands=sin(wall.y*6.+seam.b*4.+.31*wall.x);
+    float vein=smoothstep(.62,1.1,seam.g+.09*chips+.17*bands);
+    vec3 blueIce=mix(vec3(.052,.39,.61),vec3(.63,.92,.98),vein+.26*grain);
+    faceColor=mix(faceColor,blueIce*(.44+.23*seam.r+.23*lit)*mix(vec3(1.),vec3(.16,.23,.34),polar),openLake);
+   }
+   outgoingLight=mix(outgoingLight,faceColor,stone);
   }
   // Integrate the incoming light through drifting powder between the
   // eye and the snow, using the same branch shadows as the ground.
@@ -1149,7 +1193,8 @@ packedMaterial.onBeforeCompile=shader=>{
    float shore=abs(p.y+316.+.18*crossTrail)+1.1*crest+.63*pattern.g;
    ice=(1.-smoothstep(3.8,5.6,shore))*(1.-smoothstep(19.,27.,abs(crossTrail)));
    if(lakeLane)ice=(1.-smoothstep(2.45,4.68,lakeSpan+.46*crest))*smoothstep(214.,222.,-p.y)*(1.-smoothstep(247.,254.,-p.y));
-   ice=max(ice,openLake*(1.-smoothstep(25.,43.,roadDist+crest*4.)));
+   float shelf=smoothstep(.06,.46,ground.y)*smoothstep(5.,6.5,roadDist);
+   ice=max(ice,openLake*(1.-shelf)*smoothstep(.79,.98,snowNormal.y));
    ice*=.55+.45*smoothstep(-.21,.31,sastrugi+.28*shade);
    float crack=1.-smoothstep(.095,.294,texture2D(terrainDetail,p*vec2(.108,.063)).b);
    float skyReflection=pow(1.-abs(dot(eye,snowNormal)),3.);
