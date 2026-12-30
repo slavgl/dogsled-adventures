@@ -1112,21 +1112,26 @@ function makeValley(){
  for(const {obj} of landmarks)obj.userData.offRoute=true
  for(const p of posts)p.tick.hidden=true
  const routeLabel=$('#readout small')
- const compass=document.createElement('button')
- compass.setAttribute('aria-label','Toggle valley map')
- compass.id='compass'
- compass.innerHTML='<canvas width="428" height="480"></canvas><span></span>'
- document.body.append(compass)
- const chart=compass.firstChild,ctx=chart.getContext('2d')
- let expanded=false
- compass.onclick=()=>{expanded=!expanded;compass.classList.toggle('chart',expanded)}
+ const toggle=$('#mapToggle'),panel=document.createElement('button')
+ panel.setAttribute('aria-label','Close terrain map')
+ panel.id='valleyMap'
+ panel.hidden=true
+ panel.innerHTML='<canvas width="428" height="480"></canvas>'
+ document.body.append(panel)
+ const chart=panel.firstChild,ctx=chart.getContext('2d')
+ function openMap(show){
+  panel.hidden=!show
+  toggle.setAttribute('aria-expanded',String(show))
+  if(show)drawMap()
+ }
+ toggle.onclick=()=>openMap(panel.hidden)
+ panel.onclick=()=>openMap(false)
  const journal=[],field=group(scene)
  let mileage=0
  const at=(X,D)=>{
   const obj=group(field,X,surfaceHeight(X,D),-D)
   return {X,D,obj}
  }
- const azimuth=a=>['N','NE','E','SE','S','SW','W','NW'][(Math.round(a*4/PI)%8+8)%8]
  const homeBase=at(0,-13)
  const lodge=homeBase.obj
  lodge.rotation.y=PI
@@ -1145,7 +1150,7 @@ function makeValley(){
  lampCenters.value[0].set(-2.1,10.4);lampCenters.value[1].set(2.1,10.4);lampCenters.value[2].set(0,10)
  function reset(){
   journal.length=0;mileage=0;treeStop=-10
-  expanded=false;compass.classList.remove('chart')
+  openMap(false)
  }
  // Cache a north-up relief chart. Its colour bands are sampled from the
  // same heightfield and ice boundaries the runners actually encounter.
@@ -1184,10 +1189,9 @@ function makeValley(){
   if(lakeMargin(x,s)<1)return 'Frozen Lake'
   return y>18?'Alpine Pass':'Free roam'
  }
- function drawCompass(delta){
+ function drawMap(){
   ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,214,240)
   const gold='#ffdc96'
-  if(expanded){
    const pos=(X,D)=>[107+(X-x)*.72,109-(D-s)*.72]
    ctx.strokeStyle='#94b5cd36';ctx.lineWidth=1
    for(let i=0;i<9;i++){
@@ -1209,26 +1213,17 @@ function makeValley(){
    ctx.fillStyle='#fff3d4';ctx.fillText('Tap to fold map',107,229)
    ctx.save();ctx.translate(...pos(x,s));ctx.rotate(heading)
    ctx.fillStyle='#ff7955';ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(6,6);ctx.lineTo(0,3);ctx.lineTo(-6,6);ctx.fill();ctx.restore()
-  }else{
-   ctx.save();ctx.translate(107,120)
-   for(let i=0;i<32;i++){
-    ctx.rotate(PI/16);ctx.strokeStyle=i%8?'#9db9d1':'#ffebc4';ctx.lineWidth=i%8?2:6
-    ctx.beginPath();ctx.moveTo(0,-91);ctx.lineTo(0,i%8?-83:-75);ctx.stroke()
-   }
-   ctx.rotate(delta);ctx.fillStyle=gold;ctx.beginPath();ctx.moveTo(0,-67);ctx.lineTo(32,43);ctx.lineTo(0,24);ctx.lineTo(-32,43);ctx.fill()
-   ctx.restore()
-  }
  }
  function update(dt){
   const active=mode==='running'&&!framing
-  compass.hidden=!active
+  toggle.disabled=!active
+  if(!active&&!panel.hidden)openMap(false)
   if(active){
    mileage+=v*dt
    const last=journal.at(-1)
    if(!last||Math.hypot(x-last[0],s-last[1])>1.5)journal.push([x,s])
    if(journal.length>6000)journal.splice(0,1000)
-   compass.lastChild.textContent=expanded?'':azimuth(heading)
-   drawCompass(-heading)
+   if(!panel.hidden)drawMap()
    $('#cue').textContent=retreat>0?'Backing up · Hold Haw or Gee':time-treeStop<2?'Hold Haw or Gee to walk around':stopped?'Hike to go · Haw or Gee to turn':''
   }
   if(region)region.textContent='Yukon · '+regionName()

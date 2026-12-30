@@ -1728,7 +1728,7 @@ function setMode(m){
  $('#daylight').hidden=m==='done'||!renderer.isWebGLRenderer
  mode=m;keys={};pause.hidden=$('footer').hidden=m!=='running'
  $('section').hidden=m==='running'
- hint.innerHTML='Hold Haw or Gee to steer · Brake to stop<br>Tap the compass to open the map'
+ hint.innerHTML='Hold Haw or Gee to steer · Brake to stop<br>Tap the distance to open the map'
  go.textContent='Resume →'
  if(master)master.gain.setTargetAtTime(0,audio.currentTime,.05)
  muteButton.hidden=m==='running'
