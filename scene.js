@@ -108,13 +108,13 @@ function updateLight(dt,x,s,yaw){
  const u=polar.value+=(Number(skyMode==='aurora')-polar.value)*(1-Math.exp(-dt*4.8))
  skyFill.color.copy(daySky).lerp(nightSky,u)
  skyFill.groundColor.copy(bounceDay).lerp(bounceNight,u)
- const cover=Math.min(1,canopy[Math.max(0,Math.min(600,Math.round(s)))]*.085)
+ const cover=landNoise(x,s,51,12)
  eyeAdapt+=(cover-eyeAdapt)*(1-Math.exp(-dt*1.65))
  skyFill.intensity=1.56-.74*u+.16*eyeAdapt
  scene.fog.color.copy(dayMist).lerp(nightMist,u)
  sun.color.copy(amberLight).lerp(moonlight,u)
  sun.intensity=3.12-1.8*u
- torchPos.value.set(x,1.5+driveY(s),-s)
+ torchPos.value.set(x,1.5+surfaceHeight(x,s),-s)
  torchAim.value.set(sin(yaw),-cos(yaw))
 }
 
@@ -527,6 +527,7 @@ horizon.frustumCulled=false;horizon.renderOrder=4;scene.add(horizon)
 // Three fixed mountain chains. Their silhouettes are sampled in world space,
 // so a bend reveals a different flank and the foothills pass the peaks.
 
+const mountains=new T.Group();scene.add(mountains)
 function mountainRange(layer){
  const vertices=[],shades=[],indices=[],N=1280,M=22
  const radius=1100+layer*510
@@ -643,7 +644,7 @@ function mountainRange(layer){
   const box=new T.Box3(),point=new T.Vector3()
   for(let i=first*(M+1);i<(first+81)*(M+1);i++)box.expandByPoint(point.fromArray(vertices,i*3))
   part.boundingSphere=box.getBoundingSphere(new T.Sphere())
-  scene.add(new T.Mesh(part,terrainMat))
+  mountains.add(new T.Mesh(part,terrainMat))
  }
 }
 for(let i=0;i<3;i++)mountainRange(i)
@@ -699,7 +700,7 @@ function iceAt(d,lane){
  return lane&&d<290?smooth(d,214,222)*(1-smooth(d,247,254)):1-smooth(abs(d-316),2.9,5.1)
 }
 const floor=part(scene,0xd5e3ff,0,-22,-300,400,.2,1000)
-floor.material=new T.MeshBasicMaterial({color:0xd4dfef})
+floor.visible=false;floor.material=new T.MeshBasicMaterial({color:0xd4dfef})
 
 function texture(size,paint){
  const el=document.createElement('canvas');el.width=el.height=size
@@ -919,75 +920,55 @@ function relief(d,r,side){
  }
  return y*(1-creek(d,side*r))-.7*creek(d,side*r)
 }
-const crossSection=freeRoam?Array.from({length:97},(_,i)=>2*i):[0,.19,.36,.422,.456,.50,.54,.588,.65,.84,1.15,1.52,1.86,2.16,2.46,2.73,3.04,3.36,3.69,4.02,4.38,4.78,...Array.from({length:38},(_,i)=>5.2+.44*i),25,32,43,58,80,112,155,192]
-const columns=crossSection.length*2-2,rowIndices=columns*6
-const points=[],uv=[],colors=[],depths=[]
-// Rows are half a metre apart. Leave a full fog distance at either end
-// so an orbit at the start or finish never reveals the ground plane.
-const firstSnowRow=-320,lastSnowRow=1520,snowRows=lastSnowRow-firstSnowRow
-for(let j=firstSnowRow;j<=lastSnowRow;j++){
- const d=j*.5,gap=splitAt(d)
- for(let i=0;i<=columns;i++){
-  const q=i-columns/2,offset=Math.sign(q)*crossSection[abs(q)]
-  if(freeRoam){
-   const rim=Math.max(abs(offset)-103,abs(d-95)-148)
-   const hill=T.MathUtils.smoothstep(rim,-6,27)*(13+4*sin(.12*d+.14*offset)+2*cos(.36*d-.23*offset))
-   // Wind deposits rounded drifts across the valley and curls around
-   // the inlet. Use the same mesh for the sled and for shading.
-   const warp=offset+.86*sin(.27*d)+2.2*sin(.074*d+.17*offset)
-   const ripple=sin(.17*warp+.63*d+.74*sin(.27*warp))+.42*cos(.57*warp-.92*d)
-   const ridge=Math.max(0,sin(.23*warp+.33*d+.86*sin(.1*d))+.43*cos(.47*d-.16*offset))
-   const rolls=1.18*sin(.069*d)*sin(.052*offset)+.53*sin(.117*warp+.075*d)+.24*cos(.19*d-.06*offset)
-    +.14*ridge*ridge+.041*ripple+.48*sin(.082*d+.14*warp)*cos(.036*warp-.147*d)
-
-   const inlet=Math.hypot((offset-40)/31,(d-105)/48)+.055*cos(d*.28)
-   const ice=1-T.MathUtils.smoothstep(inlet,.87,1.11)
-   points.push(offset,.002+hill+rolls*(1-ice)-.6*ice,-d)
-   uv.push(offset*.1,d*.1)
-   depths.push(1,offset,0,ice)
-   colors.push(.98+.033*ripple,.972+.024*ripple,1.04+.014*ripple)
-   continue
-  }
-  const other=offset-gap,second=abs(other)<abs(offset)
-  const signed=second?other:offset,side=Math.sign(signed),r=abs(signed)
-  const blend=gap?T.MathUtils.smoothstep((offset/gap-.5)*abs(gap),-Math.max(1,abs(gap)*.22),Math.max(1,abs(gap)*.22)):0
-  const u=.5+side*r*.1
-  const verge=2.68+.36*sin(.44*d+side*2)+.22*sin(1.04*d+side)
-  const loose=T.MathUtils.smoothstep(r,verge-.46,verge+1.18)
-  const bank=T.MathUtils.smoothstep(r,3.36+.14*sin(d*.95),5.65+.4*sin(d*.38+side))
-  const wind=sin(d*.43+side*r*.89)+.55*sin(d*.83+r*1.91)+.23*sin(d*1.74+side*r)
-  // Broad rolling drifts sit behind a separate ploughed shoulder.
-  const drift=.42+.17*wind+.12*cos(.24*d+r*.88)
-  const roll=.5+.5*sin(.119*d+side*3.1+.22*r+.43*sin(.24*d))
-  const shoulder=Math.exp(-(((r-verge-.87)/.71)**2))*(.111+.037*wind)
-  const swell=T.MathUtils.smoothstep(r,5,13)*roll*roll*(1.17+.41*cos(.37*r+.09*d))
-  const grooves=-.015*Math.exp(-(((r-.5)/.05)**2))+.006*Math.exp(-(((r-.583)/.042)**2))
-  const falloff=1-T.MathUtils.smoothstep(r,14,38)
-  const water=pondDistance(path(d)+offset,d)
-  const clearing=side>0?T.MathUtils.smoothstep(Math.min(abs(d-390)-7,abs(d-68)-3),0,8):1
-  const snowBank=.002+grooves+loose*(.016+.009*wind)+(bank*(drift*clearing+.27*(1-clearing))+shoulder*loose+swell*clearing)*falloff*T.MathUtils.smoothstep(water,.9,1.14)
-  const stream=1-T.MathUtils.smoothstep(abs(d-316-.18*r*side),4.4,7.8)
-  const river=routeID==='mail'?creek(d,offset):0
-  const lakeMask=lakeCover(d)*(1-T.MathUtils.smoothstep(r,25+5*sin(.098*d+side),42))
-  const wet=Math.max(stream,lakeMask,river)
-  const h=snowBank*(1-wet)+.002*wet
-  const shelfIce=gap?iceAt(d,1)*Number(d<280)*(1-T.MathUtils.smoothstep(-other,12,28))*Number(other<0):0
-  const terrain=relief(d,abs(offset),Math.sign(offset))*(gap?T.MathUtils.smoothstep(abs(other),4.25,13):1)*(1-shelfIce)
-  const damper=shelfIce*(1-T.MathUtils.smoothstep(-other,9,16))
-  points.push(path(d)+offset,h*(1-damper)+.002*damper+elevation(d)+blend*altRise(d)+terrain,-d)
-  uv.push(Math.max(.01,Math.min(.99,u)),d*.1)
-  depths.push(loose,offset,gap,lakeMask+river)
-  const shadow=Math.max(0,.77*sin(d*.43+side*r*.46)+.48*sin(d*1.29+side*r*.94)-.18)
-  const warm=.46+.36*cos(d*.16+r*.39)
-  const value=.93-.06*shadow+.023*wind
-  colors.push(value+.17*warm-.045*shadow,value-.025*warm,value+.145-.148*warm)
- }
+// World samples depend only on integer coordinates. Chunks duplicate their
+// edge vertices and sample one cell beyond the border for identical normals.
+const spanMetres=56,landTiles=new Map()
+function terrainRandom(i,j,salt=0){
+ let h=Math.imul(i,374761393)+Math.imul(j,668265263)+Math.imul(salt,982451653)
+ h=Math.imul(h^(h>>>13),1274126177)
+ return ((h^(h>>>16))>>>0)/4294967296
 }
-const trailGeo=new T.PlaneGeometry(1,1,columns,snowRows)
-trailGeo.setAttribute('powderDepth',new T.Float32BufferAttribute(depths,4))
-trailGeo.setAttribute('position',new T.Float32BufferAttribute(points,3));trailGeo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
-trailGeo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-trailGeo.computeVertexNormals()
+function landNoise(X,D,period,salt){
+ const x=X/period,d=D/period,i=Math.floor(x),j=Math.floor(d)
+ const a=x-i,b=d-j,u=a*a*(3-2*a),w=b*b*(3-2*b)
+ return (1-w)*((1-u)*terrainRandom(i,j,salt)+u*terrainRandom(i+1,j,salt))+
+  w*((1-u)*terrainRandom(i,j+1,salt)+u*terrainRandom(i+1,j+1,salt))
+}
+function lakeMargin(X,D){
+ const i=Math.floor((X+120)/320),j=Math.floor((D+55)/320)
+ if((i||j)&&terrainRandom(i,j,52)<.32)return 3
+ const px=i*320+40+(i||j?(terrainRandom(i,j,33)-.5)*42:0)
+ const pd=j*320+105+(i||j?(terrainRandom(i,j,35)-.5)*42:0)
+ const w=i||j?23+terrainRandom(i,j,28)*43:31,h=i||j?32+terrainRandom(i,j,29)*35:48
+ const u=(X-px)/w,v=(D-pd)/h
+ if(abs(u)>2||abs(v)>2)return 3
+ return Math.sqrt(u*u+v*v)+.24*(landNoise(X,D,21,13)-.5)+.069*(landNoise(X,D,9,15)-.5)
+}
+function landHeight(X,D,margin=lakeMargin(X,D)){
+ const smooth=T.MathUtils.smoothstep
+ const hills=landNoise(X,D,157,8)
+ const broad=landNoise(X,D,73,1)-.5
+ const folds=landNoise(X,D,31,2)-.5
+ const warp=8*folds+3*landNoise(X,D,14,6)
+ const drift=landNoise(X+.24*D,D*.57+warp,7.5,9)
+ const height=(broad*(7+11*hills)+folds*(2.1+2.4*hills)+.78*(landNoise(X,D,14,10)-.5)
+    +.46*drift*drift+.068*landNoise(X,D,3,18))*smooth(margin,1,1.83)
+ const bank=-.58+.58*smooth(margin,.91,1.24)
+ const radius=Math.hypot(X,D+9)
+ return (height*(.085+.915*smooth(radius,32,151))+bank)*smooth(radius,7,25)
+}
+function worldSurface(X,D){
+ const i=Math.floor(X),j=Math.floor(D),u=X-i,v=D-j
+ const tx=Math.floor(i/spanMetres),td=Math.floor(j/spanMetres)
+ const tile=landTiles.get(tx+','+td)
+ const k=i-tx*spanMetres+1+(j-td*spanMetres+1)*(spanMetres+3)
+ const H=tile?.heights
+ const b=H?H[k+1]:landHeight(i+1,j)
+ const c=H?H[k+spanMetres+3]:landHeight(i,j+1)
+ if(u+v<1)return (1-u-v)*(H?H[k]:landHeight(i,j))+u*b+v*c
+ return (u+v-1)*(H?H[k+spanMetres+4]:landHeight(i+1,j+1))+(1-v)*b+(1-u)*c
+}
+
 const lampCenters={value:[new T.Vector2(),new T.Vector2(),new T.Vector2(path(600),-615)]}
 const gust={value:0},windShift={value:0}
 // The nearer the blocker, the sharper the contact. Take a small extra
@@ -1028,7 +1009,7 @@ function looseDepth(X,D){
  const drift=.5+.25*sin(.16*X+.21*D)+.17*cos(.43*X-.09*D)+.08*cos(.8*D+.49*X)
  const depth=.062+.148*drift
  if(freeRoam){
-  const shore=Math.hypot((X-40)/31,(D-105)/48)+.055*cos(D*.28)
+  const shore=lakeMargin(X,D)
   return depth*smooth(shore,.89,1.12)*smooth(Math.hypot(X,D+8),8,26)
  }
  const lane=laneAt(X,D)
@@ -1043,25 +1024,36 @@ const impressions=(()=>{
  map.wrapS=map.wrapT=T.RepeatWrapping
  let prev=null,bx,bd
  // A coarse copy keeps old trails visible past the nearby detail window.
- const history=new Uint8Array(512*1024)
+ const historyOrigin=new T.Vector2(),history=new Uint8Array(512*1024)
  const distant=new T.DataTexture(history,512,1024,map.format)
  distant.magFilter=distant.minFilter=T.LinearFilter
  const swaths=new Array(6)
  let changed=false,lastUpload=0
  const packed=new Map()
- const snowCell=(X,D)=>Math.round(D*4)*4096+Math.round(X*4)
+ const snowCell=(X,D)=>Math.round(D*4)*16777216+Math.round(X*4)
  function depthAt(X,D){
   const base=looseDepth(X,D)
   if(!base)return 0
   const k=snowCell(X,D)
-  const compression=((packed.get(k)||0)*4+(packed.get(k+1)||0)+(packed.get(k-1)||0)+(packed.get(k+4096)||0)+(packed.get(k-4096)||0))/8
+  const compression=((packed.get(k)||0)*4+(packed.get(k+1)||0)+(packed.get(k-1)||0)+(packed.get(k+16777216)||0)+(packed.get(k-16777216)||0))/8
   return base*(1-.72*compression)
  }
- const tileKey=(i,j)=>j*2048+i
+ const tileKey=(i,j)=>j*16777216+i
  function reset(){history.fill(0);distant.needsUpdate=true;swaths.fill(null);packed.clear();tiles.clear();data.fill(64);map.needsUpdate=true;prev=null;bx=bd=NaN}
  reset()
  function prepare(X,D){
   const a=Math.floor(X/2),b=Math.floor(D/2)
+  if(abs(X-historyOrigin.x)>48||abs(D-historyOrigin.y)>160){
+   const mx=Math.round(X-historyOrigin.x),md=Math.round(D-historyOrigin.y)
+   const old=history.slice();history.fill(0)
+   for(let j=0;j<1024;j++){
+    const row=j+2*md
+    if(row<0||row>=1024||abs(mx)>=256)continue
+    const start=Math.max(0,2*mx),end=Math.min(512,512+2*mx)
+    history.set(old.subarray(row*512+start,row*512+end),j*512+start-2*mx)
+   }
+   historyOrigin.x+=mx;historyOrigin.y+=md;distant.needsUpdate=true
+  }
   center.set(X,D)
   if(changed&&performance.now()-lastUpload>220){
    changed=false;lastUpload=performance.now();distant.needsUpdate=true
@@ -1076,6 +1068,9 @@ const impressions=(()=>{
     else data.fill(64,start,start+64)
    }
   }
+  // Keep recent tracks while bounding memory on long expeditions.
+  while(tiles.size>3072)tiles.delete(tiles.keys().next().value)
+  while(packed.size>90000)packed.delete(packed.keys().next().value)
   bx=a;bd=b;map.needsUpdate=true
  }
  function press(x,d,w,h,angle,strength,churn=0){
@@ -1135,11 +1130,11 @@ const impressions=(()=>{
     const width=.081+snow*.62+.069*prior+.023*sin(14*px+10*pd+index)
     const push=.151*soft*(length/count)/.115
     press(px+bend*cos(a),pd-bend*sin(a),width,.193,a,0,push)
-    for(const delta of [0,1,-1,4096,-4096]){
+    for(const delta of [0,1,-1,16777216,-16777216]){
      const cell=k+delta
      packed.set(cell,Math.min(1,(packed.get(cell)||0)+(delta?.022:.085)/count*length/.115))
     }
-    const h=Math.round(pd*2+256)*512+Math.round(px*2+256)
+    const h=Math.round((pd-historyOrigin.y)*2+512)*512+Math.round((px-historyOrigin.x)*2+256)
     history[h]=Math.min(228,history[h]+22*soft);changed=true
    }
   }
@@ -1152,7 +1147,7 @@ const impressions=(()=>{
   const churn=traffic*Math.min(1,soft*7)
   if(soft>.005){
    const k=snowCell(x,d)
-   for(const delta of [0,1,-1,4096,-4096]){
+   for(const delta of [0,1,-1,16777216,-16777216]){
     const cell=k+delta
     packed.set(cell,Math.min(1,(packed.get(cell)||0)+(delta?.053:.235)))
    }
@@ -1184,7 +1179,7 @@ const impressions=(()=>{
   }
   prev={x,d,a}
  }
- return {map,distant,center,prepare,paw,passage,runners,reset,depthAt}
+ return {map,distant,historyOrigin,center,prepare,paw,passage,runners,reset,depthAt}
 })()
 const selectedLane={value:0}
 const packedMaterial=new T.MeshLambertMaterial({map:snowpack,vertexColors:true,side:T.DoubleSide})
@@ -1195,6 +1190,7 @@ packedMaterial.onBeforeCompile=shader=>{
  shader.uniforms.selectedLane=selectedLane
  shader.uniforms.winterProjection={value:sun.shadow.matrix}
  shader.uniforms.printCenter={value:impressions.center}
+ shader.uniforms.historyOrigin={value:impressions.historyOrigin}
  shader.uniforms.oldTracks={value:impressions.distant}
  shader.uniforms.imprint={value:impressions.map}
  shader.uniforms.terrainDetail={value:terrainDetail}
@@ -1287,11 +1283,11 @@ packedMaterial.onBeforeCompile=shader=>{
   #include <opaque_fragment>
  `)
 
- shader.fragmentShader='varying float crossTrail,branchOffset,openLake;varying vec2 snowZone;varying vec3 ground,bankNormal;uniform vec2 printCenter;uniform sampler2D crust,terrainDetail,imprint,oldTracks;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.fragmentShader='varying float crossTrail,branchOffset,openLake;varying vec2 snowZone;varying vec3 ground,bankNormal;uniform vec2 printCenter,historyOrigin;uniform sampler2D crust,terrainDetail,imprint,oldTracks;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
   #include <color_fragment>
   vec2 p=ground.xz;
   float altDist=abs(crossTrail-branchOffset);
-  float roadDist=99.; // Free roam has no pre-cut lane down the meridian.
+  float roadDist=12.; // Free roam has no pre-cut lane down the meridian.
   vec3 pattern=texture2D(crust,p*.071).rgb;
   float fresh=smoothstep(.04,.96,snowZone.x+.24*(pattern.g-.5));
   float crest=texture2D(crust,p*vec2(.0038,.014)).r;
@@ -1312,7 +1308,7 @@ packedMaterial.onBeforeCompile=shader=>{
                          texture2D(terrainDetail,driftUV+vec2(0.,.006)).r)-rippleHeight;
   float deposits=(1.-openLake)*smoothstep(.14,.83,crest+.28*ripples.r);
   vec2 slopeWorld=mat2(.91,-.414,.414,.91)*rippleSlope;
-  snowNormal=normalize(snowNormal-vec3(slopeWorld.x,0.,slopeWorld.y)*deposits*.42);
+  snowNormal=normalize(snowNormal-vec3(slopeWorld.x,0.,slopeWorld.y)*deposits*.23);
   sunlight=clamp(dot(snowNormal,sunVector)+.38,0.,1.);
   float windward=smoothstep(.32,.78,crest*.48+ripples.r*.52);
   vec3 packed=diffuseColor.rgb*(vec3(.96,.98,1.)-groove*vec3(.26,.18,.108)+lip*vec3(.096,.077,.057));
@@ -1336,7 +1332,7 @@ packedMaterial.onBeforeCompile=shader=>{
   float polished=1.-smoothstep(.045,.31,abs(track));
   float trough=deposits*(1.-smoothstep(.12,.55,rippleHeight));
   diffuseColor.rgb*=1.-vec3(.125,.081,.025)*trough;
-  diffuseColor.rgb*=1.+mix(scuff*(.14+.29*polished),sastrugi*(.085+.103*windward),fresh);
+  diffuseColor.rgb*=1.+mix(scuff*(.14+.29*polished),sastrugi*(.058+.078*windward),fresh);
   diffuseColor.rgb*=1.-polished*(.043+.066*shade);
   // Fixed crystal orientations. Mips retire subpixel facets.
   vec3 crystal=texture2D(crust,p*.148).rgb;
@@ -1348,13 +1344,8 @@ packedMaterial.onBeforeCompile=shader=>{
   // over blue ice, while pressure fissures catch grazing sunlight.
   float ice=0.;
   float lakeSpan=max(.37*altDist,crossTrail-branchOffset);
-  bool lakeLane=branchOffset< -1. && lakeSpan<5.1 && p.y< -214. && p.y> -254.;
-  if(abs(p.y+316.)<14.||lakeLane||openLake>.01){
-   float shore=abs(p.y+316.+.18*crossTrail)+1.1*crest+.63*pattern.g;
-   ice=(1.-smoothstep(3.8,5.6,shore))*(1.-smoothstep(19.,27.,abs(crossTrail)));
-   if(lakeLane)ice=(1.-smoothstep(2.45,4.68,lakeSpan+.46*crest))*smoothstep(214.,222.,-p.y)*(1.-smoothstep(247.,254.,-p.y));
-   float shelf=smoothstep(.06,.46,ground.y)*smoothstep(5.,6.5,roadDist);
-   ice=max(ice,openLake*(1.-shelf)*smoothstep(.79,.98,snowNormal.y));
+  if(openLake>.01){
+   ice=openLake*smoothstep(.79,.98,snowNormal.y);
    ice*=.55+.45*smoothstep(-.21,.31,sastrugi+.28*shade);
    float crack=1.-smoothstep(.095,.294,texture2D(terrainDetail,p*vec2(.108,.063)).b);
    float skyReflection=pow(1.-abs(dot(eye,snowNormal)),3.);
@@ -1376,7 +1367,7 @@ packedMaterial.onBeforeCompile=shader=>{
   vec2 worldMetres=vec2(ground.x,-ground.z);
   vec2 fromTeam=abs(worldMetres-printCenter);
   float edge=max(fromTeam.x,fromTeam.y);
-  float oldSnow=texture2D(oldTracks,(worldMetres*2.+256.5)/vec2(512.,1024.)).r;
+  float oldSnow=texture2D(oldTracks,((worldMetres-historyOrigin)*2.+vec2(256.5,512.5))/vec2(512.,1024.)).r;
   diffuseColor.rgb*=1.-oldSnow*smoothstep(10.,14.,edge)*(1.-smoothstep(35.,77.,edge))*vec3(.34,.26,.17);
   if(edge<13.8){
    vec2 at=(worldMetres*32.+.5)/1024.;
@@ -1403,25 +1394,7 @@ packedMaterial.onBeforeCompile=shader=>{
 }
 // Sample the same cross sections that are drawn. This includes the changing
 // shoulder width, with a flat baseline across the narrow runner grooves.
-function snowHeight(X,d){
- const row=T.MathUtils.clamp(d*2-firstSnowRow,0,snowRows-.001)
- const j=Math.floor(row),t=row-j
- const pos=trailGeo.attributes.position
- const a=j*(columns+1)+columns/2,b=a+columns+1
- const lateral=X-(pos.getX(a)*(1-t)+pos.getX(b)*t),r=abs(lateral)
- if(r<1.86&&!freeRoam)return 0
- const sign=Math.sign(lateral)
- let k=freeRoam?1:13
- while(k<crossSection.length-1&&crossSection[k]<r)k++
- const w=T.MathUtils.clamp((r-crossSection[k-1])/(crossSection[k]-crossSection[k-1]),0,1)
- const u=a+k*sign,v=b+k*sign
- const lo=pos.getY(u-sign)*(1-w)+pos.getY(u)*w
- const hi=pos.getY(v-sign)*(1-w)+pos.getY(v)*w
- return lo*(1-t)+hi*t-.002-elevation(d)
-}
-const snowSurface=new T.Mesh(trailGeo,packedMaterial)
-snowSurface.receiveShadow=true
-scene.add(snowSurface)
+function snowHeight(X,d){return worldSurface(X,d)}
 // Build individual spruce silhouettes from drooping limbs, sprays of needles and snow.
 function spruce(kind){
  return texture(768,(c,n)=>{
@@ -1577,7 +1550,7 @@ function spruceSkeleton(variant){
  }
  for(let j=0;j<52;j++){
   const t=j/52,a=j*2.4+.24*sin(8*j+variant),y=-.32+.787*t+.04*variant
-  const len=(.274-.228*t)*(.97+.18*cos(4*j+variant))
+  const len=(.19-.166*t)*(.97+.18*cos(4*j+variant))
   const v=(r,w,h)=>[len*(r*cos(a)-w*sin(a)),y+h*len,len*(r*sin(a)+w*cos(a))]
   const stem=v(0,0,0),tip=v(1,0,-.245),low=v(.57,0,-.217)
   const snow=v(.47,0,-.077),l=v(.52,-.082,-.142),r=v(.52,.082,-.142)
@@ -1595,124 +1568,157 @@ function spruceSkeleton(variant){
 const woodCores=[spruceSkeleton(0),spruceSkeleton(1)]
 const corePaint=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
 const drift=new T.SphereGeometry(.5,7,4)
-const scenery=[],batches={}
-function inst(geo,color,x,y,z,w,h,d){
- if(geo===cards){
-  const turn=(x*7.87+z*2.19)%PI
-  const model=new T.Matrix4().makeRotationY(turn).scale(new T.Vector3(w,h,abs(w))).setPosition(x,y,z)
-  const kind=firs.indexOf(color)
-  const bark=woodCores[kind%2]
-  if(kind>=0&&kind<6&&h>2.4&&(freeRoam?abs(x)<108:abs(x-path(-z))<19)){
-   const key='core-'+bark.id+'-'+Math.floor(-z/55)
-   const batch=batches[key]??={geo:bark,color:corePaint,items:[]}
-   batch.items.push(model)
-  }
-  const key='crown-'+color.id+'-'+Math.floor(-z/55)
-  const batch=batches[key]??={geo:sprays3D,color,items:[]}
-  batch.items.push(model);return
+// Each spruce carries drooping, curved fans of needles. Snow builds up
+// down the central stem while individual tips remain dark and ragged.
+const needlesMap=texture(384,(c,n)=>{
+ let state=512
+ const random=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296}
+ c.lineCap='round'
+ function stroke(x,y,X,Y,w,color){
+  c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.lineWidth=w;c.strokeStyle=color;c.stroke()
  }
- let key=geo.id+'-'+(color.id??color)+'-'+Math.floor(-z/55),batch=batches[key]??={geo,color,items:[]}
- batch.items.push(new T.Matrix4().makeScale(w,h,d).setPosition(x,y,z))
+ for(let i=0;i<63;i++){
+  const sign=i%2?1:-1,t=i/63,x=n*.5+7*sin(t*11),y=n*(1-t*.94)
+  const X=x+sign*(32+132*sin(PI*(.25+.74*t)))*(.72+.29*random()),Y=y-22-49*random()*(1-t)
+  stroke(x,y,X,Y,8,'#333f39')
+  for(let k=0;k<90;k++){
+   const u=random(),a=x+(X-x)*u,b=y+(Y-y)*u
+   stroke(a,b,a+sign*(4+random()*21),b-18+31*random(),1.2+random()*2.5,k%2?'#344f51':'#607675')
+  }
+  for(let k=0;k<16;k++){
+   const u=k/18,a=x+(X-x)*u,b=y+(Y-y)*u,r=5+(1-u)*16
+   const gradient=c.createLinearGradient(a,b-r,a,b+r)
+   gradient.addColorStop(0,'#fffdf4');gradient.addColorStop(.54,'#d4e2f2');gradient.addColorStop(1,'#839cb4')
+   c.fillStyle=gradient;c.beginPath();c.ellipse(a,b,r*(.7+.6*random()),r*.79,0,0,PI*2);c.fill()
+  }
+ }
+})
+const branchPaint=new T.MeshLambertMaterial({map:needlesMap,vertexColors:true,side:T.DoubleSide,alphaTest:.42})
+function crown(variant){
+ const points=[],colors=[],tex=[],indices=[]
+ for(let j=0;j<72;j++){
+  const t=j/72,a=j*2.399+.27*sin(j*3.7+variant)
+  const radius=(.405-.351*t)*(.97+.21*sin(3.28*j+variant))
+  const base=-.263+.746*t+.055*variant*(1-t)+.027*cos(j*1.63)
+  const fall=.212+.102*sin(3.18*j)+.054*variant
+  for(let k=0;k<=3;k++)for(let l=-1;l<=1;l++){
+   const u=k/3,r=u*radius,w=l*radius*.405
+   const y=base-radius*(u*(fall+.087*sin(PI*u))+abs(l)*.154+.031*l*cos(a))
+   points.push(r*cos(a)-w*sin(a),y,r*sin(a)+w*cos(a))
+   tex.push(.5+.5*l,u)
+   const tint=(.51+.46*u+.23*t)*(1-.24*abs(l))*(.89+.13*sin(j*2))
+   colors.push(tint,tint,tint)
+   const b=points.length/3-1
+   if(k&&l>-1)indices.push(b-4,b-3,b,b-4,b,b-1)
+  }
+ }
+ const g=new T.BufferGeometry()
+ g.setAttribute('position',new T.Float32BufferAttribute(points,3))
+ g.setAttribute('uv',new T.Float32BufferAttribute(tex,2))
+ g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ g.setIndex(indices);g.computeVertexNormals();return g
 }
-// Bake diffuse tree shadows into the drifts once, following their height.
-function shadeUnderTree(x,d,h){
- const attrs=trailGeo.attributes,span=Math.min(8,h*.74)
- const start=Math.max(0,Math.floor((d-span)*2)-firstSnowRow)
- const end=Math.min(snowRows,Math.ceil((d+span)*2)-firstSnowRow)
- for(let row=start;row<=end;row++){
-  for(let k=0;k<=columns;k++){
-   let i=row*(columns+1)+k
-   const dz=(-attrs.position.getZ(i)-d)/span
-   const dx=(attrs.position.getX(i)-x+.09*h)/(.39*h)
-   const amount=Math.max(0,1-dz*dz-dx*dx)**2
-   if(amount>0){
-    attrs.color.setXYZ(i,attrs.color.getX(i)*(1-.34*amount),attrs.color.getY(i)*(1-.24*amount),attrs.color.getZ(i)*(1-.12*amount))
+const forestCrowns=[crown(0),crown(1)]
+const trunks=[],cabinPosts=[]
+function terrainTile(tx,td){
+ const N=spanMetres,L=N+3,x0=tx*N,d0=td*N
+ const heights=new Float32Array(L*L),ice=new Float32Array(L*L)
+ const node=new T.Group(),trees=[]
+ const tile={node,heights,trees,tx,td}
+ landTiles.set(tx+','+td,tile)
+ for(let j=-1;j<=N+1;j++)for(let i=-1;i<=N+1;i++){
+  const k=(j+1)*L+i+1,m=lakeMargin(x0+i,d0+j)
+  heights[k]=landHeight(x0+i,d0+j,m)
+  ice[k]=1-T.MathUtils.smoothstep(m,.86,1.09)
+ }
+ const g=new T.PlaneGeometry(N,N,N,N),p=g.attributes.position,n=g.attributes.normal
+ const depth=new Float32Array(p.count*4),colors=new Float32Array(p.count*3)
+ for(let j=0,k=0;j<=N;j++)for(let i=0;i<=N;i++,k++){
+  const h=(j+1)*L+i+1
+  p.setXYZ(k,x0+i,heights[h]+.002,-d0-j)
+  const dx=heights[h-1]-heights[h+1],dz=heights[h+L]-heights[h-L],len=Math.hypot(dx,2,dz)
+  n.setXYZ(k,dx/len,2/len,dz/len)
+  depth[k*4]=1;depth[k*4+1]=x0+i;depth[k*4+3]=ice[h]
+  colors[k*3]=.985;colors[k*3+1]=.98;colors[k*3+2]=1.04
+ }
+ g.setAttribute('powderDepth',new T.BufferAttribute(depth,4))
+ g.setAttribute('color',new T.BufferAttribute(colors,3))
+ const snow=new T.Mesh(g,packedMaterial)
+ snow.receiveShadow=true;node.add(snow);tile.ground=g
+ const groups=new Map()
+ function plant(geometry,material,X,Y,D,w,h,a){
+  let batch=groups.get(geometry)
+  if(!batch){batch={geometry,material,items:[]};groups.set(geometry,batch)}
+  batch.items.push(new T.Matrix4().makeRotationY(a).scale(new T.Vector3(w,h,w)).setPosition(X,Y,-D))
+ }
+ const smoothEdge=T.MathUtils.smoothstep
+ for(let i=0;i<54;i++){
+  const pick=k=>terrainRandom(tx,td,i*11+91+k)
+  const X=x0+N*pick(0),D=d0+N*pick(1)
+  const fringe=.84*smoothEdge(abs(X),6,14)*(1-smoothEdge(abs(X),26,53))*(1-smoothEdge(abs(D-15),29,66))
+  const grove=Math.max(fringe,landNoise(X,D,35,12)*.74+landNoise(X,D,12,44)*.26)
+  if(grove<.432+pick(2)*.243||lakeMargin(X,D)<1.1)continue
+  if((X*X+(D+6)**2<231)||(abs(X)<5&&D>0&&D<42))continue
+  const kind=pick(3)<.59?0:1
+  const birch=landNoise(X,D,61,17)>.68&&pick(4)<.67
+  const h=2.7+pick(5)*9.3,w=h*(birch?.74:.49+.21*pick(6)),a=pick(7)*PI*2
+  const Y=worldSurface(X,D)
+  trees.push({X,D,r:1.16+h*.023})
+  if(birch)plant(sprays3D,firs[6],X,Y+h*.482,D,w,h,a)
+  else{
+   plant(woodCores[kind],corePaint,X,Y+h*.48,D,w,h,a)
+   plant(forestCrowns[kind],branchPaint,X,Y+h*.48,D,w,h,a)
+  }
+  for(let q=0;q<3;q++){
+   const u=a+q*2.4,px=X+.51*cos(u),pd=D+.51*sin(u)
+   plant(drift,bankPaint,px,Y-.117,pd,.92+.2*sin(u),.43+.15*cos(u),u)
+  }
+  if(i%4===0)plant(forestCrowns[0],branchPaint,X+.85*cos(a),Y+.57,D+.85*sin(a),1.12,1.58,a)
+ }
+ for(const {geometry,material,items} of groups.values()){
+  const mesh=new T.InstancedMesh(geometry,material,items.length)
+  items.forEach((m,i)=>mesh.setMatrixAt(i,m))
+  mesh.castShadow=geometry!==drift
+  node.add(mesh)
+ }
+ scene.add(node)
+}
+const bankPaint=new T.MeshLambertMaterial({color:0xe4eefa})
+let lastChunk='',pendingTiles=[]
+function streamTerrain(X,D){
+ const a=Math.floor(X/spanMetres),b=Math.floor(D/spanMetres),key=a+','+b
+ // Build the outer ring over several frames. A restart or a large jump
+ // must populate the full visible area before drawing any snow.
+ if(key===lastChunk){
+  if(pendingTiles.length){
+   const [i,j]=pendingTiles.pop()
+   terrainTile(i,j)
+   trunks.push(...landTiles.get(i+','+j).trees)
+  }
+  return
+ }
+ pendingTiles=[]
+ const nearby=landTiles.has(key)
+ lastChunk=key
+ for(const [id,t] of landTiles){
+  if(abs(t.tx-a)<=3&&abs(t.td-b)<=3)continue
+  scene.remove(t.node)
+  for(const o of t.node.children)if(o.isInstancedMesh)o.dispose()
+  t.ground.dispose();landTiles.delete(id)
+ }
+ trunks.length=0;trunks.push(...cabinPosts)
+ for(let j=b-3;j<=b+3;j++)for(let i=a-3;i<=a+3;i++){
+  const id=i+','+j
+  if(!landTiles.has(id)){
+   if(nearby&&(abs(i-a)===3||abs(j-b)===3)){
+    pendingTiles.push([i,j]);continue
    }
+   terrainTile(i,j)
   }
+  trunks.push(...landTiles.get(id).trees)
  }
 }
-const canopy=new Float32Array(601)
-const treeShade=new T.MeshBasicMaterial({map:soft,color:0x364977,transparent:true,opacity:.37,depthWrite:false})
-for(let i=0;i<1800;i++){
- let s=rand()*850-128,side=rand()<.5?-1:1,r=7.6+rand()**1.6*50,x=path(s)+side*r,h=3+rand()*10
- if(s<85)h*=.61
- if(clearTrees(x,s)||(s<70&&r<6+Math.max(0,s)*.14)||(s>175&&s<265&&side<0&&r<38)||(s>585&&s<632&&r<16))continue
-
- let grove=sin(s*.062+side*2)+cos(x*.18)
- let kind=rand()<(grove>.6?.35:.085)?6+Math.floor(rand()*3):Math.floor(rand()*6)
- if(kind===4)h*=.6
- let width=[.46,.52,.55,.44,.36,.43,.72,.91,.84][kind]*(.78+rand()*.51)
- inst(cards,firs[kind],x,surfaceHeight(x,s)+h*.491-.12,-s,h*width*(rand()<.5?-1:1),h,1)
- if(r<24)shadeUnderTree(x,s,h*.65)
- if(r<16)for(let at=Math.max(0,Math.floor(s)-20);at<=Math.min(600,Math.ceil(s)+7);at++){
-  canopy[at]+=Math.max(0,1-abs(s-at-6)/14)*h/r
- }
-
-}
-// Vary the verge with young spruces, sunlit clusters, and wind-scoured snow.
-for(let j=0;j<320;j++){
- let d=rand()*638,side=rand()<.5?-1:1,h=.65+rand()*2.25,X=path(d)+side*(5.6+rand()*7)
- if(clearTrees(X,d))continue
- inst(cards,firs[j%3===0?2:0],X,surfaceHeight(X,d)+h*.46-.095,-d,h*.64,h,1)
- shadeUnderTree(X,d,h*1.35)
-}
-for(let s=12;!freeRoam&&s<600;s+=20)for(let a of [-1,1]){
- let x=path(s)+a*4.85
- if(abs(x-path(s)-splitAt(s))<4.6)continue
- let baseY=surfaceHeight(x,s)-.12
- inst(cube,0x67423b,x,baseY+.55,-s,.11,1.1,.11)
- inst(cube,0xc44126,x,baseY+.97,-s,.135,.28,.135)
- inst(cube,0xffddac,x,baseY+1,-s,.141,.053,.141)
- inst(drift,0xf9f4f5,x,baseY+1.11,-s,.21,.114,.21)
- inst(shadowPlane,treeShade,x+.13,baseY+.14,-s+.3,.47,1,1.18)
-}
-// A second, continuous tree line in the distance.
-for(let i=0;i<850;i++){
- let d=rand()*780-95,side=rand()<.5?-1:1,X=path(d)+side*(8+rand()*31),h=3+rand()*6
- if(clearTrees(X,d)||d<65&&abs(X-path(d))<14)continue
- inst(cards,firs[i%3],X,surfaceHeight(X,d)+h*.475-.14,-d,h*.53,h,1)
-}
-// Stands of spruce with open lanes between them, and a dense outer rim.
-const trunks=[]
-if(freeRoam){
- const stands=[[-28,23],[46,32],[5,57],[-87,88],[-36,121],[86,137],[0,163],[-84,181],[69,211],[23,226],[-56,-24],[68,-17]]
- for(let i=0;i<790;i++){
-  const [a,b]=stands[i%stands.length]
-  let X=a+(rand()+rand()-1)*22,d=b+(rand()+rand()-1)*24
-  if(i>245){
-   if(i%2){X=(i%4===1?1:-1)*(106+rand()*13);d=rand()*325-65}
-   else{X=rand()*235-117;d=i%4===0?-53-rand()*12:243+rand()*14}
-  }
-  const h=(3+9*rand())*(i%8===0?.49:1)
-  if(i<246)trunks.push({X,D:d,r:1.17+h*.019})
-  const birches=sin(.16*X+.19*d)+cos(.084*d)>.99&&i%3!==0
-  const kind=birches?6+i%3:[0,2,5,3,0,1,2,4,5][i%9]
-  const width=birches?.74:kind===1?.71:.56+.117*cos(i*4.27)
-  inst(cards,firs[kind],X,surfaceHeight(X,d)+h*.48-.04,-d,h*width,h,1)
-  if(i<246){
-   shadeUnderTree(X,d,h*.64)
-   // Young growth, tree wells and the mounds of snow shed from limbs.
-   const radius=1.1+.064*h
-   for(let n=0;n<5;n++){
-    const a=i*1.29+n*2.4,dist=radius*(.44+.21*cos(i+n*3.7))
-    const tx=X+cos(a)*dist,td=d+sin(a)*dist
-    const base=surfaceHeight(tx,td)
-    const w=radius*(.57+.16*sin(a*3))
-    inst(drift,0xdde7f8,tx,base-.084,-td,w,.28+.15*cos(a)**2,w*.82)
-    if(n===1&&i%3===0){
-     const size=.74+.88*cos(i*3.55)**2
-     inst(cards,firs[i%2?2:0],tx,base+.46*size,-td,size*.75,size,1)
-    }
-   }
-  }
- }
-}
-for(let {geo,color,items} of Object.values(batches)){
- let mesh=new T.InstancedMesh(geo,color.isMaterial?color:new T.MeshLambertMaterial({color,flatShading:false}),items.length)
- items.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.castShadow=geo!==shadowPlane;scene.add(mesh)
- scenery.push({mesh,center:Math.floor(-items[0].elements[14]/55)*55+27.5})
-}
-
+streamTerrain(0,0)
 
 const hut=group(scene,path(600),0,-622)
 const cedar=0x77432f,trim=0x422627,cap=0xf6f7ff

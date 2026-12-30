@@ -374,7 +374,7 @@ const spindrift=Array.from({length:18},(_,i)=>{
 const moosePuff=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xfef5e4,transparent:true,depthWrite:false}))
 neck.add(moosePuff)
 function weather(dt,now){
- const lakeWind=Math.exp(-((s-178)**2)/2200)
+ const lakeWind=1-T.MathUtils.smoothstep(lakeMargin(x,s),.95,1.65)
  const breeze=.5+.5*sin(now*.78+sin(now*.421))
  gust.value=(ridgeRun?.62+.59*breeze:(.19+.7*lakeWind+.19*(1-cos(s*.057)))*breeze)
  windShift.value+=dt*gust.value*2.37
@@ -383,8 +383,9 @@ function weather(dt,now){
   const t=(now*.24+windShift.value*.42)/period+i*.683
   const u=t%1
   const d=((i*11.413+52-s)%38+38)%38
-  const at=s+d
-  const X=path(at)+11*(u-.5)
+  const lateral=11*(u-.5)
+  const at=s+d*cos(viewYaw)-lateral*sin(viewYaw)
+  const X=x+d*sin(viewYaw)+lateral*cos(viewYaw)
   mist.position.set(X,surfaceHeight(X,at)+.07+.14*sin(i*45+u*6)**2+.21*T.MathUtils.smoothstep(abs(u-.5),.31,.5),-at)
   mist.material.opacity=gust.value*(.24-.11*polar.value)*sin(PI*u)*T.MathUtils.smoothstep(d,3,11)*(1-T.MathUtils.smoothstep(d,28,38))
   mist.visible=mist.material.opacity>.009
@@ -965,7 +966,7 @@ function alongTrail(now){
  for(let i=0;i<needles.length;i++)needles[i].map=firs[i].map
  for(const {veil,d} of valleyHaze){
   const dist=abs(d-s)
-  veil.visible=dist<99&&dist>12
+  veil.visible=!freeRoam&&dist<99&&dist>12
   if(!veil.visible)continue
   veil.position.set(path(d)+sin(.25*now+d)*3,elevation(d)+.49,-d)
   veil.material.color.copy(scene.fog.color)
@@ -1042,7 +1043,9 @@ function makeValley(){
  beacon(lodge,-2.2,6.94,0,0xffaa49,.32)
  finishScenery(lodge)
  // Keep the team out of the cabin footprint.
- for(let i=-3;i<=3;i++)for(let j=-2;j<=2;j++)trunks.push({X:i,D:-13+j,r:1.52})
+ for(let i=-3;i<=3;i++)for(let j=-2;j<=2;j++)cabinPosts.push({X:i,D:-13+j,r:1.52})
+ trunks.unshift(...cabinPosts)
+ lampCenters.value[0].set(-2.1,10.4);lampCenters.value[1].set(2.1,10.4);lampCenters.value[2].set(0,10)
  function reset(){
   journal.length=0;mileage=0;treeStop=-10
   expanded=false;compass.classList.remove('chart')
@@ -1051,20 +1054,27 @@ function makeValley(){
   ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,214,240)
   const gold='#ffdc96'
   if(expanded){
-   const pos=(X,D)=>[107+X*.72,109-(D-95)*.66]
+   const pos=(X,D)=>[107+(X-x)*.72,109-(D-s)*.72]
    ctx.strokeStyle='#94b5cd36';ctx.lineWidth=1
    for(let i=0;i<9;i++){
     ctx.beginPath();ctx.moveTo(25+i*20,11);ctx.lineTo(25+i*20,210)
     ctx.moveTo(25,11+i*25);ctx.lineTo(186,11+i*25);ctx.stroke()
    }
-   ctx.fillStyle='#52879f';ctx.beginPath();ctx.ellipse(...pos(40,105),22,31,0,0,PI*2);ctx.fill()
+   ctx.save();ctx.beginPath();ctx.rect(10,10,194,199);ctx.clip()
+   ctx.fillStyle='#52879f'
+   for(let i=-135;i<136;i+=4)for(let j=-140;j<141;j+=4){
+    if(lakeMargin(x+i,s+j)<1)ctx.fillRect(...pos(x+i,s+j),3,3)
+   }
    ctx.font='bold 10px system-ui';ctx.textAlign='center'
    ctx.fillStyle=gold;ctx.fillText('N',107,10)
    ctx.beginPath();ctx.strokeStyle='#b6d5db';ctx.lineWidth=1.6
    journal.forEach(([X,D])=>ctx.lineTo(...pos(X,D)));ctx.stroke()
    ctx.fillStyle='#9dc1c0'
    for(const t of trunks){ctx.beginPath();ctx.arc(...pos(t.X,t.D),1.13,0,7);ctx.fill()}
-   ctx.fillStyle=gold;ctx.fillText('Cabin',...pos(0,-31))
+   ctx.restore()
+   const homeDist=Math.hypot(x,s+13)
+   const scale=Math.min(.72,76/Math.max(1,homeDist))
+   ctx.fillStyle=gold;ctx.fillText(homeDist<107?'Cabin':'Cabin '+Math.round(homeDist)+' m',107-x*scale,121+(s+13)*scale)
    ctx.fillStyle='#fff3d4';ctx.fillText('Tap to fold map',107,229)
    ctx.save();ctx.translate(...pos(x,s));ctx.rotate(heading)
    ctx.fillStyle='#ff7955';ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(6,6);ctx.lineTo(0,3);ctx.lineTo(-6,6);ctx.fill();ctx.restore()
@@ -1085,10 +1095,10 @@ function makeValley(){
    mileage+=v*dt
    const last=journal.at(-1)
    if(!last||Math.hypot(x-last[0],s-last[1])>1.5)journal.push([x,s])
+   if(journal.length>6000)journal.splice(0,1000)
    compass.lastChild.textContent=expanded?'':azimuth(heading)
    drawCompass(-heading)
-   const edge=abs(x)>92||abs(s-95)>133
-   $('#cue').textContent=time-treeStop<2?'Turn away · Hold Brake to back up':edge?'Valley edge · Turn back':stopped?'Hike to go · Haw or Gee to turn':''
+   $('#cue').textContent=time-treeStop<2?'Turn away · Hold Brake to back up':stopped?'Hike to go · Haw or Gee to turn':''
   }
   routeLabel.textContent='Distance'
   $('#meters').textContent=mileage>=1000?(mileage/1000).toFixed(2)+' km':Math.floor(mileage)+' m'
@@ -1099,8 +1109,8 @@ function makeValley(){
   const scale=Math.min(w/103,h/138)
   c.save()
   c.translate(w*.5,h*.52);c.scale(scale,scale);c.translate(-x,s)
-  c.fillStyle='#abc6dc';c.beginPath();c.ellipse(40,-105,31,48,0,0,7);c.fill()
-  c.strokeStyle='#8798ab';c.lineWidth=1;c.strokeRect(-101,-236,202,282)
+  c.fillStyle='#abc6dc'
+  for(let i=-100;i<100;i+=4)for(let j=-160;j<160;j+=4)if(lakeMargin(x+i,s+j)<1)c.fillRect(x+i,-s-j,4,4)
   c.beginPath();journal.forEach(([X,D])=>c.lineTo(X,-D));c.stroke()
   c.fillStyle='#385958'
   for(const t of trunks){c.beginPath();c.arc(t.X,-t.D,t.r,0,7);c.fill()}

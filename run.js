@@ -1127,7 +1127,7 @@ function exhale(dog,dt,i){
 const spray=new Float32Array(3*540).fill(-30),velocities=new Float32Array(spray.length)
 let nextParticle=0
 function kick(origin,angle,amount,force,side=0){
- const ice=freeRoam?1-T.MathUtils.smoothstep(Math.hypot((origin.x-40)/31,(-origin.z-105)/48)+.055*cos(origin.z*.28),.89,1.12):iceAt(-origin.z,ridingLane(-origin.z))
+ const ice=freeRoam?1-T.MathUtils.smoothstep(lakeMargin(origin.x,-origin.z),.89,1.12):iceAt(-origin.z,ridingLane(-origin.z))
  amount=Math.ceil(amount*(1-.86*ice));force*=1-.56*ice
  for(let k=0;k<amount;k++){
   let n=nextParticle*3
@@ -1505,16 +1505,31 @@ function makeMusher(){
   const elbow=puff(rider,rust,0,0,0,.154,.15,.15)
   const knee=puff(rider,pants,0,0,0,.174,.18,.188)
   const cuff=joint(trim,.192)
-  limbs.push((weight,braking)=>{
-   bootRoot.position.x=side*.305-(side===1?.176*braking:0)
-   const ankle=bootRoot.position.clone().add(new T.Vector3(0,.111,0))
+  limbs.push((weight,braking,step)=>{
+   if(side>0){
+    const {out,air,drive,heel,reach}=step
+    // Lift clear of the footboard, plant outside the right runner,
+    // roll through the toe, then bring the boot back over the deck.
+    const pedal=braking*(1-out)
+    const X=.305+.241*out-.183*pedal
+    const Z=1.389-.32*reach+drive
+    const floor=sled.localToWorld(new T.Vector3(X,0,Z))
+    const ground=surfaceHeight(floor.x,-floor.z)-floor.y
+    const tilt=.51*heel
+    bootRoot.position.set(X,.141*(1-out)+(ground-.034)*out+air+.196*sin(tilt)
+       +.078*sin(PI*pedal)-.021*pedal,Z)
+    bootRoot.rotation.set(-tilt,.092*out,-.064*out)
+   }
+   const ankle=rider.worldToLocal(bootRoot.localToWorld(new T.Vector3(0,.111,0)))
    const hip=rider.worldToLocal(coat.localToWorld(new T.Vector3(.118*side,-.019,.008)))
    const shoulder=rider.worldToLocal(coat.localToWorld(new T.Vector3(.223*side,.441,0)))
    const k=knee.position.lerpVectors(hip,ankle,.505)
    const bend=Math.sqrt(Math.max(.003,.428**2-hip.distanceToSquared(ankle)*.25))
-   k.z-=bend;k.y-=(ankle.z-hip.z)*bend/.8;k.x+=side*.009+.025*weight
+   k.z-=bend;k.y-=(ankle.z-hip.z)*bend/.8
+   k.x+=side*.009+.062*weight+(side>0?.052*step.out:0)
    const e=elbow.position.lerpVectors(shoulder,grip,.52)
-   e.z+=.131;e.x+=side*.063;e.y-=.111
+   const fold=Math.sqrt(Math.max(.009,.343**2-shoulder.distanceToSquared(grip)*.25))
+   e.z+=fold*.71;e.x+=side*(.034+.32*fold)+.028*weight;e.y-=fold*.56
    thigh(hip,k);shin(k,ankle);upper(shoulder,e);lower(e,grip)
    cuff(grip.clone().lerp(e,.134),grip.clone().lerp(e,.26))
   })
@@ -1545,19 +1560,60 @@ function makeMusher(){
  }
  rider.traverse(o=>{if(o.material===enamelPaint)o.material=weave})
  casts(rider)
- let weight=0,braking=0
- return (dt,driver,jolt)=>{
-  rider.visible=!driver
-  weight+=(clamp(lean,-1,1)-weight)*(1-Math.exp(-dt*6))
-  braking+=(Number(!!keys.ArrowDown&&v>.1)-braking)*(1-Math.exp(-dt*9))
-  const brace=clamp01(v/10)
-  const travel=clamp01(v*.24)
-  const balance=.008*sin(weatherTime.value*2.31)+travel*.016*sin(phase*.49)
-  coat.position.set(.101*weight+balance,1.051-.079*braking-.031*abs(weight)-.044*brace+.008*jolt+.006*sin(weatherTime.value*2.33),1.17+.08*braking-.047*brace)
-  coat.rotation.set(-.195-.166*brace+.108*braking+.011*jolt,-.145*weight-.045,-.175*weight-balance,'YXZ')
-  hood.rotation.set(.154+.137*brace-.011*jolt,-.31*weight+.134*sin(weatherTime.value*.91),.098*weight)
-  for(const update of limbs)update(weight,braking)
+ let weight=0,hips=0,braking=0,ankle=0,look=0,load=0,previous=0
+ let start=-10,plant=null,release=-10,travel=0
+ function begin(){
+  start=time;plant=null;release=-10;travel=0
+  weight=hips=braking=ankle=look=load=previous=0
  }
+ function pose(dt,driver,jolt){
+  rider.visible=!driver
+  if(mode!=='running')dt=0
+  const followRate=k=>1-Math.exp(-dt*k)
+  const elapsed=time-start
+  const smooth=T.MathUtils.smoothstep
+  const brake=keys.ArrowDown||brakeTap>0
+  const moving=smooth(v,0,3)
+  const push=elapsed>=0&&elapsed<1.45
+  if(push&&release<start){
+   if(elapsed>=.21&&!plant){
+    plant={length:trail.at(-1).length}
+   }
+   if(plant)travel=Math.min(.65,trail.at(-1).length-plant.length)
+   if(travel>=.65||elapsed>.81||brake)release=time
+  }
+  const recovery=release<start?0:time-release
+  const returning=smooth(recovery,0,.39)
+  const out=push?smooth(elapsed,.034,.21)*(1-smooth(recovery,.105,.35)):0
+  const heel=out*smooth(travel,.23,.65)*(1-smooth(recovery,.02,.34))
+  const air=push?.181*sin(PI*smooth(elapsed,0,.21))+.222*sin(PI*returning):0
+  const reach=push?smooth(elapsed,.025,.215)*(1-returning):0
+  const drive=push?travel*(1-returning):0
+  const kickPose={out,air,drive,heel,reach}
+  const loadLeg=out*(1-.46*heel)
+  const steer=clamp(lean,-1,1)*moving
+  const arc=clamp(angleGap(follow(5.6).a,follow(8).a)*v/2.65,-1,1)
+  const accel=dt?clamp((v-previous)/dt,-6,5):0
+  previous=v
+  load+=(accel*.16-load)*followRate(6)
+  look+=(steer-look)*followRate(12)
+  weight+=(clamp(.44*steer+.62*arc,-1,1)-weight)*followRate(7.1)
+  hips+=(weight-hips)*followRate(5.7)
+  ankle+=(Number(brake&&!out&&v>.03)-ankle)*followRate(brake?12:5)
+  braking+=(ankle-braking)*followRate(brake?8:4)
+  const brace=clamp01(v/10)
+  const balance=.009*sin(time*2.31)+moving*.011*sin(phase*.49)
+  const compress=.072*abs(hips)+.136*braking+.14*loadLeg+.027*Math.max(0,load)
+  coat.position.set(.159*hips+balance-.075*loadLeg-.058*ankle,
+    1.054-compress-.045*brace+.009*jolt+.007*sin(time*2.33),
+    1.17+.124*braking-.042*brace-.053*load+.033*heel)
+  coat.rotation.set(-.197-.154*brace+.084*braking-.106*load-.13*loadLeg+.012*jolt,
+    -.226*weight-.033+.134*reach-.16*drive,-.245*weight-balance+.077*loadLeg,'YXZ')
+  hood.rotation.set(.154+.13*brace+.12*load-.01*jolt,-.39*look+.071*sin(time*.91),.158*weight)
+  for(const update of limbs)update(hips,ankle,kickPose)
+ }
+ pose.begin=begin
+ return pose
 }
 const poseMusher=makeMusher()
 
@@ -1576,7 +1632,7 @@ const hint=$('#hint'),go=$('#go'),pause=$('#pause'),instructions=hint.textConten
 
 // Procedural foley. Short grains follow actual contacts; the continuous
 // scrape and wind have separate filters and respond to the snow and speed.
-let master,wind,rail,rumble,engine,wheels,impact,muted=false,lastImpact=-1
+let master,wind,rail,rumble,engine,wheels,impact,muted=true,lastImpact=-1
 const muteButton=$('#mute')
 muteButton.onclick=()=>{
  muted=!muted
@@ -1663,16 +1719,17 @@ function command(key){
  }
 }
 function callTeam(){
- if(mode==='running'){pushTime=v<.3?1.14:.54;launch=false;stopped=false}
+ if(mode==='running'){if(stopped&&v===0&&time-treeStop>2)poseMusher.begin();pushTime=v<.3?1.14:.54;launch=false;stopped=false}
 }
 go.onclick=()=>{
  if(mode!=='paused'){resetJourney();pushTime=2.5;launch=true}
 
  if(mode==='done'){centerView();s=x=v=dx=time=phase=0;stopped=false;impressions.reset();resetTrail()
- for(const dog of dogs){dog.lastAngle=undefined;dog.sink=dog.speed=dog.effort=dog.bracing=dog.lope=dog.load=dog.reach=0;dog.cantering=false;for(const {foot} of dog.legs)foot.userData={}}
+ for(const dog of dogs){dog.lastAngle=undefined;dog.bank=dog.sink=dog.speed=dog.effort=dog.bracing=dog.lope=dog.load=dog.reach=0;dog.cantering=false;for(const {foot} of dog.legs)foot.userData={}}
  spray.fill(-30);velocities.fill(0)}
+ if(mode!=='paused')poseMusher.begin()
  setMode('running')
- try{sound()}catch(e){master=null;audio=null;console.warn('Sound unavailable',e)}
+ try{if(!muted)sound()}catch(e){master=null;audio=null;console.warn('Sound unavailable',e)}
 }
 $('h1').textContent=routeTitle
 let skyPicked=routeParams.has("explicit")
@@ -1772,7 +1829,7 @@ cameraButton.onclick=()=>{
  cameraButton.setAttribute('aria-pressed',String(teamView))
  cameraButton.title=teamView?'Return to sled':'See the team'
 }
-let trail,heading,lean=0,turnRate=0,viewYaw=0,viewRoll=0
+let trail,heading,skid=0,skidSpeed=0,runnerRoll=0,lean=0,turnRate=0,viewYaw=0,viewRoll=0
 // The player's heading is never corrected to a centreline. A fork locks
 // once the two drivable envelopes separate, and unlocks at the merge.
 const corners=ridgeRun?[39,79,122,166,216,270,315,366,427,478,533,575]:lakeRun?[61,125,208,248,321,416,470,538]:[61,111,224,261,322,429,463,535,566]
@@ -1837,7 +1894,7 @@ function resetTrail(){
   trail.push({d,x:path(d),a:Math.atan(path(d+.5)-path(d-.5)),length:d})
  }
  heading=trail.at(-1).a
- lean=turnRate=viewRoll=0;viewYaw=trail[30].a
+ skid=skidSpeed=runnerRoll=lean=turnRate=viewRoll=0;viewYaw=trail[30].a
 }
 resetTrail()
 function follow(back){
@@ -1892,7 +1949,9 @@ function advance(dt,steer){
   if(time-treeStop<2&&!steer&&v<.3&&trunkAt(front.x+.05*sin(heading),front.d+.05*cos(heading))){
    v=dx=0;return
   }
-  const yaw=steer*(v<.3?1.32:Math.min(1.21,v*.213))*dt
+  const demand=steer*Math.min(1.21,v*.213)
+  turnRate+=(demand-turnRate)*(1-Math.exp(-dt*(steer?9:13)))
+  const yaw=(v<.3?steer*1.22:turnRate)*dt
   if(v<.3&&yaw&&blockedPivot(yaw)){treeStop=time;return}
   heading+=yaw
   lean+=((v<.3?0:yaw/dt)-lean)*Math.min(1,dt*7)
@@ -1910,8 +1969,6 @@ function advance(dt,steer){
    if(time-treeStop>.8)pulse(32)
    treeStop=time;v=dx=pushTime=0;return
   }
-  const outside=(a,b)=>Math.max(abs(a)-101,abs(b-95)-141)
-  if(outside(X,D)>0&&outside(X,D)>=outside(front.x,front.d)){v=dx=0;return}
   if(time-treeStop<2&&v>1.5)treeStop=-10
   trail.push({x:X,d:D,a:heading,length:front.length+step})
   while(trail[1].length<front.length-25)trail.shift()
@@ -1988,7 +2045,7 @@ function frame(now){
  // Average the pull across the wheel dogs, leaders and runner contact.
  const grade=freeRoam?(surfaceHeight(leader.x,leader.d)-surfaceHeight(x,s))/7.4:(driveY(leader.d)-driveY(s))/7.4
  const gravity=9.81*grade/Math.hypot(1,grade)
- const ice=iceAt(s,ridingLane(s))
+ const ice=1-T.MathUtils.smoothstep(lakeMargin(x,s),.86,1.09)
  const resistance=clamp01((impressions.depthAt(leader.x-.61*cos(heading),leader.d+.61*sin(heading))+impressions.depthAt(leader.x+.61*cos(heading),leader.d-.61*sin(heading)))/.39)
  const cruise=11-3.9*resistance+1.5*ice-(gravity>0?1.93:1.34)*gravity
  const drag=rollRisk*rollRisk*7+impactKick*2
@@ -1996,7 +2053,8 @@ function frame(now){
  // A command changes pace, never direction. Runners drag more in loose snow.
  const tight=Number(routeID==="mail")*(1-ridingLane(leader.d))*T.MathUtils.smoothstep(leader.d,416,429)*(1-T.MathUtils.smoothstep(leader.d,454,469))
  const loose=T.MathUtils.smoothstep(edge,2.14-.94*tight,3.44-.58*tight)
- target=Math.min(target,cruise+(2.35-cruise)*loose,Math.max(.24,Math.sqrt(6.3*(600-s))))
+ if(driving&&!brake)target=Math.max(2,target)
+ target=Math.min(target,Math.max(2,cruise)+(2.35-cruise)*loose)
  if(towardBank>.015&&edge>1.55){
   const room=Math.max(0,3.64-edge)/towardBank
   target=Math.min(target,Math.sqrt(room*10))
@@ -2015,14 +2073,14 @@ function frame(now){
   }
  }
  const iceGrip=1-(lakeRun?.35:.41)*ice
- const coasting=!driving&&!brake&&edge<2.55&&v>.25&&v*v<6.3*(600-s)
+ const coasting=!driving&&!brake&&edge<2.55&&v>.25
  if(coasting){
   v=Math.max(0,v-dt*((1.02+.14*v)*iceGrip+gravity+loose*2.35+drag+.94*resistance))
  }else{
   const decel=brake?5.8*iceGrip+gravity:target===0?1.02+.14*v+loose*2.35:5.5
   const accel=3.4+.9*Number(!!keys.ArrowUp)-gravity-1.31*resistance
   // Carry speed over short rises. Hard banking scrubs speed.
-  const rolling=driving&&!brake&&edge<1.5&&target>=cruise-.01&&s<572
+  const rolling=driving&&!brake&&edge<1.5&&target>=cruise-.01
   v=Math.max(0,v+clamp(target-v,-dt*(rolling?1.1+Math.max(0,gravity):decel),dt*accel)-dt*drag)
  }
  if(target===0&&v<.04)v=0
@@ -2058,17 +2116,40 @@ function frame(now){
  let base=follow(7.4),stride=Math.min(1,v/1.65)
  const stern=follow(8.16),bow=follow(6.64)
  base.a+=angleGap(Math.atan2(bow.x-stern.x,bow.d-stern.d),base.a)
+ // The runners take the bend after the leaders. A damped lateral
+ // response lets the tail slip farther on glazed ice than in powder.
+ const curve=angleGap(bow.a,stern.a)/1.52
+ const grip=T.MathUtils.smoothstep(looseDepth(x,s),.002,.12)
+ const force=clamp(curve*v*v,-14,14)
+ const desired=-force*(.026-.016*grip)*(keys.ArrowDown?.55:1)
+ for(let t=dt;t>0;t-=.012){
+  const h=Math.min(t,.012)
+  skidSpeed+=((desired-skid)*58-skidSpeed*(10+grip*4))*h
+  skid+=skidSpeed*h
+  runnerRoll+=(-force*.004-runnerRoll)*(1-Math.exp(-h*8))
+ }
+ base.a+=clamp(.33*curve-.18*skid,-.132,.132)
+ const cx=x+skid*cos(base.a),cd=s-skid*sin(base.a)
  impressions.prepare(x,s)
- const runnerDepth=.32*looseDepth(x,s)
- sledShade.position.y=.026+runnerDepth
- sled.position.set(x,surfaceHeight(x,s)-runnerDepth,-s);alignToSlope(sled,s,base.a)
- sled.rotation.z+=Math.sign(lean)*rollRisk*.18
- sled.position.y+=rollRisk*.058+impactKick*.048
- const vibration=reduceMotion?0:Math.min(v/10,1)*(1+.7*T.MathUtils.smoothstep(abs(leadOffset()),2,3.4))*(.62*sin(s*3.61)+.26*sin(s*7.12)+.12*cos(s*9.06))
+ const sampleRunner=(side,along)=>{
+  const X=cx+side*cos(base.a)+along*sin(base.a)
+  const D=cd-side*sin(base.a)+along*cos(base.a)
+  return surfaceHeight(X,D)-.32*impressions.depthAt(X,D)
+ }
+ const fl=sampleRunner(-.395,.85),fr=sampleRunner(.395,.85)
+ const rl=sampleRunner(-.395,-1.11),rr=sampleRunner(.395,-1.11)
+ const midHeight=sampleRunner(0,0),mean=(fl+fr+rl+rr)*.25
+ const pitch=Math.atan((fl+fr-rl-rr)/3.92)
+ const bank=Math.atan((fr+rr-fl-rl)/1.58)
+ const height=.48*midHeight+.52*mean+.067*pitch
+ sledShade.position.y=.026+surfaceHeight(cx,cd)-height
+ sled.position.set(cx,height,-cd)
+ sled.rotation.set(pitch,-base.a,bank+runnerRoll,'YXZ')
+ const vibration=reduceMotion?0:stride*(.43*sin(phase*1.82)+.24*sin(phase*3.24)+clamp((midHeight-mean)*8,-.62,.62))
  poseMusher(cameraDt,driverView,vibration)
- const load=clamp((gradeAt(s+1)-gradeAt(s-1))*7,-1,1)
+ const load=clamp((midHeight-mean)*14,-1,1)
  cargo.position.y=.007*vibration+.004*abs(load)
- cargo.rotation.z=-.023*lean+.009*vibration
+ cargo.rotation.z=runnerRoll*.47+.009*vibration
  cargo.rotation.x=.012*vibration-.018*load
  for(const {ski,rest,side} of runners){
   const attr=ski.geometry.attributes.position
@@ -2082,7 +2163,11 @@ function frame(now){
  for(let i=0;i<6;i++){
  let {root,body,legs,tail,head}=dogs[i],back=(2-Math.floor(i/2))*2.2,side=i%2?1:-1
  let pos=follow(back),ahead=follow(Math.max(0,back-.8)),angle=back===0?heading:Math.atan2(ahead.x-follow(back+.65).x,ahead.d-follow(back+.65).d)
- if(freeRoam)angle=ahead.a+angleGap(angle,ahead.a)
+ if(freeRoam){
+  const aim=ahead.a+angleGap(angle,ahead.a)
+  const tangent=follow(back+.27).a
+  angle=tangent+.74*angleGap(aim,tangent)
+ }
  const dog=dogs[i],clock=weatherTime.value
  const [response,upshift,preferred,hindLag,split,suspension,tailSet]=runningStyles[i]
  const turnDelta=dog.lastAngle===undefined?0:angleGap(angle,dog.lastAngle)
@@ -2116,6 +2201,7 @@ function frame(now){
  const shift=(surge-dog.reach)*filter(response)
  dog.reach+=shift
  const pace=Math.max(0,speed+(stepDt>0?shift/stepDt:0))
+ const sweeping=stepDt>0?clamp(turnDelta/stepDt,-1,1):0
  const beat=Math.min(pace/(1.38-.41*walking),1.72+pace*.089)
  const rate=beat*dog.shape[3]*(1+.065*buried+.063*dog.effort+.042*dog.bracing+.029*sin(clock*(1.27+.087*i)+i*.93))
  dog.steps+=stepDt*2*PI*rate
@@ -2128,7 +2214,7 @@ function frame(now){
 
  const hitch=follow(back+1.135)
  let mid=new T.Vector3(hitch.x,(freeRoam?surfaceHeight(hitch.x,hitch.d):driveY(hitch.d))+.55-dog.sink*.62+.017*sin(phase+i-i%2),-hitch.d)
- const lane=side*(.606+stride*(.035*sin(clock*.98+i)+.022*sin(p)))
+ const lane=side*(.606+stride*(.027*sin(clock*.98+i)+.014*sin(p)+.043*side*sweeping))
  const lead=dog.reach+(.046*sin(clock*(.86+i*.059)+i*2.4)+.031*sin(p-.45)*suspension)*stride
  root.position.set(pos.x+lane*cos(angle)+lead*sin(angle),0,-pos.d+lane*sin(angle)-lead*cos(angle))
  if(mode==='running'&&(v>.28||pivoting))impressions.passage(i,root.position.x,-root.position.z,angle)
@@ -2143,7 +2229,9 @@ function frame(now){
  root.position.y-=dog.sink
  dog.dogShade.position.y=.026+dog.sink/root.scale.y
  alignToSlope(root,-root.position.z,angle)
- body.rotation.z=-clamp((ahead.a-angle)*.65+(back===0?lean*.07:0),-.21,.21)*stride
+ const cornerBank=-clamp(.024*sweeping*dog.speed,-.22,.22)
+ dog.bank=((dog.bank||0)+(cornerBank-(dog.bank||0))*filter(.112))
+ body.rotation.z=dog.bank*stride
 
 
  const lap=p/(2*PI),run=stride*gallop,trot=stride-run
@@ -2230,10 +2318,10 @@ function frame(now){
   const rear=z>0
   const lead=a*preferred<0
   const duty=pace<.01?.43:Math.min(.44+.16*walking,(.55+.126*gallop+.05*walking+.041*(rear?dog.effort:dog.bracing))*rate/Math.max(.01,pace))
-  const offset=(rear?rearDelay:0)+(lead?0:delay)
+  const offset=(rear?rearDelay:0)+(lead?0:delay)+.019*dog.bracing*(rear?-1:1)
   const cycle=(lap+2-offset)%1
   const swing=clamp((cycle-duty)/(1-duty),0,1)
-  const lift=sin(PI*swing)**1.4*(1-.41*walking)
+  const lift=sin(PI*(swing+.054*sin(PI*swing)))**1.4*(1-.41*walking)
   const travel=pace/Math.max(rate,.01)/root.scale.z
   const span=duty*travel
   const planted=span*.5-travel*cycle
@@ -2389,7 +2477,7 @@ function frame(now){
  powder.visible=mode!=='ready'
 
  if(mode==='running'&&v>.1){
-  impressions.runners(x,s,base.a)
+  impressions.runners(cx,cd,base.a)
   for(let side of [-1,1]){
    const point=new T.Vector3(side*.401,0,-.95).applyAxisAngle(T.Object3D.DEFAULT_UP,-base.a).add(sled.position)
    const carve=Math.max(0,side*lean)+Number(!!keys.ArrowDown)
@@ -2424,21 +2512,15 @@ function frame(now){
  animateTrain(dt)
  neck.rotation.z=.28+.37*sin(weatherTime.value*.79)+.22*cos(weatherTime.value*.56)
  neck.rotation.y=.24+.37*sin(weatherTime.value*.63)
- hut.visible=s>505
+ hut.visible=false
  if(hut.visible)smoke.forEach((o,j)=>{
   const u=(weatherTime.value*.18+j/9)%1
   o.position.set(3.71+u*u*(3.4+gust.value)+.46*u*sin(8*u+weatherTime.value),6.91+u*5,u*cos(j*2))
   o.scale.setScalar(.62+u*2.7)
   o.material.opacity=.49*(1-u)
  })
- // Anchor both limits independently to the camera. In orbit the far
- // edge in either direction is beyond the fog limit.
- const cameraRow=-2*camera.position.z-firstSnowRow
- const start=Math.max(0,Math.floor(cameraRow-(freeRoam||freeLook?308:38)))
- const end=Math.min(snowRows,Math.ceil(cameraRow+308))
- trailGeo.setDrawRange(start*rowIndices,(end-start)*rowIndices)
-
- for(let {center,mesh} of scenery)mesh.visible=center>s-(freeRoam||freeLook?160:85)&&center<s+154
+ mountains.position.set(x,0,-s)
+ streamTerrain(x,s)
  managePixels(cameraDt)
  updateLight(cameraDt,x,s,viewYaw)
  updateJourney(dt)
