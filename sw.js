@@ -1,4 +1,4 @@
-const release='778B377E60C4AA59', files=["scene.js?v=BD8AA9D2BA","run.js?v=5488EC5820","fallback.js?v=935A4AC6A1","journey.js?v=5755D94DFB","three.js?v=13767D3750","spruce.png","lunar.jpg","postmark.svg","site.webmanifest"]
+const release='2A74B0055B974594', files=["scene.js?v=BD8AA9D2BA","run.js?v=5488EC5820","fallback.js?v=935A4AC6A1","journey.js?v=5755D94DFB","three.js?v=13767D3750","spruce.png","lunar.jpg","postmark.svg","icon-192.png","icon-512.png","maskable-512.png","apple-touch-icon.png","site.webmanifest"]
 // Only handle this game. Other GitHub Pages projects can share the origin.
 const keyPrefix='dogsled-adventures-'
 const cacheKey=keyPrefix+release
@@ -11,7 +11,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
  if(!index.ok||!(await index.clone().text()).includes('content="'+release+'"'))throw Error('Waiting for matching trail files')
  const cache=await caches.open(cacheKey)
  await Promise.all(files.map(async file=>{
-  const response=await fetch(url(file))
+  const response=await fetch(url(file),{cache:'reload'})
   if(!response.ok)throw Error('Missing trail file')
   await cache.put(url(file),response)
  }))

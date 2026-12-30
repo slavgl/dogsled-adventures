@@ -1,4 +1,76 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><link rel="icon" href="postmark.svg"><link rel="manifest" href="site.webmanifest"><meta name="theme-color" content="#142134"><meta name="release" content="778B377E60C4AA59"><title>The Last Mail Run</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><link rel="icon" href="postmark.svg">
+<link rel="manifest" href="site.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<meta name="theme-color" content="#142134">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Dogsled">
+<style>
+#choices #getApp{color:#ffe0a8;border-color:#ffcf85ab;display:flex;align-items:center;gap:6px;white-space:nowrap}
+#offline{font-size:11px;color:#f8deb3;white-space:nowrap}
+#installHelp{padding:22px;border-radius:24px;background:#14253b;color:#fff5de;border:1px solid #ffdc9966;text-align:center;width:min(340px,91vw);line-height:1.6}
+#installHelp::backdrop{background:#091322b0}
+#installHelp img{border-radius:20px}
+#installHelp h2{font:bold italic 24px Georgia;margin:9px auto}
+#installHelp p{font:500 15px/1.6 system-ui}
+#installHelp button{border-radius:22px;background:#ffda99;color:#142134;padding:11px 26px;font:bold 15px system-ui}
+@media(max-width:430px) and (min-height:511px){#choices:has(#restart:not([hidden])) #getApp{display:none}}
+@media(max-width:350px){#choices #getApp,#choices #mute{padding:9px 7px;font-size:11px}#choices #offline{font-size:10px}}
+@media(display-mode:standalone){#choices #getApp{display:none}}
+</style>
+<script>
+(()=>{
+ let deferred,button
+ const standalone=matchMedia('(display-mode: standalone)')
+ const apple=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
+ let installed=!!navigator.standalone
+ function refresh(){
+  if(button)button.hidden=installed||standalone.matches||(!deferred&&!apple&&!/Android/.test(navigator.userAgent))
+ }
+ addEventListener('beforeinstallprompt',e=>{
+  e.preventDefault()
+  deferred=e
+  refresh()
+ })
+ addEventListener('appinstalled',()=>{
+  installed=true;deferred=null;refresh()
+  document.getElementById('installHelp')?.close()
+ })
+ standalone.addEventListener?.('change',refresh)
+ addEventListener('DOMContentLoaded',()=>{
+  const choices=document.getElementById('choices')
+  choices.insertAdjacentHTML('afterbegin','<span id="offline" hidden>✓ Offline ready</span><button id="getApp" hidden><svg width="15" height="15" viewBox="0 0 20 20" stroke-width="1.8" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>Install app</button>')
+  button=document.getElementById('getApp')
+  refresh()
+  const dialog=document.createElement('dialog')
+  dialog.id='installHelp'
+  dialog.setAttribute('aria-labelledby','installTitle')
+  dialog.innerHTML='<img width="72" height="72" src="icon-192.png" alt=""><h2 id="installTitle">Install Dogsled</h2><p></p><form method="dialog"><button>Got it</button></form>'
+  dialog.querySelector('p').textContent=apple?'Open this page in Safari. Tap Share, choose Add to Home Screen, then tap Add.':'Open this page in Chrome. Tap ⋮, then Add to Home screen and Install. If you’re in another app, choose Open in Chrome first.'
+  document.body.append(dialog)
+  dialog.addEventListener('keydown',e=>e.stopPropagation())
+  button.onclick=async()=>{
+   if(deferred){
+    const request=deferred
+    deferred=null
+    try{
+     await request.prompt()
+     if((await request.userChoice).outcome==='accepted')button.hidden=true
+     else refresh()
+     return
+    }catch{refresh()}
+   }
+   if(!installed&&!standalone.matches)dialog.showModal()
+  }
+  if('serviceWorker' in navigator){
+   navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(()=>{
+    document.getElementById('offline').hidden=false
+   }).catch(error=>console.warn('Offline cache unavailable',error))
+  }
+ })
+})()
+</script>
+<meta name="release" content="2A74B0055B974594"><title>The Last Mail Run</title>
 
 
 <style>
@@ -124,19 +196,12 @@ button:active,button.on{background:#ffcf8f;color:var(--ink);transform:translateY
 <div><svg viewBox="0 0 64 40"><path d="M2 23 19 6l11 10 8-11 22 18M12 13l6 2 4-3 6 6m4-5 6 3 5-4m-21 9 10-7 11 7m-18-2v9h14v-9M4 28h56M8 32h22m4 0h16m-30 4h20"/></svg>Otter Lake</div>
 <div><svg viewBox="0 0 64 40"><path d="M4 29 15 18l6 6 4-3m15 3 9-8 12 13M2 33h60M11 12l37-4 3-5h3l-1 9-18 4-12 12h-5l7-11-14-1Q5 15 11 12ZM24 10l-6-6h5l10 6"/></svg>Airstrip</div>
 <div><svg viewBox="0 0 64 40"><path d="M3 34h58M14 19l18-14 18 14-3 2L32 10 17 21ZM18 21v13h28V21M28 34V22h8v12M42 13V5h4v11M21 23h4v4h-4Zm18 0h4v4h-4ZM8 34V12l-5 9h10l-5-9M5 21l-4 7h13l-4-7m46 13V14l-5 9h10l-5-9m-3 9-3 6h12l-3-6"/></svg>Birch Lodge</div>
-</div><div id="hint">Hold Hike to run. Release to slow down. Steer with Haw and Gee at both forks.</div><button id="go" disabled>Open in Chrome with JavaScript enabled</button><div id="choices"><span id="offline" hidden style="font-size:11px;color:#f8deb3">✓ Offline ready</span><button id="mute" aria-pressed="false">Sound on</button><button id="restart" hidden>Restart run</button></div></section>
+</div><div id="hint">Hold Hike to run. Release to slow down. Steer with Haw and Gee at both forks.</div><button id="go" disabled>Open in Chrome with JavaScript enabled</button><div id="choices"><button id="mute" aria-pressed="false">Sound on</button><button id="restart" hidden>Restart run</button></div></section>
 <script>
 window.onerror=function(message){document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
 document.getElementById('go').textContent='Loading trail…'
 </script>
-<script src="fallback.js?v=935A4AC6A1"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=BD8AA9D2BA"></script><script src="run.js?v=5488EC5820"></script><script src="journey.js?v=5755D94DFB"></script><script>
-if('serviceWorker' in navigator){
- navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(()=>{
-  const status=document.getElementById('offline')
-  if(status)status.hidden=false
- }).catch(()=>{})
-}
-</script></html>
+<script src="fallback.js?v=935A4AC6A1"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=BD8AA9D2BA"></script><script src="run.js?v=5488EC5820"></script><script src="journey.js?v=5755D94DFB"></script></html>
 
 
 
