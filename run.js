@@ -1937,7 +1937,17 @@ function follow(back){
 // Trail samples are shared by both files of dogs and the runners. Test
 // the full team width at the front before recording a new sample.
 
+// Test the surface ahead of the leaders, including the full team width.
+function cliffAt(X,D){
+ const flow=drainage(X,D)
+ if(flow&&flow.gorge>.26&&flow.edge>.65&&flow.edge<10)return true
+ const dx=surfaceHeight(X+.86,D)-surfaceHeight(X-.86,D)
+ const dz=surfaceHeight(X,D+.86)-surfaceHeight(X,D-.86)
+ // Reserve hard stops for faces above roughly 49 degrees.
+ return dx*dx+dz*dz>4
+}
 function trunkAt(X,D){
+ if(cliffAt(X,D))return true
  for(const t of trunks){
   const dx=t.X-X
   if(abs(dx)<t.r&&dx*dx+(t.D-D)**2<t.r*t.r)return true
@@ -2059,7 +2069,7 @@ function frame(now){
  const gravity=9.81*grade/Math.hypot(1,grade)
  const ice=1-T.MathUtils.smoothstep(lakeMargin(x,s),.86,1.09)
  const resistance=clamp01((impressions.depthAt(leader.x-.61*cos(heading),leader.d+.61*sin(heading))+impressions.depthAt(leader.x+.61*cos(heading),leader.d-.61*sin(heading)))/.39)
- const cruise=13.1-4.25*resistance+1.1*ice-(gravity>0?1.93:1.34)*gravity
+ const cruise=clamp(13.1-4.25*resistance+1.1*ice-(gravity>0?1.93:1.34)*gravity,2.65,17.8)
  const drag=rollRisk*rollRisk*7+impactKick*2+ice*abs(driftYaw)*1.63
  let target=brake?0:keys.ArrowUp?cruise:driving?(launch?6.9:8.1)-1.32*gravity:0
  // A command changes pace, never direction. Runners drag more in loose snow.
@@ -2073,6 +2083,15 @@ function frame(now){
   if(room<.035)target=0
  }
  if(freeRoam&&v>1&&(!steer||v>3)){
+  // Slow before a wall but leave steering to the player.
+  const flow=drainage(leader.x,leader.d)
+  if(flow&&flow.gorge>.05&&abs(flow.edge)<25){
+   for(let m=1;m<23;m+=1.5){
+    if(cliffAt(leader.x+m*sin(heading),leader.d+m*cos(heading))){
+     target=Math.min(target,Math.sqrt(11*m));break
+    }
+   }
+  }
   // Check the line of travel far enough ahead to slow the sled.
   for(const t of trunks){
    const X=t.X-leader.x,D=t.D-leader.d
@@ -2089,12 +2108,13 @@ function frame(now){
  if(coasting){
   v=Math.max(0,v-dt*((1.02+.14*v)*iceGrip+gravity+loose*2.35+drag+.94*resistance))
  }else{
-  const decel=brake?5.8*iceGrip+gravity:target===0?1.02+.14*v+loose*2.35:5.5
-  const accel=3.9+1.15*Number(!!keys.ArrowUp)-gravity-1.31*resistance
+  const decel=brake?Math.max(2.2,5.8*iceGrip+gravity):target===0?1.02+.14*v+loose*2.35:5.5
+  const accel=Math.max(.92,3.9+1.15*Number(!!keys.ArrowUp)-gravity-1.31*resistance)
   // Carry speed over short rises. Hard banking scrubs speed.
   const rolling=driving&&!brake&&edge<1.5&&target>=cruise-.01
   v=Math.max(0,v+clamp(target-v,-dt*(rolling?1.1+Math.max(0,gravity):decel),dt*accel)-dt*drag)
  }
+ v=Math.min(v,17.8)
  if(target===0&&v<.04)v=0
  reverseSpeed=0
  if(freeRoam){
@@ -2574,8 +2594,9 @@ function frame(now){
   o.scale.setScalar(.62+u*2.7)
   o.material.opacity=.49*(1-u)
  })
- mountains.position.set(x,0,-s)
+ mountains.position.set(x,.45*height,-s)
  streamTerrain(x,s)
+ panorama(x,s)
  managePixels(cameraDt)
  updateLight(cameraDt,x,s,viewYaw)
  updateJourney(dt)

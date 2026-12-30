@@ -112,7 +112,7 @@ function updateLight(dt,x,s,yaw){
  eyeAdapt+=(cover-eyeAdapt)*(1-Math.exp(-dt*1.65))
  skyFill.intensity=1.56-.74*u+.16*eyeAdapt
  scene.fog.color.copy(dayMist).lerp(nightMist,u)
- const lakeView=1-T.MathUtils.smoothstep(lakeMargin(x,s),.28,1.3)
+ const lakeView=Math.max(T.MathUtils.smoothstep(surfaceHeight(x,s),15,42),1-T.MathUtils.smoothstep(lakeMargin(x,s),.28,1.3))
  scene.fog.near=16+26*lakeView
  scene.fog.far=139+19*lakeView
  sun.color.copy(amberLight).lerp(moonlight,u)
@@ -521,6 +521,10 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   #ifdef VOLUME_SKY
   winter=throughCloud(winter,dir,alt,facing,0.);
   #endif
+  // Looking down from the divide exposes rays below the foothill mesh.
+  // Continue the same valley mist into that part of the sky dome.
+  vec3 valleyMist=mix(vec3(.491,.552,.673),vec3(.018,.047,.109),polar);
+  winter=mix(valleyMist,winter,smoothstep(-.018,.036,dir.y));
   gl_FragColor=vec4(winter,1.);
   #include <colorspace_fragment>
  }`
@@ -939,13 +943,13 @@ function landNoise(X,D,period,salt){
 }
 // Basin coordinates are stable across streamed tiles. The shore transition
 // is measured in metres so even the broadest lakes have crisp ice edges.
-function lakeMargin(X,D){
+function basinMargin(X,D){
  const i=Math.floor((X+234)/512),j=Math.floor((D+58)/512)
  const home=!i&&!j
- if(!home&&terrainRandom(i,j,52)<.23)return 3
+ const tarn=!home&&terrainRandom(i,j,52)<.23
  const cx=22+512*i+(home?0:(terrainRandom(i,j,33)-.5)*44)
  const cd=198+512*j+(home?0:(terrainRandom(i,j,35)-.5)*44)
- const w=home?115:62+terrainRandom(i,j,28)*77,h=home?155:80+terrainRandom(i,j,29)*75
+ const w=home?115:tarn?54:62+terrainRandom(i,j,28)*77,h=home?155:tarn?102:80+terrainRandom(i,j,29)*75
  const px=X-cx,pd=D-cd
  if(abs(px)>224||abs(pd)>224)return 3
  const flip=home||terrainRandom(i,j,41)>.5?1:-1
@@ -963,6 +967,56 @@ function lakeMargin(X,D){
  }
  return Math.min(3,1+edge/36)
 }
+// Each lake valley shares a drainage with its northern neighbour.
+// Keep the channel width, canyon profile and ice physics in one place.
+function drainage(X,D){
+ const i=Math.floor((X+234)/512),j=Math.floor((D-198)/512)
+ const t=D-198-512*j
+ if(t<10||t>502||abs(X-i*512)>167||(!i&&j===-1))return null
+ const home=!i&&!j
+ const phase=home?0:terrainRandom(i,j,217)*6.283
+ const bend=t-160,axis=i*512+sin(bend*.044+phase)*12+sin(bend*.082+phase*.61)*3.9
+ const width=14.5+3.1*cos(bend*.051+phase)+1.6*sin(.116*t)+5*(1-T.MathUtils.smoothstep(t,132,210))
+ const offset=X-axis
+ const edge=abs(offset)-width
+ const ramp=T.MathUtils.smoothstep
+ const gorge=ramp(t,161,211)*(1-ramp(t,304,367))
+ const delta=Math.max(edge,36-t,t-476)
+ const water=3+(delta/36-2)*ramp(t,10,39)*(1-ramp(t,473,502))
+ const lift=26*ramp(t,163,321)*(1-ramp(t,323,396))
+ return {axis,width,offset,edge,gorge,lift,t,water}
+}
+function lakeMargin(X,D,flow=drainage(X,D)){
+ const basin=basinMargin(X,D)
+ return flow?Math.min(basin,flow.water):basin
+}
+// The high divide runs between the basins. Lower saddles offset by
+// longitude let the team traverse it without climbing the summit faces.
+function divideHeight(X,D){
+ const smooth=T.MathUtils.smoothstep
+ const dx=X-22+13*sin(D*.024)+9*cos(.047*D)
+ const offset=abs(dx-512*Math.round(dx/512))
+ if(offset<118)return 0
+ const crest=1-abs(2*landNoise(X,D,67,305)-1)
+ const saddle=smooth(landNoise(X,D,134,219),.23,.73)
+ return smooth(offset,118,253)*(25+42*saddle+crest*crest*(4+12*saddle))
+}
+function glacierMask(flow){
+ if(!flow||!flow.gorge)return 0
+ return flow.gorge*T.MathUtils.smoothstep(flow.edge,1,4)*(1-T.MathUtils.smoothstep(flow.edge,11,23))
+}
+function uplandHeight(X,D,flow){
+ const ramp=T.MathUtils.smoothstep
+ let altitude=divideHeight(X,D)
+ if(!flow||flow.t<158||flow.t>438)return altitude
+ const {edge,gorge,lift}=flow
+ const d=abs(flow.offset)
+ const apron=1-ramp(d,76,142)
+ const ribs=landNoise(X,D,9,156)+.29*landNoise(X,D,3,64)
+ const ledge=ramp(edge,2,6+5*ribs)
+ const shelves=ledge*(9+10*ribs)+ramp(edge,9,30)*(7+8*landNoise(X,D,37,19))
+ return altitude+apron*(lift+gorge*shelves*(1-ramp(edge,40,107)))
+}
 // Raised shoulders around a winding low pass. Broad shelves alternate
 // with steep exposed rock on the outside of the bends.
 function passHeight(X,D){
@@ -972,7 +1026,19 @@ function passHeight(X,D){
  const wall=T.MathUtils.smoothstep(side,9,33)*(1-T.MathUtils.smoothstep(side,35,78))
  return wall*(2.6+8.4*landNoise(along,cross,86,81))
 }
-function landHeight(X,D,margin=lakeMargin(X,D)){
+// Broad, wind-scoured traverse above the east shore. Keep it snow
+// rather than painting a race track; the open tree line shows the way.
+function eastSaddle(X){
+ const u=X-131
+ return 144+16*sin(u*.054)+6*sin(u*.091)
+}
+function traverseWeight(X,D){
+ if(X<120||X>340||D<93||D>195)return 0
+ const ramp=T.MathUtils.smoothstep
+ return ramp(X,120,153)*(1-ramp(X,280,340))*(1-ramp(abs(D-eastSaddle(X)),6,27))
+}
+function landHeight(X,D,margin,flow=drainage(X,D)){
+ if(margin===undefined)margin=lakeMargin(X,D,flow)
  const smooth=T.MathUtils.smoothstep
  const hills=landNoise(X,D,157,8)
  const broad=landNoise(X,D,73,1)-.5
@@ -999,7 +1065,11 @@ function landHeight(X,D,margin=lakeMargin(X,D)){
  const lip=landNoise(.45*along,across+1.4*bend,2.85,110)
  const banked=.48*smooth(shelf,.21,.86)+.164*smooth(lip,.31,.91)-.29
  const powder=banked*(.65+.62*drift)*smooth(margin,1,1.33)*smooth(radius,6,16)
- return (land*(.085+.915*smooth(radius,32,151))+bank)*smooth(radius,7,25)+powder
+ const base=uplandHeight(X,D,flow)+(land*(.085+.915*smooth(radius,32,151))+bank)*smooth(radius,7,25)
+ const trail=traverseWeight(X,D)*smooth(margin,1.02,1.39)
+ if(!trail)return base+powder
+ const saddle=43*smooth(X,131,278)+.019*abs(D-eastSaddle(X))
+ return base+(saddle-base)*trail+powder
 }
 function worldSurface(X,D){
  const i=Math.floor(X),j=Math.floor(D),u=X-i,v=D-j
@@ -1257,9 +1327,63 @@ const grainMap=(()=>{
  tex.generateMipmaps=tex.needsUpdate=true
  return tex
 })()
+// At altitude fade both terrain meshes toward the same distant palette.
+// The scene fog still retires individual tree and rock instances as usual.
+const overlook={value:0}
+const valleyFogGLSL=`
+ #include <fog_fragment>
+ #ifdef USE_FOG
+  float vista=overlook*smoothstep(74.,151.,vFogDepth)*(1.-smoothstep(174.,357.,vFogDepth));
+  float rock=1.-smoothstep(.64,.94,bankNormal.y);
+  vec3 lowland=mix(vec3(.59,.68,.76),vec3(.87,.86,.91),smoothstep(2.,52.,ground.y));
+  lowland=mix(lowland,vec3(.39,.45,.58),rock*.78);
+  vec3 water=mix(vec3(.39,.58,.70),vec3(.57,.72,.8),smoothstep(.1,.83,abs(bankNormal.z)));
+  vec3 afar=mix(lowland,water,openLake)-.22*bankNormal.z+.105*bankNormal.x;
+  afar=mix(afar,afar*vec3(.20,.34,.49),polar);
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,afar,vista*.79);
+ #endif
+`
+const panorama=(()=>{
+ const N=112,g=new T.PlaneGeometry(1,1,N,N),p=g.attributes.position
+ const lake=new T.BufferAttribute(new Float32Array(p.count),1)
+ g.setAttribute('lake',lake)
+ const material=new T.MeshBasicMaterial({side:T.DoubleSide})
+ material.onBeforeCompile=s=>{
+  Object.assign(s.uniforms,{polar,overlook})
+  s.vertexShader='attribute float lake;varying float openLake;varying vec3 ground,bankNormal;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;bankNormal=normal;openLake=lake;float rangeXZ=distance(position.xz,cameraPosition.xz);transformed.y-=max(0.,156.-rangeXZ)*.9;transformed.y=mix(transformed.y,-30.,smoothstep(248.,352.,rangeXZ));')
+  s.fragmentShader='uniform float polar,overlook;varying float openLake;varying vec3 ground,bankNormal;\n'+s.fragmentShader.replace('#include <fog_fragment>','if(vFogDepth<122.)discard;\n'+valleyFogGLSL)
+ }
+ const mesh=new T.Mesh(g,material)
+ mesh.visible=false;mesh.frustumCulled=false;scene.add(mesh)
+ let cx=NaN,cd=NaN
+ return (X,D)=>{
+  overlook.value=T.MathUtils.smoothstep(surfaceHeight(X,D),10,31)
+  mesh.visible=overlook.value>0
+  if(!mesh.visible)return
+  const x=Math.round(X/56)*56,d=Math.round(D/56)*56
+  if(x===cx&&d===cd)return
+  // Reuse the overlap whenever the centre moves by one tile.
+  const previous=p.array.slice(),wet=lake.array.slice()
+  for(let j=0,k=0;j<=N;j++)for(let i=0;i<=N;i++,k++){
+   const px=x+7*(i-N/2),pd=d+7*(j-N/2)
+   const a=i+(x-cx)/7,b=j+(d-cd)/7
+   if(a>=0&&b>=0&&a<=N&&b<=N){
+    const q=b*(N+1)+a
+    p.setXYZ(k,px,previous[3*q+1],-pd);lake.setX(k,wet[q])
+   }else{
+    const flow=drainage(px,pd),m=lakeMargin(px,pd,flow)
+    p.setXYZ(k,px,landHeight(px,pd,m,flow)-.76,-pd)
+    lake.setX(k,1-T.MathUtils.smoothstep(m,.86,1.09))
+   }
+  }
+  cx=x;cd=d;p.needsUpdate=lake.needsUpdate=true;g.computeVertexNormals()
+ }
+})()
 const packedMaterial=new T.MeshLambertMaterial({map:snowpack,vertexColors:true,side:T.DoubleSide})
 packedMaterial.onBeforeCompile=shader=>{
- shader.vertexShader='attribute vec4 powderDepth; varying float crossTrail,branchOffset,openLake;varying vec2 snowZone; varying vec3 ground,bankNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;bankNormal=normal;crossTrail=powderDepth.y;branchOffset=powderDepth.z;openLake=powderDepth.w;snowZone=powderDepth.xy;')
+ shader.uniforms.overlook=overlook
+ shader.fragmentShader='uniform float overlook;\n'+shader.fragmentShader.replace('#include <fog_fragment>',valleyFogGLSL)
+ shader.vertexShader='attribute vec4 powderDepth; varying float crossTrail,glacierSide,openLake;varying vec2 snowZone; varying vec3 ground,bankNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;bankNormal=normal;crossTrail=powderDepth.y;glacierSide=powderDepth.z;openLake=powderDepth.w;snowZone=powderDepth.xy;')
  Object.assign(shader.uniforms,{gust,windShift,weatherTime,lanternWorld,lanternPower})
  shader.uniforms.crust={value:weatherNoise}
  shader.uniforms.selectedLane=selectedLane
@@ -1343,11 +1467,17 @@ packedMaterial.onBeforeCompile=shader=>{
    float stone=1.-smoothstep(.58,.89,snowNormal.y+.27*(bed-.5)+.13*(grain-.5));
    float strata=.038+.63*bed*bed+.12*chips+.085*grain;
    vec3 faceColor=outgoingLight*vec3(.82,.89,.99)*strata;
-   if(openLake>.01){
-    float bands=sin(wall.y*6.+seam.b*4.+.31*wall.x);
+   if(glacierSide>.01){
+    float bands=sin(wall.y*2.8+seam.b*4.+.31*wall.x);
     float vein=smoothstep(.62,1.1,seam.g+.09*chips+.17*bands);
     vec3 blueIce=mix(vec3(.052,.39,.61),vec3(.63,.92,.98),vein+.26*grain);
-    faceColor=mix(faceColor,blueIce*(.44+.23*seam.r+.23*lit)*mix(vec3(1.),vec3(.16,.23,.34),polar),openLake);
+    vec2 fissure=texture2D(terrainDetail,wall*vec2(.064,.016)+.008*seam.rg).gb;
+    float cleft=1.-smoothstep(.14,.39,fissure.y);
+    float strataIce=sin(1.2*wall.y+.21*wall.x+2.7*seam.r);
+    vec3 glacial=mix(vec3(.026,.134,.303),blueIce,.23+.43*seam.r+.046*bands+.083*strataIce);
+    glacial*=.87+.28*fissure.x-.45*cleft;
+    glacial+=vec3(.23,.38,.41)*smoothstep(.76,.98,vein+.29*grain);
+    faceColor=mix(faceColor,glacial*(.58+.42*lit)*mix(vec3(1.),vec3(.12,.24,.4),polar),glacierSide);
    }
    outgoingLight=mix(outgoingLight,faceColor,stone);
   }
@@ -1374,10 +1504,10 @@ packedMaterial.onBeforeCompile=shader=>{
   #include <opaque_fragment>
  `)
 
- shader.fragmentShader='varying float crossTrail,branchOffset,openLake;varying vec2 snowZone;varying vec3 ground,bankNormal;uniform vec2 printCenter,historyOrigin;uniform sampler2D crust,terrainDetail,imprint,oldTracks,grainMap;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.fragmentShader='varying float crossTrail,glacierSide,openLake;varying vec2 snowZone;varying vec3 ground,bankNormal;uniform vec2 printCenter,historyOrigin;uniform sampler2D crust,terrainDetail,imprint,oldTracks,grainMap;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
   #include <color_fragment>
   vec2 p=ground.xz;
-  float altDist=abs(crossTrail-branchOffset);
+
   float roadDist=12.; // Free roam has no pre-cut lane down the meridian.
   vec3 pattern=texture2D(crust,p*.071).rgb;
   float fresh=smoothstep(.04,.96,snowZone.x+.24*(pattern.g-.5));
@@ -1438,7 +1568,7 @@ packedMaterial.onBeforeCompile=shader=>{
   // A diagonal crossing. Powder collects on the margins and in streaks
   // over blue ice, while pressure fissures catch grazing sunlight.
   float ice=0.;
-  float lakeSpan=max(.37*altDist,crossTrail-branchOffset);
+
   if(openLake>.01){
    ice=openLake*smoothstep(.79,.98,snowNormal.y);
    ice*=.55+.45*smoothstep(-.21,.31,sastrugi+.28*shade);
@@ -1790,16 +1920,69 @@ granitePaint.onBeforeCompile=s=>{
   diffuseColor.rgb*=1.+(speck+.7*band-.85)*mix(.72,.11,smoothstep(.27,.69,diffuseColor.b));
  `)
 }
+// Glacial seracs. Use separate faces for the fractured columns, sharing
+// ring positions at each break so the snowy lids meet the sides.
+const iceColumns=Array.from({length:5},(_,seed)=>{
+ const pos=[],rgb=[],indices=[],rings=[]
+ const pick=k=>terrainRandom(seed,k,757)
+ for(const [j,y] of [-.13,.11,.56,.9,.977,1.014].entries()){
+  const ring=[]
+  for(let k=0;k<7;k++){
+   const a=k*2*PI/7+.24*pick(k)
+   const r=(.77+.37*pick(9+k))*(1+.15*pick(k+j*53)) * [1.28,1,.84,.76,.78,.49][j]
+   ring.push([r*cos(a)+y*(pick(77)-.5)*.56,y+(.036*cos(a)+.043*pick(k+22))*y,
+    r*sin(a)+y*.29*sin(seed*41)])
+  }
+  rings.push(ring)
+ }
+ const colors=[0x19506a,0x27728d,0x57aec9,0x94d6e7,0xe2f4ff,0xfbfcff]
+ for(let k=0;k<7;k++){
+  const shade=.7+.35*pick(33+k),b=pos.length/3
+  for(let j=0;j<rings.length;j++){
+   for(let n=k;n<=k+1;n++){
+    pos.push(...rings[j][n%7])
+    const c=new T.Color(colors[j]).multiplyScalar(j>=4?1:shade)
+    rgb.push(c.r,c.g,c.b)
+   }
+   const q=b+j*2
+   if(j)indices.push(q-2,q,q-1,q,q+1,q-1)
+  }
+  const top=pos.length/3
+  pos.push(0,1.087,0);rgb.push(.94,.98,1)
+  indices.push(top-2,top,top-1)
+ }
+ const g=new T.BufferGeometry()
+ g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+ g.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
+ g.setIndex(indices);g.computeVertexNormals()
+ return g
+})
+const glacierPaint=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+glacierPaint.onBeforeCompile=shader=>{
+ shader.uniforms.iceMineral={value:terrainDetail}
+ shader.vertexShader='varying vec3 pillar;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\npillar=position;')
+ shader.fragmentShader='uniform sampler2D iceMineral;varying vec3 pillar;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+  #include <color_fragment>
+  vec2 wallUV=vec2(pillar.x+.68*pillar.z,pillar.y);
+  vec3 mineral=texture2D(iceMineral,wallUV*vec2(.22,.32)).rgb;
+  float fracture=texture2D(iceMineral,wallUV*vec2(.47,.34)+.021*mineral.rg).b;
+  float white=1.-smoothstep(.05,.19,fracture);
+  float dust=smoothstep(.886,.966,pillar.y+.085*(mineral.g-.5)+.034*mineral.r);
+  diffuseColor.rgb*=.66+.53*mineral.g+.23*mineral.r;
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.81,.93,1.),max(dust,white*.48));
+ `)
+}
 const trunks=[],cabinPosts=[]
 function terrainTile(tx,td){
  const N=spanMetres,L=N+3,x0=tx*N,d0=td*N
- const heights=new Float32Array(L*L),ice=new Float32Array(L*L)
+ const heights=new Float32Array(L*L),ice=new Float32Array(L*L),glacier=new Float32Array(L*L)
  const node=new T.Group(),trees=[]
  const tile={node,heights,trees,tx,td}
  landTiles.set(tx+','+td,tile)
  for(let j=-1;j<=N+1;j++)for(let i=-1;i<=N+1;i++){
-  const k=(j+1)*L+i+1,m=lakeMargin(x0+i,d0+j)
-  heights[k]=landHeight(x0+i,d0+j,m)
+  const k=(j+1)*L+i+1,flow=drainage(x0+i,d0+j),m=lakeMargin(x0+i,d0+j,flow)
+  heights[k]=landHeight(x0+i,d0+j,m,flow)
+  glacier[k]=glacierMask(flow)
   ice[k]=1-T.MathUtils.smoothstep(m,.86,1.09)
  }
  const g=new T.PlaneGeometry(N,N,N,N),p=g.attributes.position,n=g.attributes.normal
@@ -1809,7 +1992,7 @@ function terrainTile(tx,td){
   p.setXYZ(k,x0+i,heights[h]+.002,-d0-j)
   const dx=heights[h-1]-heights[h+1],dz=heights[h+L]-heights[h-L],len=Math.hypot(dx,2,dz)
   n.setXYZ(k,dx/len,2/len,dz/len)
-  depth[k*4]=1;depth[k*4+1]=x0+i;depth[k*4+3]=ice[h]
+  depth[k*4]=1;depth[k*4+1]=x0+i;depth[k*4+2]=glacier[h];depth[k*4+3]=ice[h]
   // Cool the hollows where the surrounding banks occlude sky light.
   const hollow=T.MathUtils.smoothstep(heights[h-1]+heights[h+1]+heights[h+L]+heights[h-L]-4*heights[h],.008,.216)
   colors[k*3]=.985-.19*hollow;colors[k*3+1]=.98-.126*hollow;colors[k*3+2]=1.04-.04*hollow
@@ -1825,10 +2008,40 @@ function terrainTile(tx,td){
   batch.items.push(new T.Matrix4().makeRotationY(a).scale(new T.Vector3(w,h,w)).setPosition(X,Y,-D))
  }
  const smoothEdge=T.MathUtils.smoothstep
+ // Stacks of wind-scoured granite on the exposed side of the pass.
+ for(const [X,side] of [[153,-1],[183,1],[214,-1],[247,1],[274,-1]]){
+  const D=eastSaddle(X)+side*6.8
+  if(X<x0||X>=x0+N||D<d0||D>=d0+N)continue
+  let base=worldSurface(X,D)-.14
+  const size=X===274?1.63:1
+  for(let i=0;i<6;i++){
+   const r=(.94-i*.138)*size,h=(.295-i*.024)*size
+   plant(crags[i%3],granitePaint,X+.08*sin(i*13),base+h*.69,D,r,h,X+2.4*i)
+   base+=h*1.46
+  }
+  trees.push({X,D,r:size+.94,rock:true})
+ }
+ // Generate by world row so formations cross chunk boundaries cleanly.
+ for(let j=0;j<N;j+=2)for(const side of [-1,1]){
+  const pick=k=>terrainRandom(d0+j,side,885+k)
+  const D=d0+j+pick(0)*1.62,flow=drainage(x0+N*.5,D)
+  if(!flow||flow.gorge<.16)continue
+  const cluster=landNoise(side*35,D,14,42)
+  if(pick(1)>.32+.89*cluster)continue
+  const X=flow.axis+side*(flow.width+4.4+pick(2)*1.78)
+  if(X<x0||X>=x0+N)continue
+  const h=flow.gorge*(8+cluster*10+pick(3)*7),w=1.38+pick(4)*1.42
+  const yaw=pick(5)*6.28
+  plant(iceColumns[Math.floor(5*pick(6))],glacierPaint,X,flow.lift-.6,D,w,h,yaw)
+  if(pick(7)>.28){
+   plant(iceColumns[Math.floor(5*pick(8))],glacierPaint,X-side*1.89,flow.lift-.48,D+.43,w*.55,h*(.22+.47*pick(9)),yaw+.72)
+  }
+ }
  for(let i=0;i<13;i++){
   const pick=k=>terrainRandom(tx,td,1720+i*19+k)
   const X=x0+pick(0)*N,D=d0+pick(1)*N
-  const outcrop=landNoise(X,D,48,72)+.21*smoothEdge(passHeight(X,D),3,8)
+  if(glacierMask(drainage(X,D))>.12||traverseWeight(X,D)>.46)continue
+  const outcrop=landNoise(X,D,48,72)+.21*smoothEdge(passHeight(X,D),3,8)+.12*smoothEdge(divideHeight(X,D),24,59)
   if(outcrop<.43+.31*pick(2)||lakeMargin(X,D)<1.19||Math.hypot(X,D+5)<21||abs(X)<6&&abs(D)<66)continue
   const radius=.68+pick(3)*1.85,az=pick(4)*6.28
   for(let k=0;k<4;k++){
@@ -1846,14 +2059,16 @@ function terrainTile(tx,td){
   const shore=lakeMargin(X,D)
   const shoreline=.72*(1-smoothEdge(shore,1.28,1.54))
   const grove=Math.max(fringe,shoreline,landNoise(X,D,35,12)*.74+landNoise(X,D,12,44)*.26)
-  if(grove<.432+pick(2)*.243||shore<1.1)continue
+  if(grove<.432+pick(2)*.243||shore<1.1||traverseWeight(X,D)>.78)continue
   if((X*X+(D+6)**2<231)||(abs(X)<5&&D>0&&D<68))continue
   if(trees.some(t=>t.rock&&Math.hypot(X-t.X,D-t.D)<t.r-.66))continue
+  const altitude=worldSurface(X,D)
+  if(altitude>25+14*pick(8)||glacierMask(drainage(X,D))>.1)continue
   const canopy=landNoise(X,D,51,81)
   const kind=canopy>.62&&pick(3)<.83?2:pick(3)<.59?0:1
   const birch=landNoise(X,D,61,17)>.604&&pick(4)<.77
   const h=(2.6+pick(5)*8.8)*(.66+.66*canopy+(kind===2?.21:0)),w=h*(birch?.74:.38+.32*pick(6)),a=pick(7)*PI*2
-  const Y=worldSurface(X,D)
+  const Y=altitude
   trees.push({X,D,r:1.16+h*.023})
   if(birch)plant(sprays3D,firs[6],X,Y+h*.482,D,w,h,a)
   else{
@@ -1869,7 +2084,7 @@ function terrainTile(tx,td){
  for(const {geometry,material,items} of groups.values()){
   const mesh=new T.InstancedMesh(geometry,material,items.length)
   items.forEach((m,i)=>mesh.setMatrixAt(i,m))
-  mesh.receiveShadow=material===granitePaint
+  mesh.receiveShadow=material===granitePaint||material===glacierPaint
   mesh.castShadow=geometry!==drift
   node.add(mesh)
  }

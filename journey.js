@@ -471,7 +471,7 @@ const spindrift=Array.from({length:18},(_,i)=>{
 const moosePuff=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xfef5e4,transparent:true,depthWrite:false}))
 neck.add(moosePuff)
 function weather(dt,now){
- const lakeWind=1-T.MathUtils.smoothstep(lakeMargin(x,s),.95,1.65)
+ const lakeWind=Math.max(T.MathUtils.smoothstep(surfaceHeight(x,s),16,42),1-T.MathUtils.smoothstep(lakeMargin(x,s),.95,1.65))
  const breeze=.5+.5*sin(now*.78+sin(now*.421))
  gust.value=(ridgeRun?.62+.59*breeze:(.19+.7*lakeWind+.19*(1-cos(s*.057)))*breeze)
  windShift.value+=dt*gust.value*2.37
@@ -1147,6 +1147,43 @@ function makeValley(){
   journal.length=0;mileage=0;treeStop=-10
   expanded=false;compass.classList.remove('chart')
  }
+ // Cache a north-up relief chart. Its colour bands are sampled from the
+ // same heightfield and ice boundaries the runners actually encounter.
+ const reliefMap=document.createElement('canvas')
+ reliefMap.width=reliefMap.height=160
+ const reliefCtx=reliefMap.getContext('2d')
+ let mapX=NaN,mapD=NaN
+ function drawRelief(){
+  if(!(abs(x-mapX)<18&&abs(s-mapD)<18)){
+   mapX=Math.round(x/2)*2;mapD=Math.round(s/2)*2
+   const pixels=reliefCtx.createImageData(160,160),data=pixels.data
+   for(let j=0;j<160;j++)for(let i=0;i<160;i++){
+    const X=mapX+2*i-159,D=mapD+159-2*j,k=(j*160+i)*4
+    const flow=drainage(X,D),ice=lakeMargin(X,D,flow)<1
+    const y=worldSurface(X,D),h=clamp01(y/63)
+    const light=clamp((y-worldSurface(X-2,D+2))*8,-24,24)
+    const contour=y>6&&y%8<.82?21:0
+    const wall=glacierMask(flow)>.19
+    const tint=light+contour
+    data[k]=ice?74:wall?145:25+h*112+tint
+    data[k+1]=ice?144:wall?201:50+h*96+tint
+    data[k+2]=ice?174:wall?217:68+h*94+tint
+    data[k+3]=244
+   }
+   reliefCtx.putImageData(pixels,0,0)
+  }
+  ctx.drawImage(reliefMap,107+(mapX-x-160)*.72,109+(s-mapD-160)*.72,230.4,230.4)
+ }
+ const region=$('#stamp + div small')
+ function regionName(){
+  const flow=drainage(x,s),y=worldSurface(x,s)
+  if(flow&&flow.gorge>.22&&flow.edge<18)return 'Ice Canyon'
+  if(y>38)return 'High Divide'
+  if(traverseWeight(x,s)>.32)return 'East Saddle'
+  if(flow&&flow.t>143&&flow.t<398&&flow.edge<1)return 'Glacier Run'
+  if(lakeMargin(x,s)<1)return 'Frozen Lake'
+  return y>18?'Alpine Pass':'Free roam'
+ }
  function drawCompass(delta){
   ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,214,240)
   const gold='#ffdc96'
@@ -1158,10 +1195,7 @@ function makeValley(){
     ctx.moveTo(25,11+i*25);ctx.lineTo(186,11+i*25);ctx.stroke()
    }
    ctx.save();ctx.beginPath();ctx.rect(10,10,194,199);ctx.clip()
-   ctx.fillStyle='#52879f'
-   for(let i=-135;i<136;i+=4)for(let j=-140;j<141;j+=4){
-    if(lakeMargin(x+i,s+j)<1)ctx.fillRect(...pos(x+i,s+j),3,3)
-   }
+   drawRelief()
    ctx.font='bold 10px system-ui';ctx.textAlign='center'
    ctx.fillStyle=gold;ctx.fillText('N',107,10)
    ctx.beginPath();ctx.strokeStyle='#b6d5db';ctx.lineWidth=1.6
@@ -1197,6 +1231,7 @@ function makeValley(){
    drawCompass(-heading)
    $('#cue').textContent=retreat>0?'Backing up · Hold Haw or Gee':time-treeStop<2?'Hold Haw or Gee to walk around':stopped?'Hike to go · Haw or Gee to turn':''
   }
+  if(region)region.textContent='Yukon · '+regionName()
   routeLabel.textContent='Distance'
   $('#meters').textContent=mileage>=1000?(mileage/1000).toFixed(2)+' km':Math.floor(mileage)+' m'
  }
