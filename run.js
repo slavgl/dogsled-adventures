@@ -1404,91 +1404,158 @@ function casts(group){
 // and each mitten grips the actual crossbar as the torso shifts.
 function makeMusher(){
  const rider=group(sled),coat=group(rider),hood=group(coat,0,.603,0)
- const red=0xb73c22,rust=0x842719,pants=0x222c3a,boot=0x39271f,cream=0xe8c7a1
+ const red=0xc94424,rust=0x9b321e,pants=0x263447,boot=0x372925,trim=0x203745
  const limbs=[]
  const puff=(parent,tint,x,y,z,w,h,d)=>part(parent,tint,x,y,z,w,h,d,ball)
- puff(coat,red,0,.26,0,.57,.77,.435)
- part(coat,red,0,.033,0,.54,.29,.422,pack)
- part(coat,rust,0,-.078,0,.536,.074,.42,pack)
- part(coat,0x482e28,0,.066,0,.541,.065,.433,pack)
- for(let i=0;i<4;i++)puff(coat,i===0?rust:red,0,.16+.081*i,0,.556+.018*sin(i),.201,.447)
- puff(coat,rust,0,.46,.11,.543,.374,.339)
- for(let i=0;i<42;i++){
-  const a=i*PI/21,h=.05*sin(i*8.25)
-  puff(coat,[cream,0xcfa77d,0xb98d62,0xf0d4af][i%4],.261*cos(a),.488+.15*sin(a),.145-.084*sin(a),.075,.103+h,.118)
+ // Elliptical sections follow the cut of the garment, including a
+ // dropped back hem and slightly uneven folds at the waist.
+ function cloth(parent,sections,detail=0){
+  const p=[],c=[],indices=[],n=36
+  sections.forEach(([y,w,d,z,tint],j)=>{
+   for(let i=0;i<n;i++){
+    const a=i*2*PI/n,wrinkle=detail*(.004*sin(7*a+19*y)+.002*sin(15*a-6*y))
+    const cut=detail*Math.max(0,.16-y)*.22
+    p.push((w+wrinkle)*sin(a),y-cut*cos(a)+wrinkle,z+(d+wrinkle)*cos(a))
+    const color=new T.Color(tint).multiplyScalar(1+wrinkle*18)
+    c.push(color.r,color.g,color.b)
+    const b=n*j+i,e=n*j+(i+1)%n
+    if(j)indices.push(b-n,e-n,b,b,e-n,e)
+   }
+  })
+  const geo=new T.BufferGeometry()
+  geo.setAttribute('position',new T.Float32BufferAttribute(p,3))
+  geo.setAttribute('color',new T.Float32BufferAttribute(c,3));geo.setIndex(indices);geo.computeVertexNormals()
+  parent.add(new T.Mesh(geo,enamelPaint))
  }
- // Knit cap, ribbed cuff, goggles and a scarf covering the lower face.
- puff(hood,0x925234,0,.082,-.032,.305,.352,.31)
- puff(hood,0x1b3944,0,.191,-.015,.337,.29,.344)
- for(let i=0;i<24;i++){
-  const a=i*PI/12
-  puff(hood,i%2?0x284c56:0x315662,.149*cos(a),.201,.148*sin(a)-.015,.038,.158,.041)
+ const seam=(parent,color,r,...points)=>{
+  const geo=new T.TubeGeometry(new T.CatmullRomCurve3(points.map(a=>new T.Vector3(...a))),14,r,5,false)
+  part(parent,color,0,0,0,1,1,1,geo)
  }
- puff(hood,0x172838,0,.129,-.012,.367,.104,.369)
- puff(hood,0xdb9b43,0,.161,-.012,.353,.024,.355)
- puff(hood,0x17313a,0,.002,-.048,.348,.176,.343)
+ cloth(coat,[
+  [-.112,.204,.161,.013,trim],[-.106,.243,.185,.014,trim],[-.079,.25,.191,.012,trim],
+  [-.071,.254,.192,.011,rust],[.018,.248,.189,.012,red],[.094,.226,.164,.005,red],
+  [.112,.22,.161,.005,rust],[.128,.232,.17,.006,red],[.17,.225,.166,.012,red],
+  [.252,.239,.186,.004,red],[.346,.252,.19,.005,red],[.396,.257,.178,.005,red],
+  [.408,.259,.179,.005,trim],[.456,.268,.174,0,trim],[.494,.237,.151,0,trim],
+  [.536,.136,.121,0,trim],[.55,.012,.012,0,trim]
+ ],1)
+ seam(coat,0x6b2b20,.009,[0,-.096,-.175],[0,.12,-.169],[0,.33,-.189],[0,.514,-.147])
+ for(const sign of [-1,1]){
+  seam(coat,0x9f321a,.004,[sign*.178,-.105,.153],[sign*.153,.118,.134],[sign*.164,.287,.153],[sign*.203,.396,.119])
+  seam(coat,0xf8bb65,.009,[0,.387,.19],[sign*.135,.397,.163],[sign*.206,.409,.116],[sign*.24,.427,.063])
+ }
+ // An insulated hood follows the head. Its storm opening frames a
+ // continuous goggle lens and balaclava, with a double-stitched crown.
+ cloth(hood,[
+  [-.166,.14,.139,.014,trim],[-.117,.188,.18,.019,trim],
+  [-.057,.198,.195,.025,trim],[.018,.186,.19,.026,rust],
+  [.083,.173,.18,.023,red],[.152,.168,.168,.021,red],
+  [.201,.146,.145,.017,red],[.241,.091,.105,.01,red],[.257,.005,.008,0,rust]
+ ])
+ for(const a of [-1,1]){
+  seam(hood,0x972f1c,.005,[a*.094,-.015,.193],[a*.088,.078,.18],[a*.069,.205,.146],[a*.053,.244,.063],[a*.058,.231,-.091])
+ }
+ puff(hood,0x212c38,0,.051,-.118,.309,.343,.233)
+ puff(hood,trim,0,-.036,-.14,.321,.194,.228)
+ // A shallow wraparound snow lens follows the temples and dips at the nose.
+ for(let layer=0;layer<2;layer++){
+  const lens=new T.PlaneGeometry(1,1,28,10)
+  const pos=lens.attributes.position
+  for(let j=0;j<pos.count;j++){
+   const u=2*pos.getX(j),v=2*pos.getY(j)
+   const a=u*(1.48-.082*layer)*(.99-.083*v*v)
+   const bridge=.026*Math.exp(-u*u*26)*(1-v)*.5
+   const y=.09+v*(.067-.012*layer)*(1-.18*u*u)+bridge
+   pos.setXYZ(j,.17*sin(a),y,-.093-(.147+.005*layer)*cos(a)-.008*(1-v*v))
+  }
+  lens.computeVertexNormals()
+  const glass=new T.Mesh(lens,new T.MeshPhongMaterial({color:layer?0x97401b:0x18212c,side:T.DoubleSide,shininess:57,specular:layer?0xffe4a4:0x2b3644}))
+  hood.add(glass)
+ }
+ seam(hood,0xffce73,.003,[-.122,.119,-.203],[-.062,.125,-.242],[0,.126,-.254],[.062,.126,-.242],[.122,.118,-.203])
+ for(let j=0;j<245;j++){
+  const a=2*PI*j/245
+  const tuft=part(hood,[0x987152,0xc7996f,0xaf885e,0xe2be89][j%4],.163*sin(a),.066+.158*cos(a),-.125+.016*sin(j*2.67),.012+.008*cos(j*7)**2,.062+.034*cos(j*11),.046,cone)
+  tuft.rotation.x=.68*sin(j*3.7)
+  tuft.rotation.z=a+.34*cos(3*j)
+ }
  for(const side of [-1,1]){
-  puff(hood,0x241e20,side*.069,.089,-.176,.176,.115,.066)
-  puff(hood,0xc17534,side*.069,.094,-.192,.145,.081,.053)
-  puff(hood,0xefe2cc,side*.074,.112,-.214,.079,.011,.012)
   const joint=(color,width)=>{
-   const mesh=part(rider,color,0,0,0,width,1,width,pack)
+   const shape=new T.LatheGeometry([[.11,-.5],[.4,-.46],[.48,-.37],[.491,-.24],[.47,-.12],[.493,-.07],[.481,.03],[.464,.23],[.441,.37],[.41,.45],[.16,.5]].map(([x,y])=>new T.Vector2(x,y)),18)
+   const mesh=part(rider,color,0,0,0,width,1,width,shape)
    return (start,end)=>{
     mesh.position.lerpVectors(start,end,.5)
-    mesh.scale.y=start.distanceTo(end)+width*.55
+    mesh.scale.y=start.distanceTo(end)+width*.68
     mesh.quaternion.setFromUnitVectors(T.Object3D.DEFAULT_UP,end.clone().sub(start).normalize())
    }
   }
-  const bootRoot=group(rider,side*.395,.095,side>0?1.36:1.18)
-  part(bootRoot,0x191a21,0,.038,-.048,.168,.09,.352,pack)
-  part(bootRoot,boot,0,.112,-.043,.172,.14,.337,pack)
-  part(bootRoot,boot,0,.207,0,.158,.204,.192,pack)
-  for(let j=0;j<3;j++)part(bootRoot,0xb68754,0,.151+j*.044,-.005,.166,.017,.193,pack)
-  const grip=new T.Vector3(.266*side,.953,.529)
-  puff(rider,0x39251a,grip.x,grip.y,grip.z,.164,.171,.188)
-  puff(rider,0x946840,grip.x-.054*side,.992,.491,.097,.087,.129)
-  const upper=joint(red,.192),lower=joint(rust,.168),thigh=joint(pants,.215),shin=joint(0x303847,.174)
-  const elbow=puff(rider,red,0,0,0,.191,.185,.182)
-  const knee=puff(rider,pants,0,0,0,.194,.2,.22)
-  const cuff=joint(0xc68a46,.172)
+  // Inboard footholds let the boots sit under the hips.
+  part(rider,0x502e23,side*.332,.103,1.275,.203,.052,.596,pack)
+  part(rider,0x2c2825,side*.325,.134,1.275,.18,.022,.558,pack)
+  const bootRoot=group(rider,side*.305,.141,side>0?1.389:1.137)
+  part(bootRoot,0x1c2027,0,.028,-.044,.159,.067,.336,pack)
+  puff(bootRoot,boot,0,.091,-.053,.167,.157,.324)
+  puff(bootRoot,boot,0,.147,.015,.162,.238,.187)
+  part(bootRoot,0x684730,0,.137,.009,.179,.037,.211,pack)
+  puff(bootRoot,0x28292d,0,.182,.009,.207,.138,.237)
+  const grip=new T.Vector3(.257*side,.953,.529)
+  puff(rider,0x382820,grip.x,grip.y,grip.z,.159,.162,.176)
+  puff(rider,0x946840,grip.x-.05*side,.992,.491,.088,.079,.119)
+  const upper=joint(red,.196),lower=joint(red,.173),thigh=joint(pants,.221),shin=joint(0x233143,.183)
+  const elbow=puff(rider,rust,0,0,0,.154,.15,.15)
+  const knee=puff(rider,pants,0,0,0,.174,.18,.188)
+  const cuff=joint(trim,.192)
   limbs.push((weight,braking)=>{
-   bootRoot.position.x=side*.395-(side===1?.27*braking:0)
-   const ankle=bootRoot.position.clone().add(new T.Vector3(0,.159,0))
-   const hip=coat.localToWorld(new T.Vector3(.164*side,0,0))
-   rider.worldToLocal(hip)
-   const shoulder=coat.localToWorld(new T.Vector3(.216*side,.452,-.011))
-   rider.worldToLocal(shoulder)
-   const k=knee.position.lerpVectors(hip,ankle,.53)
-   k.z-=.167+.088*braking+.03*weight*side;k.x+=side*.044
-   const e=elbow.position.lerpVectors(shoulder,grip,.53)
-   e.z+=.093;e.x+=side*.084;e.y-=.066
+   bootRoot.position.x=side*.305-(side===1?.176*braking:0)
+   const ankle=bootRoot.position.clone().add(new T.Vector3(0,.111,0))
+   const hip=rider.worldToLocal(coat.localToWorld(new T.Vector3(.118*side,-.019,.008)))
+   const shoulder=rider.worldToLocal(coat.localToWorld(new T.Vector3(.223*side,.441,0)))
+   const k=knee.position.lerpVectors(hip,ankle,.505)
+   const bend=Math.sqrt(Math.max(.003,.428**2-hip.distanceToSquared(ankle)*.25))
+   k.z-=bend;k.y-=(ankle.z-hip.z)*bend/.8;k.x+=side*.009+.025*weight
+   const e=elbow.position.lerpVectors(shoulder,grip,.52)
+   e.z+=.131;e.x+=side*.063;e.y-=.111
    thigh(hip,k);shin(k,ankle);upper(shoulder,e);lower(e,grip)
-   cuff(grip.clone().lerp(e,.26),grip.clone().lerp(e,.35))
+   cuff(grip.clone().lerp(e,.134),grip.clone().lerp(e,.26))
   })
   batchParts(bootRoot)
  }
- // Narrow reflective piping, articulated parka seams and fur tips.
- for(const side of [-1,1]){
-  part(coat,0xe8a749,side*.218,.2,.145,.014,.282,.024,pack).rotation.z=-side*.139
-  for(const y of [.114,.337])puff(coat,0x782b22,side*.17,y,.157,.141,.014,.045)
+ const badgeMesh=new T.Mesh(new T.PlaneGeometry(.085,.088),new T.MeshLambertMaterial({map:badge}))
+ badgeMesh.position.set(0,.305,.204);coat.add(badgeMesh)
+
+ part(rider,0x242831,0,.096,1.375,.57,.052,.227,pack)
+ batchParts(coat);batchParts(hood)
+ // Snow on the hood and shoulders catches the sky light. Cloth uses
+ // local coordinates so folds and windblown flecks stay on the garment.
+ const weave=enamelPaint.clone()
+ weave.customProgramCacheKey=()=>'winterWear'
+ weave.onBeforeCompile=shader=>{
+  shader.uniforms.weft={value:weatherNoise}
+  shader.vertexShader='varying vec3 clothPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n clothPos=position;')
+  shader.fragmentShader='uniform sampler2D weft;varying vec3 clothPos;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+   vec2 fabric=clothPos.xy+clothPos.z*vec2(.47,.63);
+   vec3 fleck=texture2D(weft,fabric*.76).rgb;
+   float wrinkle=texture2D(weft,fabric*vec2(.042,.126)).r;
+   float crown=smoothstep(.16,.99,(normal*mat3(viewMatrix)).y);
+   outgoingLight*=.795+.22*wrinkle+.21*fleck.g;
+   outgoingLight+=vec3(.03,.036,.052)*(.3+.7*crown);
+   outgoingLight+=vec3(.38,.43,.51)*smoothstep(.77,.98,fleck.r)*crown;
+   #include <opaque_fragment>
+  `)
  }
- for(let i=0;i<84;i++){
-  const a=i*PI/42
-  const tuft=puff(coat,[0xeed5b4,0xa8784f,0xcd9868][i%3],.262*cos(a),.484+.15*sin(a),.177-.087*sin(a),.019,.081+.041*sin(i*17),.026)
-  tuft.rotation.z=.8*cos(a)+.26*sin(i*42)
- }
- const badgeMesh=new T.Mesh(new T.PlaneGeometry(.132,.134),new T.MeshLambertMaterial({map:badge}))
- badgeMesh.position.set(0,.219,.233);coat.add(badgeMesh)
- batchParts(coat);batchParts(hood);casts(rider)
+ rider.traverse(o=>{if(o.material===enamelPaint)o.material=weave})
+ casts(rider)
  let weight=0,braking=0
  return (dt,driver,jolt)=>{
   rider.visible=!driver
   weight+=(clamp(lean,-1,1)-weight)*(1-Math.exp(-dt*6))
   braking+=(Number(!!keys.ArrowDown&&v>.1)-braking)*(1-Math.exp(-dt*9))
   const brace=clamp01(v/10)
-  coat.position.set(.161*weight,.961-.095*braking-.04*abs(weight)-.041*brace+.005*jolt+.006*sin(weatherTime.value*2.33),1.18+.084*braking-.045*brace)
-  coat.rotation.set(-.28-.169*brace+.141*braking,-.155*weight,-.164*weight,'YXZ')
-  hood.rotation.set(.188+.12*brace,-.28*weight+.079*sin(weatherTime.value*.91),.087*weight)
+  const travel=clamp01(v*.24)
+  const balance=.008*sin(weatherTime.value*2.31)+travel*.016*sin(phase*.49)
+  coat.position.set(.101*weight+balance,1.051-.079*braking-.031*abs(weight)-.044*brace+.008*jolt+.006*sin(weatherTime.value*2.33),1.17+.08*braking-.047*brace)
+  coat.rotation.set(-.195-.166*brace+.108*braking+.011*jolt,-.145*weight-.045,-.175*weight-balance,'YXZ')
+  hood.rotation.set(.154+.137*brace-.011*jolt,-.31*weight+.134*sin(weatherTime.value*.91),.098*weight)
   for(const update of limbs)update(weight,braking)
  }
 }
@@ -2064,6 +2131,7 @@ function frame(now){
  const lane=side*(.606+stride*(.035*sin(clock*.98+i)+.022*sin(p)))
  const lead=dog.reach+(.046*sin(clock*(.86+i*.059)+i*2.4)+.031*sin(p-.45)*suspension)*stride
  root.position.set(pos.x+lane*cos(angle)+lead*sin(angle),0,-pos.d+lane*sin(angle)-lead*cos(angle))
+ if(mode==='running'&&(v>.28||pivoting))impressions.passage(i,root.position.x,-root.position.z,angle)
  const onBank=freeRoam||abs(root.position.x-driveX(-root.position.z))>2
  if(onBank){
   const level=bankDepth(root.position.x,-root.position.z)

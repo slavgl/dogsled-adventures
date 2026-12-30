@@ -932,13 +932,20 @@ for(let j=firstSnowRow;j<=lastSnowRow;j++){
   if(freeRoam){
    const rim=Math.max(abs(offset)-103,abs(d-95)-148)
    const hill=T.MathUtils.smoothstep(rim,-6,27)*(13+4*sin(.12*d+.14*offset)+2*cos(.36*d-.23*offset))
-   const rolls=1.1*sin(.069*d)*sin(.052*offset)+.47*sin(.117*offset+.075*d)+.22*cos(.19*d-.06*offset)
+   // Wind deposits rounded drifts across the valley and curls around
+   // the inlet. Use the same mesh for the sled and for shading.
+   const warp=offset+.86*sin(.27*d)+2.2*sin(.074*d+.17*offset)
+   const ripple=sin(.17*warp+.63*d+.74*sin(.27*warp))+.42*cos(.57*warp-.92*d)
+   const ridge=Math.max(0,sin(.23*warp+.33*d+.86*sin(.1*d))+.43*cos(.47*d-.16*offset))
+   const rolls=1.18*sin(.069*d)*sin(.052*offset)+.53*sin(.117*warp+.075*d)+.24*cos(.19*d-.06*offset)
+    +.14*ridge*ridge+.041*ripple+.48*sin(.082*d+.14*warp)*cos(.036*warp-.147*d)
+
    const inlet=Math.hypot((offset-40)/31,(d-105)/48)+.055*cos(d*.28)
    const ice=1-T.MathUtils.smoothstep(inlet,.87,1.11)
    points.push(offset,.002+hill+rolls*(1-ice)-.6*ice,-d)
    uv.push(offset*.1,d*.1)
    depths.push(1,offset,0,ice)
-   colors.push(.97,.95,1.04)
+   colors.push(.98+.033*ripple,.972+.024*ripple,1.04+.014*ripple)
    continue
   }
   const other=offset-gap,second=abs(other)<abs(offset)
@@ -1035,6 +1042,12 @@ const impressions=(()=>{
  map.minFilter=map.magFilter=T.LinearFilter
  map.wrapS=map.wrapT=T.RepeatWrapping
  let prev=null,bx,bd
+ // A coarse copy keeps old trails visible past the nearby detail window.
+ const history=new Uint8Array(512*1024)
+ const distant=new T.DataTexture(history,512,1024,map.format)
+ distant.magFilter=distant.minFilter=T.LinearFilter
+ const swaths=new Array(6)
+ let changed=false,lastUpload=0
  const packed=new Map()
  const snowCell=(X,D)=>Math.round(D*4)*4096+Math.round(X*4)
  function depthAt(X,D){
@@ -1045,11 +1058,14 @@ const impressions=(()=>{
   return base*(1-.72*compression)
  }
  const tileKey=(i,j)=>j*2048+i
- function reset(){packed.clear();tiles.clear();data.fill(64);map.needsUpdate=true;prev=null;bx=bd=NaN}
+ function reset(){history.fill(0);distant.needsUpdate=true;swaths.fill(null);packed.clear();tiles.clear();data.fill(64);map.needsUpdate=true;prev=null;bx=bd=NaN}
  reset()
  function prepare(X,D){
   const a=Math.floor(X/2),b=Math.floor(D/2)
   center.set(X,D)
+  if(changed&&performance.now()-lastUpload>220){
+   changed=false;lastUpload=performance.now();distant.needsUpdate=true
+  }
   if(a===bx&&b===bd)return
   for(let j=b-8;j<b+8;j++)for(let i=a-8;i<a+8;i++){
    if(i>=bx-8&&i<bx+8&&j>=bd-8&&j<bd+8)continue
@@ -1062,41 +1078,98 @@ const impressions=(()=>{
   }
   bx=a;bd=b;map.needsUpdate=true
  }
- function press(x,d,w,h,angle,strength){
+ function press(x,d,w,h,angle,strength,churn=0){
   const ca=cos(angle),sa=sin(angle),extent=Math.ceil(1.54*Math.max(w,h)*32)
   const row=Math.round(d*32),col=Math.round(x*32)
   for(let j=row-extent;j<=row+extent;j++){
    const dz=j/32-d
    for(let i=col-extent;i<=col+extent;i++){
-    const dx=i/32-x,r=((dx*ca-dz*sa)/w)**2+((dx*sa+dz*ca)/h)**2
+    const dx=i/32-x,u=(dx*ca-dz*sa)/w,v=(dx*sa+dz*ca)/h
+    // Mix the high bits as well. Low coordinate bits alone produce a
+    // regular crosshatch that reads as tire tread from the sled.
+    let seed=Math.imul(i,374761393)+Math.imul(j,668265263)
+    seed=Math.imul(seed^(seed>>>13),1274126177)
+    const fleck=churn?(seed>>>16)/65535:0
+    const r=(u*u+v*v)*(churn?.8+.38*fleck:1)
     if(r>1.95)continue
     const key=tileKey(i>>6,j>>6)
     let tile=tiles.get(key)
     if(!tile){tile=new Uint8Array(4096).fill(64);tiles.set(key,tile)}
     const k=(j&63)*64+(i&63)
-    if(r<1)tile[k]=Math.max(tile[k],64+strength*(1-r*r))
+    if(churn<0){
+     if(r<1&&tile[k]<85)tile[k]=Math.max(7,tile[k]+104*churn*(1-r))
+    }else if(churn){
+     // Soft overlaps crush the last print's rim, then gradually fill
+     // its deepest holes. Loose grains bank up along either side.
+     const old=tile[k],weight=1-Math.min(1,r)
+     if(weight>0){
+      const floor=166+fleck*31
+      tile[k]=Math.min(249,old+(floor-old)*weight*churn*(.64+.49*fleck))
+     }else if(abs(u)>.84&&old<=64){
+      tile[k]=Math.max(6,old-churn*(1.95-r)*fleck*64)
+     }
+    }else if(r<1)tile[k]=Math.max(tile[k],64+strength*(1-r*r))
     else if(tile[k]<=64)tile[k]=Math.min(tile[k],16+abs(1.4-r)*82)
     data[(j&1023)*1024+(i&1023)]=tile[k]
    }
   }
   map.needsUpdate=true
  }
+ // Sweep between steps by distance so a low frame rate does not leave
+ // gaps. Each dog travels its own line. Turning widens the channels.
+ function passage(index,X,D,a){
+  const last=swaths[index]
+  if(!last){swaths[index]={X,D};return}
+  const length=Math.hypot(X-last.X,D-last.D)
+  if(length<.115)return
+  if(length<2){
+   const count=Math.ceil(length/.135)
+   for(let n=1;n<=count;n++){
+    const px=last.X+(X-last.X)*n/count,pd=last.D+(D-last.D)*n/count
+    const snow=looseDepth(px,pd)
+    if(snow<.01)continue
+    const k=snowCell(px,pd)
+    const prior=packed.get(k)||0
+    const soft=Math.min(1,snow*6)
+    const bend=.047*sin(8.3*px+4.5*pd+index)+.018*cos(12*pd-9*px)
+    const width=.081+snow*.62+.069*prior+.023*sin(14*px+10*pd+index)
+    const push=.151*soft*(length/count)/.115
+    press(px+bend*cos(a),pd-bend*sin(a),width,.193,a,0,push)
+    for(const delta of [0,1,-1,4096,-4096]){
+     const cell=k+delta
+     packed.set(cell,Math.min(1,(packed.get(cell)||0)+(delta?.022:.085)/count*length/.115))
+    }
+    const h=Math.round(pd*2+256)*512+Math.round(px*2+256)
+    history[h]=Math.min(228,history[h]+22*soft);changed=true
+   }
+  }
+  last.X=X;last.D=D
+ }
  function paw(point,a){
   if(!renderer.isWebGLRenderer)return
-  const x=point.x,d=-point.z
-  const powder=looseDepth(x,d)
-  if(powder>.005){
+  const x=point.x,d=-point.z,soft=looseDepth(x,d)
+  const traffic=packed.get(snowCell(x,d))||0
+  const churn=traffic*Math.min(1,soft*7)
+  if(soft>.005){
    const k=snowCell(x,d)
    for(const delta of [0,1,-1,4096,-4096]){
     const cell=k+delta
-    packed.set(cell,Math.min(1,(packed.get(cell)||0)+(delta?.15:.54)))
+    packed.set(cell,Math.min(1,(packed.get(cell)||0)+(delta?.053:.235)))
    }
-   press(x,d,.124+powder*.32,.19+powder*.56,a,41)
+   press(x,d,.112+soft*.37,.14+soft*.49,a,0,.54)
+   // The trailing paw shears a short wedge of loose snow on push-off.
+   const ejection=sin(144*x+63*d)
+   const bank=(.17+.086*churn)*(ejection<0?-1:1)
+   const size=.027+.041*abs(ejection)
+   // Break the ridge with irregular clods thrown past the paw.
+   press(x+bank*cos(a),d-bank*sin(a),size,size*1.5,a,0,-.47)
+   const drag=.063+soft*.58
+   press(x-drag*sin(a),d-drag*cos(a),.081+soft*.27,drag,a,0,.37)
   }
-  press(x,d,.069,.083,a,180)
-  for(const t of [-1.5,-.5,.5,1.5]){
+  press(x,d,.066+.031*churn,.081+.041*churn,a,174-61*churn)
+  if(churn<.68)for(const t of [-1.5,-.5,.5,1.5]){
    const l=t*.034,f=.079-.011*t*t
-   press(x+l*cos(a)+f*sin(a),d-l*sin(a)+f*cos(a),.026,.035,a,169)
+   press(x+l*cos(a)+f*sin(a),d-l*sin(a)+f*cos(a),.024,.031,a,163-75*churn)
   }
  }
  function runners(x,d,a){
@@ -1111,7 +1184,7 @@ const impressions=(()=>{
   }
   prev={x,d,a}
  }
- return {map,center,prepare,paw,runners,reset,depthAt}
+ return {map,distant,center,prepare,paw,passage,runners,reset,depthAt}
 })()
 const selectedLane={value:0}
 const packedMaterial=new T.MeshLambertMaterial({map:snowpack,vertexColors:true,side:T.DoubleSide})
@@ -1122,6 +1195,7 @@ packedMaterial.onBeforeCompile=shader=>{
  shader.uniforms.selectedLane=selectedLane
  shader.uniforms.winterProjection={value:sun.shadow.matrix}
  shader.uniforms.printCenter={value:impressions.center}
+ shader.uniforms.oldTracks={value:impressions.distant}
  shader.uniforms.imprint={value:impressions.map}
  shader.uniforms.terrainDetail={value:terrainDetail}
  shader.uniforms.anchor={value:shadowCenter}
@@ -1143,10 +1217,11 @@ packedMaterial.onBeforeCompile=shader=>{
   // Separate diffuse skylight from the low, warm key on the packed trail.
   float slopeLight=smoothstep(-.075,.44,dot(ridge,sunVector));
   float skylight=.87+.13*clamp(ridge.y,0.,1.);
-  vec3 skylit=vec3(.337,.444,.68)*skylight;
-  vec3 key=vec3(.803,.558,.313)*mix(.06,1.18,slopeLight);
+  vec3 skylit=vec3(.364,.478,.68)*skylight;
+  vec3 key=vec3(.81,.607,.392)*mix(.06,1.18,slopeLight);
   outgoingLight=diffuseColor.rgb*(skylit+key*(1.-shadeAmount));
-  outgoingLight+=vec3(.058,.026,.011)*fresh*windward*(1.-shadeAmount);
+  outgoingLight+=vec3(.058,.032,.017)*fresh*windward*(1.-shadeAmount);
+  outgoingLight+=vec3(.054,.066,.102)*shadeAmount*max(0.,ridge.y)*(1.-ice);
   vec2 offset=ground.xz-torchPos.xz;
   float headlamp=smoothstep(.67,.975,dot(normalize(offset+.0001),torchAim))*exp(-length(offset)*.116);
   vec3 blue=diffuseColor.rgb*(vec3(.034,.068,.152)*skylight+
@@ -1159,7 +1234,7 @@ packedMaterial.onBeforeCompile=shader=>{
   outgoingLight+=vec3(.74,.303,.079)*warmth*diffuseColor.rgb;
   float lit=(1.-shadeAmount)*smoothstep(-.08,.19,dot(snowNormal,sunVector));
   vec3 beam=mix(vec3(1.,.59,.28),vec3(.19,.36,.65),polar);
-  outgoingLight+=beam*lit*(sheen*(.078+.43*ice+.164*frost+.085*groove)+glint*(.81+.68*fresh));
+  outgoingLight+=beam*lit*(sheen*(.078+.43*ice+.164*frost+.085*groove)+glint*(.94+.65*fresh));
   outgoingLight+=vec3(.066,.085,.119)*frost*(1.-.66*polar);
   outgoingLight+=veil*mix(vec3(.21,.24,.3),vec3(.03,.073,.13),polar)*(.48+.52*lit);
   outgoingLight+=glint*headlamp*polar*vec3(.5,.36,.19);
@@ -1212,11 +1287,11 @@ packedMaterial.onBeforeCompile=shader=>{
   #include <opaque_fragment>
  `)
 
- shader.fragmentShader='varying float crossTrail,branchOffset,openLake;varying vec2 snowZone;varying vec3 ground,bankNormal;uniform vec2 printCenter;uniform sampler2D crust,terrainDetail,imprint;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.fragmentShader='varying float crossTrail,branchOffset,openLake;varying vec2 snowZone;varying vec3 ground,bankNormal;uniform vec2 printCenter;uniform sampler2D crust,terrainDetail,imprint,oldTracks;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
   #include <color_fragment>
   vec2 p=ground.xz;
   float altDist=abs(crossTrail-branchOffset);
-  float roadDist=min(abs(crossTrail),altDist);
+  float roadDist=99.; // Free roam has no pre-cut lane down the meridian.
   vec3 pattern=texture2D(crust,p*.071).rgb;
   float fresh=smoothstep(.04,.96,snowZone.x+.24*(pattern.g-.5));
   float crest=texture2D(crust,p*vec2(.0038,.014)).r;
@@ -1227,7 +1302,18 @@ packedMaterial.onBeforeCompile=shader=>{
   float track=roadDist-.5+(pattern.g-.5)*.008;
   float groove=exp(-pow(abs(track)*20.,2.));
   float lip=exp(-pow(abs(track-.077)*34.,2.));
-  vec2 ripples=texture2D(crust,vec2(p.x*.018+p.y*.004,p.y*.062)+.003*pattern.gr).rg;
+  vec2 windAxis=vec2(p.x*.91-p.y*.414,p.y*.91+p.x*.414);
+  vec2 driftUV=windAxis*vec2(.032,.046)+.066*texture2D(crust,p*.0025).rg;
+  vec2 ripples=texture2D(crust,windAxis*vec2(.006,.022)+.002*pattern.gr).rg;
+  // Derive the light-facing edges and the cool sheltered troughs
+  // from one continuous height field, at two different scales.
+  float rippleHeight=texture2D(terrainDetail,driftUV).r;
+  vec2 rippleSlope=vec2(texture2D(terrainDetail,driftUV+vec2(.006,0.)).r,
+                         texture2D(terrainDetail,driftUV+vec2(0.,.006)).r)-rippleHeight;
+  float deposits=(1.-openLake)*smoothstep(.14,.83,crest+.28*ripples.r);
+  vec2 slopeWorld=mat2(.91,-.414,.414,.91)*rippleSlope;
+  snowNormal=normalize(snowNormal-vec3(slopeWorld.x,0.,slopeWorld.y)*deposits*.42);
+  sunlight=clamp(dot(snowNormal,sunVector)+.38,0.,1.);
   float windward=smoothstep(.32,.78,crest*.48+ripples.r*.52);
   vec3 packed=diffuseColor.rgb*(vec3(.96,.98,1.)-groove*vec3(.26,.18,.108)+lip*vec3(.096,.077,.057));
   vec3 freshSnow=mix(vec3(.28,.397,.616),vec3(1.155,.988,.864),smoothstep(.23,.81,sunlight));
@@ -1248,14 +1334,16 @@ packedMaterial.onBeforeCompile=shader=>{
   float sastrugi=texture2D(terrainDetail,windUV).r-.5;
   float scuff=texture2D(terrainDetail,vec2(roadDist*.34+.009*crest,p.y*.225)).g-.5;
   float polished=1.-smoothstep(.045,.31,abs(track));
-  diffuseColor.rgb*=1.+mix(scuff*(.14+.29*polished),sastrugi*(.18+.26*windward),fresh);
+  float trough=deposits*(1.-smoothstep(.12,.55,rippleHeight));
+  diffuseColor.rgb*=1.-vec3(.125,.081,.025)*trough;
+  diffuseColor.rgb*=1.+mix(scuff*(.14+.29*polished),sastrugi*(.085+.103*windward),fresh);
   diffuseColor.rgb*=1.-polished*(.043+.066*shade);
   // Fixed crystal orientations. Mips retire subpixel facets.
   vec3 crystal=texture2D(crust,p*.148).rgb;
   vec3 halfway=normalize(eye+sunVector);
   vec3 facet=normalize(snowNormal+vec3(crystal.r-.5,0.,crystal.g-.5)*1.42);
-  float glint=smoothstep(.993,1.,dot(facet,halfway))*smoothstep(.69,.95,crystal.b);
-  vec3 ridge=normalize(snowNormal+vec3(ripples.x-.5,0.,ripples.y-.5)*(.064+.16*fresh));
+  float glint=smoothstep(.989,1.,dot(facet,halfway))*smoothstep(.72,.98,crystal.b);
+  vec3 ridge=normalize(snowNormal+vec3(ripples.x-.5,0.,ripples.y-.5)*(.057+.069*fresh));
   // A diagonal crossing. Powder collects on the margins and in streaks
   // over blue ice, while pressure fissures catch grazing sunlight.
   float ice=0.;
@@ -1288,15 +1376,19 @@ packedMaterial.onBeforeCompile=shader=>{
   vec2 worldMetres=vec2(ground.x,-ground.z);
   vec2 fromTeam=abs(worldMetres-printCenter);
   float edge=max(fromTeam.x,fromTeam.y);
+  float oldSnow=texture2D(oldTracks,(worldMetres*2.+256.5)/vec2(512.,1024.)).r;
+  diffuseColor.rgb*=1.-oldSnow*smoothstep(10.,14.,edge)*(1.-smoothstep(35.,77.,edge))*vec3(.34,.26,.17);
   if(edge<13.8){
    vec2 at=(worldMetres*32.+.5)/1024.;
    float depth=texture2D(imprint,at).r;
-   vec2 slope=vec2(texture2D(imprint,at+vec2(1./1024.,0.)).r,
-                   texture2D(imprint,at+vec2(0.,1./1024.)).r)-depth;
-   float weight=(1.-smoothstep(11.,13.8,edge))*(1.-.77*ice);
+   vec2 texel=vec2(1./1024.,0.);
+   vec2 slope=vec2(texture2D(imprint,at+texel).r-texture2D(imprint,at-texel).r,
+                   texture2D(imprint,at+texel.yx).r-texture2D(imprint,at-texel.yx).r);
+   float weight=(1.-smoothstep(10.,13.8,edge))*(1.-.8*ice);
    pressed=(depth-.251)*weight;
-   ridge=normalize(ridge+vec3(slope.x,0.,-slope.y)*weight*1.24);
-   diffuseColor.rgb*=1.-pressed*vec3(.89,.74,.53);
+   ridge=normalize(ridge+vec3(slope.x,0.,-slope.y)*weight*.94);
+   diffuseColor.rgb*=1.-pressed*vec3(.68,.52,.32);
+   diffuseColor.rgb+=max(0.,-pressed)*vec3(.39,.41,.5);
   }
   float shine=max(0.,dot(ridge,halfway));
   float sheen=pow(shine,12.+28.*(1.-fresh)+51.*groove);
@@ -1408,9 +1500,10 @@ for(let mat of firs){
   // Fixed radial sprays. Transform their normals with the tree's planted
   // azimuth, never the view vector. The depth pass uses the same geometry.
   vec2 face=normalize((mat3(instanceMatrix)*normal).xz);
-  vec2 side=vec2(face.y,-face.x);
+  vec2 side=normalize((mat3(instanceMatrix)*vec3(position.x,0.,position.z)).xz+.00001);
   treeAcross=2.*(uv.x-.5);
-  branchLight=vec3(dot(treeLight.xz,side),dot(treeLight.xz,face),position.y+.5);
+  float faceOn=abs(dot(normalize(offset+.0001),face));
+  branchLight=vec3(dot(treeLight.xz,side)*abs(treeAcross),faceOn,position.y+.5);
   float wind=sin(instanceMatrix[3].x*.4+windTime*1.4)+.54*sin(windTime*.85+instanceMatrix[3].z*.51);
   transformed.x+=wind*.006*pow(position.y+.5,2.);
  `)
@@ -1421,10 +1514,12 @@ for(let mat of firs){
 
   float lateral=treeAcross;
   float height=branchLight.z;
-  float bank=clamp(lateral*(1.+height),-1.,1.);
-  float incidence=branchLight.x*bank+branchLight.y*sqrt(max(0.,1.-bank*bank));
+  float bank=clamp(abs(lateral)*(1.+height),0.,1.);
+  // Thin edge-on sprays fade before they can form a dark centre seam.
+  gl_FragColor.a*=.78+.22*smoothstep(.015,.29,branchLight.y);
+  float incidence=branchLight.x+.07;
   float direct=smoothstep(-.46,.77,incidence+height*.37);
-  float rim=smoothstep(.51,.97,abs(bank))*max(0.,-branchLight.y);
+  float rim=smoothstep(.51,.97,bank)*max(0.,-branchLight.x);
   float tip=smoothstep(.26,.95,height);
   vec3 sideTone=mix(vec3(.655,.747,.948),vec3(1.21,1.04,.888),direct);
   sideTone+=vec3(.34,.184,.072)*rim*tip;
@@ -1453,12 +1548,14 @@ const sprays3D=(()=>{
  const g=new T.BufferGeometry(),p=[],uv=[],index=[]
  for(let i=0;i<6;i++){
   const a=i*PI/3+.09*sin(i*4.7),edge=i%2
-  for(let j=0;j<=5;j++){
-   const y=j/5-.5,r=.5*(1+.085*cos(j*3+i))
-   p.push(0,y,0,r*cos(a),y,r*sin(a))
-   uv.push(.5,y+.5,edge,y+.5)
+  for(let j=0;j<=8;j++){
+   const y=j/8-.5,r=.51*(1+.067*cos(j*3+i)+.085*sin(i*2.45))
+   const bow=.008*sin(j*.61)
+   const dy=(.052*sin(i*4.6)+.033*sin(j*2+i))*sin(j*PI/8)
+   p.push(bow-.049*cos(a),y,-.049*sin(a),r*cos(a),y+dy,r*sin(a))
+   uv.push(.5+(edge?-.046:.046),y+.5,edge,y+.5)
    const b=p.length/3-2
-   if(j<5)index.push(b,b+1,b+2,b+1,b+3,b+2)
+   if(j<8)index.push(b,b+1,b+2,b+1,b+3,b+2)
   }
  }
  g.setAttribute('position',new T.Float32BufferAttribute(p,3))
@@ -1586,10 +1683,28 @@ if(freeRoam){
    if(i%2){X=(i%4===1?1:-1)*(106+rand()*13);d=rand()*325-65}
    else{X=rand()*235-117;d=i%4===0?-53-rand()*12:243+rand()*14}
   }
-  const h=3+9*rand()
+  const h=(3+9*rand())*(i%8===0?.49:1)
   if(i<246)trunks.push({X,D:d,r:1.17+h*.019})
-  inst(cards,firs[i%6],X,surfaceHeight(X,d)+h*.485,-d,h*.51,h,1)
-  if(i<246)shadeUnderTree(X,d,h*.68)
+  const birches=sin(.16*X+.19*d)+cos(.084*d)>.99&&i%3!==0
+  const kind=birches?6+i%3:[0,2,5,3,0,1,2,4,5][i%9]
+  const width=birches?.74:kind===1?.71:.56+.117*cos(i*4.27)
+  inst(cards,firs[kind],X,surfaceHeight(X,d)+h*.48-.04,-d,h*width,h,1)
+  if(i<246){
+   shadeUnderTree(X,d,h*.64)
+   // Young growth, tree wells and the mounds of snow shed from limbs.
+   const radius=1.1+.064*h
+   for(let n=0;n<5;n++){
+    const a=i*1.29+n*2.4,dist=radius*(.44+.21*cos(i+n*3.7))
+    const tx=X+cos(a)*dist,td=d+sin(a)*dist
+    const base=surfaceHeight(tx,td)
+    const w=radius*(.57+.16*sin(a*3))
+    inst(drift,0xdde7f8,tx,base-.084,-td,w,.28+.15*cos(a)**2,w*.82)
+    if(n===1&&i%3===0){
+     const size=.74+.88*cos(i*3.55)**2
+     inst(cards,firs[i%2?2:0],tx,base+.46*size,-td,size*.75,size,1)
+    }
+   }
+  }
  }
 }
 for(let {geo,color,items} of Object.values(batches)){
