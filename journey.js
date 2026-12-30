@@ -119,7 +119,7 @@ letter.visible=false
 let lastPost=null,sentTime=0,activePost
 function resetJourney(){
  valley.reset()
- sinceAnimal=encounterNumber=0;encounters=[]
+ sinceAnimal=encounterNumber=0;encounters=[];resetSightings()
  impressions.reset()
  lastPost=activePost=null
  letter.visible=false
@@ -240,6 +240,13 @@ function foxCoat(parent,rows,kind){
    if(kind===4&&t<.13)color.multiplyScalar(.52)
    color.multiplyScalar(.96+.064*cos(a*27+19*t))
   }
+  if(kind===5||kind===6){
+   color.setHex(kind===6&&t<.44?0xc08a5c:0x603422)
+   color.lerp(new T.Color(0x301b19),.35-.29*v).multiplyScalar(.93+.12*sin(21*a+t*24))
+   if(kind===5)color.lerp(new T.Color(0xab7440),Math.max(0,v)*.4*Math.exp(-((t-.31)**2)*40))
+  }else if(kind>=7){
+   color.setHex(0xfff9e9).lerp(new T.Color(0xaba29f),.13+.16*v+.06*sin(31*a+t*14))
+  }
   return [x,y+h*v,w*q,color]
  }
  const count=rows.length*3
@@ -256,7 +263,7 @@ function foxCoat(parent,rows,kind){
  g.computeVertexNormals();parent.add(new T.Mesh(g,hairMaterial))
  for(let k=0;k<(kind===1?900:2100);k++){
   const t=random(),a=random()*2*PI,v=sin(a),q=cos(a)
-  const [x,y,z,c]=point(t,a),l=(.014+random()*.041)*(kind===1?.53:1)
+  const [x,y,z,c]=point(t,a),l=(.014+random()*.041)*(kind>=7?.28:kind===1||kind===6?.53:1)
   fibres.push(x,y-.004*q,z+.004*v,x,y+.004*q,z-.004*v,x+l,y+l*(.45*v-.16),z+l*.44*q)
   c.multiplyScalar(.78+random()*.44)
   for(let j=0;j<3;j++){shades.push(c.r,c.g,c.b);normals.push(.07,v,q)}
@@ -352,7 +359,7 @@ function clearing(moose,forward){
   const X=x+range*sin(heading),D=s+range*cos(heading)
   const along=moose?-8:0
   const px=X+along*cos(a),pd=D-along*sin(a)
-  if(lakeMargin(px,pd)<1.12)continue
+  if(yardDistance(px,pd)<59||lakeMargin(px,pd)<1.12)continue
   if(trunks.some(t=>{
    const dx=t.X-px,dd=t.D-pd
    return abs(dx*sin(a)+dd*cos(a))<t.r+1.7&&abs(dx*cos(a)-dd*sin(a))<(moose?6:8)+t.r
@@ -383,30 +390,129 @@ function encounterFade(root){
  }}
 }
 const foxPresence=encounterFade(foxHome),bullPresence=encounterFade(bull)
+// Both rigs face local -X. Keep shadows on the bank while the body moves.
+function woodlandAnimal(hare){
+ const root=group(scene),body=group(root),ears=[],feet=[]
+ root.visible=false
+ const head=group(body,hare?-.213:-.84,hare?.32:1.01,0)
+ const fur=hare?0xf1eee7:0x553121,tip=hare?0x514949:0x321d17
+ if(hare){
+  foxCoat(body,[[-.265,.24,.025,.03],[-.195,.24,.11,.09],[-.07,.217,.133,.107],[.086,.235,.165,.139],[.175,.213,.139,.125],[.233,.214,.045,.044]],7)
+  foxCoat(head,[[-.153,-.027,.02,.021],[-.11,-.024,.052,.064],[-.052,.011,.085,.077],[.013,.014,.089,.078],[.077,-.015,.053,.046]],8)
+  part(body,0xfffdfa,.237,.226,0,.123,.109,.113,ball)
+  part(head,0x925b59,-.152,-.024,0,.022,.019,.03,ball)
+ }else{
+  foxCoat(body,[[-.94,.94,.145,.154],[-.712,.945,.372,.362],[-.49,.963,.526,.431],[-.26,.89,.469,.404],[.096,.868,.453,.426],[.421,.858,.483,.439],[.684,.836,.394,.345],[.821,.84,.162,.137]],5)
+  foxCoat(head,[[-.565,-.078,.068,.094],[-.467,-.076,.112,.133],[-.354,-.038,.132,.157],[-.252,.033,.212,.22],[-.123,.014,.255,.253],[.057,.009,.282,.275],[.247,-.033,.21,.216]],6)
+  part(head,0x1d1717,-.551,-.041,0,.125,.097,.176,ball)
+  part(head,tip,-.424,-.158,0,.238,.037,.218,ball)
+  part(head,0x996747,-.412,-.189,0,.232,.071,.209,ball)
+ }
+ for(const side of [-1,1]){
+  const ear=group(head,hare?.012:-.082,hare?.068:.181,side*(hare?.04:.178))
+  ear.rotation.x=side*(hare?.23:.48)
+  ears.push(ear)
+  if(hare){
+   part(ear,tip,0,.123,0,.069,.268,.048,ball)
+   part(ear,fur,-.004,.109,0,.072,.235,.052,ball)
+   part(ear,0xd5a49c,-.016,.114,.007*side,.057,.195,.047,ball)
+  }else{
+   part(ear,fur,0,.045,0,.135,.188,.156,ball)
+   part(ear,tip,-.033,.054,0,.092,.132,.111,ball)
+  }
+  const eye=group(head,hare?-.081:-.315,hare?.031:.065,side*(hare?.073:.17))
+  part(eye,0x1c1515,0,0,0,.046,.044,.043,ball)
+  part(eye,0xffe7c1,-.012,.009,side*.016,.011,.011,.011,ball)
+  if(!hare)part(head,0x875331,-.294,.112,side*.165,.099,.042,.093,ball)
+  for(const end of [-1,1]){
+   const rear=end>0
+   const leg=group(body,end*(hare?.142:.505),hare?.213:.857,side*(hare?.076:.249))
+   const lower=group(leg,0,hare?-.104:-.413,0)
+   if(hare){
+    part(leg,fur,0,-.031,0,rear?.168:.067,.206,rear?.131:.068,ball)
+    part(lower,fur,0,-.035,0,.059,.125,.056,ball)
+    part(lower,0xfffdf5,-.042,-.091,0,rear?.171:.1,.048,.055,ball)
+   }else{
+    part(leg,fur,0,-.124,0,rear?.477:.384,.856,.369,ball)
+    part(lower,0x43251c,0,-.157,0,.236,.559,.241,ball)
+    part(lower,tip,-.056,-.373,0,.356,.169,.246,ball)
+    for(let i=-1;i<=1;i++)part(lower,0x241a18,-.207,-.411,.064*i,.103,.059,.049,ball)
+   }
+   batchParts(lower);batchParts(leg);feet.push({side,end,leg,lower})
+  }
+  batchParts(ear);batchParts(eye)
+ }
+ batchParts(head);batchParts(body);casts(body)
+ shadow(root,hare?.89:2.89,hare?.53:1.47,.59)
+ return {root,body,head,ears,feet,presence:encounterFade(root)}
+}
+const forestCast={bear:woodlandAnimal(false),hare:woodlandAnimal(true)}
+function forestMotion(e,dt,now){
+ const hare=e.kind==='hare',{root,body,head,ears,feet}=forestCast[e.kind]
+ const {X,D,a,sign}=e,t=Math.max(0,e.t)
+ const ease=T.MathUtils.smoothstep
+ // Seven bounds, each with a brief compression at paw contact.
+ const hops=Math.min(7,t*3.85),p=hops%1,air=Math.sin(PI*p)
+ const walk=ease(t,0,.89)*(1-ease(t,4.75,5.65))
+ const distance=hare?1.73*(hops-.085*sin(2*PI*p)):Math.min(mooseTravel,e.moved+walk*dt*1.4)
+ e.moved=distance
+ const offset=hare?5.87-distance:-mooseStart-distance,ahead=hare?sign*distance*.15:0
+ const px=X+offset*cos(a)+ahead*sin(a),pd=D-offset*sin(a)+ahead*cos(a)
+ const stride=distance*3.78,bob=hare?.211*air:.03*walk*cos(2*stride)
+ const r=hare?.2:.59
+ const slope=Math.atan2(surfaceHeight(px+r*cos(a),pd-r*sin(a))-surfaceHeight(px-r*cos(a),pd+r*sin(a)),2*r)
+ root.visible=true;root.position.set(px,surfaceHeight(px,pd)+.012,-pd)
+ root.rotation.set(0,-a,slope,'YXZ')
+ body.position.y=bob-.023+.007*sin(now*2.61)
+ body.rotation.x=hare?0:.055*walk*sin(stride)
+ body.rotation.z=hare?-.38*air*cos(PI*p):.028*walk*cos(stride)
+ body.rotation.y=hare?-sign*.15:0
+ head.rotation.y=sign*(.38+.24*sin(now*1.54))*(1-ease(t,0,.54))
+ head.rotation.z=(hare?-.09:.27)+.085*sin(now*2.7)-.32*ease(t,0,.42)*(1-ease(t,1.2,2.5))
+ ears.forEach((ear,i)=>ear.rotation.z=hare?-.24-.97*air+.15*cos(now*5+i):.08*sin(now*4+i))
+ for(const {side,end,leg,lower} of feet){
+  const phase=stride+side*1.57+(end===1?2.28:0)
+  leg.rotation.z=hare?end*air*(.54+.85*cos(PI*p)):.48*walk*sin(phase)
+  lower.rotation.z=hare?-.52*air:-.42*walk*Math.max(0,-cos(phase))
+  if(!hare)leg.position.y=.857-bob-.094*walk*sin(phase)**2+.102*walk*Math.max(0,-cos(phase))
+ }
+}
+let sightings=[],nextAnimal=0,previousKind=''
+function resetSightings(){
+ nextAnimal=95+Math.random()*125
+}
+function nextSpecies(){
+ if(!sightings.length)sightings=['fox','fox','hare','hare','hare','moose','bear']
+ const options=sightings.filter(k=>k!==previousKind)
+ const kind=options.length?options[Math.floor(Math.random()*options.length)]:'fox'
+ if(sightings.includes(kind))sightings.splice(sightings.indexOf(kind),1)
+ return kind
+}
 function visit(dt,now){
- foxHome.visible=bull.visible=false
+ foxHome.visible=bull.visible=forestCast.bear.root.visible=forestCast.hare.root.visible=false
  if(mode==='running'){
   sinceAnimal+=v*dt
-  if((!encounterNumber&&sinceAnimal>=0)||sinceAnimal>59+26*terrainRandom(encounterNumber,52)){
-   const moose=encounterNumber%2===1
-   if(!encounters.some(e=>e.moose===moose)){
-    const event=clearing(moose,encounterNumber?48:35)
-    if(event){event.age=0;encounters.push(event);sinceAnimal=0;encounterNumber++}
-    else sinceAnimal-=6
-   }
+  if(sinceAnimal>nextAnimal&&!encounters.length){
+   const kind=nextSpecies(),large=kind==='moose'||kind==='bear'
+   const event=clearing(large,69+Math.random()*10)
+   if(event){
+    event.kind=kind;event.age=0;encounters.push(event);encounterNumber++
+    previousKind=kind;sinceAnimal=0;nextAnimal=175+Math.random()*186
+   }else {sightings.push(kind);nextAnimal=sinceAnimal+23}
   }
  }
  const front=trail.at(-1)
  for(const e of encounters){
-  const {X,D,a,moose,sign}=e
+  const {X,D,a,moose,sign,kind}=e
   const range=Math.hypot(X-x,D-s)
-  if(range>104){e.expired=true;continue}
+  if(range>128){e.expired=true;continue}
   e.age+=dt
-  const presence=moose?bullPresence:foxPresence
-  presence.value=T.MathUtils.smoothstep(e.age,0,1.15)*(1-T.MathUtils.smoothstep(range,76,103))
+  const presence=forestCast[kind]?.presence||(moose?bullPresence:foxPresence)
+  presence.value=T.MathUtils.smoothstep(e.age,0,1.65)*(1-T.MathUtils.smoothstep(range,87,127))
   const dist=Math.hypot(X-front.x,D-front.d)
-  if(e.t<0&&dist<(moose?11:Math.max(9,v*1.37)))e.t=0
+  if(e.t<0&&dist<(moose?20:Math.max(11,v*1.57)))e.t=0
   if(e.t>=0)e.t+=dt
+  if(forestCast[kind]){forestMotion(e,dt,now);continue}
   if(!moose){
    foxHome.visible=true
    foxHome.position.set(X,0,-D);foxHome.rotation.y=-a

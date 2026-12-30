@@ -1026,10 +1026,10 @@ function drainage(X,D){
 // geometry, route chart and the people who live here. Positive D is north.
 const settlements=[
  {name:'Pinewood',X:0,D:0,person:'Vera',trade:'Postmistress',color:0x933c28},
- {name:'Gull Isle',X:1024,D:3268,person:'Anya',trade:'Island nurse',color:0x28716c},
- {name:'Birch Bay',X:-2560,D:3328,person:'Lev',trade:'Boatbuilder',color:0x416783},
- {name:'Springs',X:4608,D:4300,person:'Galina',trade:'Glassworker',color:0xb26724},
- {name:'Bell Hill',X:0,D:6800,person:'Misha',trade:'Bell keeper',color:0x68466b}
+ {name:'Gull Isle',X:307.2,D:980.4,person:'Anya',trade:'Island nurse',color:0x28716c},
+ {name:'Birch Bay',X:-768,D:998.4,person:'Lev',trade:'Boatbuilder',color:0x416783},
+ {name:'Springs',X:1382.4,D:1290,person:'Galina',trade:'Glassworker',color:0xb26724},
+ {name:'Bell Hill',X:0,D:2040,person:'Misha',trade:'Bell keeper',color:0x68466b}
 ]
 // Curves are sampled once, in metres. The same segments drive the clearings,
 // route markers, postal chart and steering hints. No steering is applied here.

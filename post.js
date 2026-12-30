@@ -692,16 +692,20 @@ const winterPost=(()=>{
  packet.visible=false
  const key='dogsled.zvon.v1'
  let checkpoint=null,lastSave=-10,step=0,west=true,rounds=0,active=false,dialog=false
- try{
-  const save=JSON.parse(localStorage.getItem(key))
-  if(save&&Number.isInteger(save.step)&&save.step>=0&&save.step<=5){
-   step=save.step;west=!!save.west;rounds=save.rounds||0
-   if(save.track?.length===105&&save.track.every(f=>[f.x,f.d,f.a,f.length].every(Number.isFinite)))checkpoint=save.track
-  }
- }catch{}
+ // Preserve the fraction of an old crossing, without shrinking the team.
+ function relocate(track){
+  const way=postalWay(),A=towns[way.i],B=towns[way.j],dx=B.X-A.X,dd=B.D-A.D
+  const ratio=((track[30].x*.3-A.X)*dx+(track[30].d*.3-A.D)*dd)/(dx*dx+dd*dd)
+  const forward=origin()===way.i?1:-1
+  const centre=Math.max(10,Math.min(way.metres-10,ratio*way.metres))
+  return track.map(({length})=>{
+   const at=centre+length*forward,f=way.segments.find(q=>q.start+q.l>=at)||way.segments.at(-1)
+   return {x:f.X+f.u*(at-f.start),d:f.D+f.v*(at-f.start),a:Math.atan2(f.u*forward,f.v*forward),length}
+  })
+ }
  function save(track=null){
   checkpoint=track
-  try{localStorage.setItem(key,JSON.stringify({step,west,rounds,track}))}catch{}
+  try{localStorage.setItem(key,JSON.stringify({step,west,rounds,track,district:2}))}catch{}
  }
  function saveTrip(){
   if(!active||dialog||time<3||!trail.length)return
@@ -761,6 +765,13 @@ const winterPost=(()=>{
   [3,'A sketch of the moon','My smallest patient wants to know if Galina can make the moon fit in his pocket.','Tell him I’ll need till Thursday. The moon’s a fiddly thing.'],
   [0,'A glass moon','Vera is taking the boy home today. Wrap this in your scarf.','He’s asleep. I’ll leave it where he can find it when he wakes up.']
  ]
+ try{
+  const save=JSON.parse(localStorage.getItem(key))
+  if(save&&Number.isInteger(save.step)&&save.step>=0&&save.step<=5){
+   step=save.step;west=!!save.west;rounds=save.rounds||0
+   if(save.track?.length===105&&save.track.every(f=>[f.x,f.d,f.a,f.length].every(Number.isFinite)))checkpoint=save.district===2?save.track:relocate(save.track)
+  }
+ }catch{}
  function letters(){
   const a=[1,'Medicine tin','The lake froze before the last ferry got through. Anya’s clinic is down to its last tin. Take this one to the island.','Good. Now I can close the clinic for supper. Wait. You’re going back out? I have two things that can’t stay here.']
   const love=[2,'A sealed love letter','Lev asked me to marry him in September. I wrote back the same day. It’s December and the letter’s still in my pocket.','She said yes. She wrote it on the back of my shopping list. I’ve been buying salt every week just to see her.']
@@ -963,12 +974,12 @@ const winterPost=(()=>{
   if(step)return dispatch(true)
   show('The Fifth Light',person(0)+
    '<p>“My husband used to steer the last ferry home by five lights. One in each village. The ferry’s gone now, and last night I counted just four.”</p>'+
-   '<div class="note">Vera packs a tin of medicine for Anya’s island clinic. Steer between the red poles and brake at the village.<br>Gull Isle · 3.53 km · about 5 min</div>',
+   '<div class="note">Vera packs a tin of medicine for Anya’s island clinic. Steer between the red poles and brake at the village.<br>Gull Isle · '+formatDist(postalWay().metres)+' · about '+Math.round(postalWay().metres/690)+' min</div>',
    [['Take the medicine →',launchPost],['See the five villages',()=>atlas(intro)],['Back',close]])
  }
  function dispatch(resume=false){
   const id=origin(),to=target(),from=towns[id]
-  show(job()[1],person(id)+'<p>“'+job()[2]+'”</p><div class="note">'+from.name+' → '+to.name+' · '+formatDist(postalWay().metres)+' · about '+Math.round(postalWay().metres/720)+' min<br>Brake near '+to.name+' and tap the delivery button.</div>',
+  show(job()[1],person(id)+'<p>“'+job()[2]+'”</p><div class="note">'+from.name+' → '+to.name+' · '+formatDist(postalWay().metres)+' · about '+Math.round(postalWay().metres/690)+' min<br>Brake near '+to.name+' and tap the delivery button.</div>',
     [[(resume?'Resume from '+from.name:'Set out for '+to.name)+' →',launchPost],['See route map',()=>atlas(()=>dispatch(resume))],...(resume?[['Back',close]]:[])])
  }
  function handoff(){
@@ -1001,8 +1012,8 @@ const winterPost=(()=>{
   show('Echo Lake', '<canvas width="600" height="568" aria-label="Postal chart of Echo Lake"></canvas><p class="note">The gold trail and red poles lead to '+t.name+'. The red arrow marks your team. You can leave the trail at any time.</p>',[[inRun?'Back to the sled':'Back to the letter',back]])
   const c=box.querySelector('canvas').getContext('2d')
   c.scale(2,2)
-  const scale=Math.min(.032,125/Math.max(1,abs(from.X-1024)),109/Math.max(1,abs(from.D-3400)))
-  const pt=(X,D)=>[150+(X-1024)*scale,142+(3400-D)*scale]
+  const scale=Math.min(.106,125/Math.max(1,abs(from.X-307.2)),109/Math.max(1,abs(from.D-1020)))
+  const pt=(X,D)=>[150+(X-307.2)*scale,142+(1020-D)*scale]
   if(!relief||relief.scale!==scale){
    relief=document.createElement('canvas');relief.width=300;relief.height=284;relief.scale=scale
    const g=relief.getContext('2d')
@@ -1015,13 +1026,13 @@ const winterPost=(()=>{
     g.fillRect(i,j,1,1)
    }
    g.lineWidth=.55;g.strokeStyle='#ac9d7b66'
-   const spacing=Math.max(24,scale*1000)
+   const spacing=Math.max(24,scale*300)
    for(let i=-7;i<=7;i++){
     g.beginPath();g.moveTo(150+spacing*i,0);g.lineTo(150+spacing*i,284);g.stroke()
     g.beginPath();g.moveTo(0,142+spacing*i);g.lineTo(300,142+spacing*i);g.stroke()
    }
    for(let i=6;i<296;i+=10)for(let j=8;j<281;j+=10){
-    const X=1024+(i-150)/scale,D=3400+(142-j)/scale
+    const X=307.2+(i-150)/scale,D=1020+(142-j)/scale
     const h=landHeight(X,D),p=terrainRandom(i,j,67)
     if(wayDistance(X,D)<85||yardDistance(X,D)<100)continue
     const y=j+5*p,x=i+5*terrainRandom(i,j,29)
@@ -1060,7 +1071,7 @@ const winterPost=(()=>{
   c.strokeStyle='#194058';c.lineWidth=4.8;c.stroke()
   c.lineWidth=2.6;c.strokeStyle='#ffcb61';c.stroke()
   c.fillStyle='#123447';c.fillRect(209,257,84,21);c.fillStyle='#fff1cf'
-  c.font='bold 11px system-ui';c.fillText('1 km',215,271);c.fillRect(251,266,scale*1000,2)
+  c.font='bold 11px system-ui';c.fillText('300 m',215,271);c.fillRect(254,266,scale*300,2)
   c.textAlign='center';c.font='bold 12px system-ui'
   c.fillStyle='#163a48';c.fillText('N ↑',21,21)
   for(const [i,q] of towns.entries()){
