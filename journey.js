@@ -311,6 +311,38 @@ foxCoat(neck,[[-1.352,.069,.038,.082],[-1.311,.087,.128,.163],[-1.215,.112,.184,
 casts(bull)
 const mooseShade=shadow(bull,3.1,1.46,.64)
 let encounters=[],sinceAnimal=0,encounterNumber=0
+// Check the full swept path once when choosing an encounter. Terrain is
+// static, so the animal can finish its gait without snapping to a new route.
+const mooseStart=4.6,mooseTravel=6.86
+function wildlifePathClear(moose,X,D,a,sign){
+ const ca=cos(a),sa=sin(a)
+ // Include space behind the starting pose and beyond the last hoof plant.
+ const first=moose?mooseStart-1.4:-1.3
+ const last=moose?mooseStart+mooseTravel+2.1:13.1
+ const width=moose?.54:.32
+ const count=Math.ceil((last-first)/.45),step=(last-first)/count
+ const previous=[0,0,0]
+ for(let j=0;j<=count;j++){
+  const travel=first+j*step
+  const along=moose?-travel:5.87-travel
+  const ahead=moose?0:sign*travel*.15
+  const x0=X+along*ca+ahead*sa,d0=D-along*sa+ahead*ca
+  let middle
+  for(let k=0;k<3;k++){
+   const side=k===0?0:k===1?width:-width
+   const px=x0+side*sa,pd=d0+side*ca
+   const flow=drainage(px,pd)
+   if(flow&&flow.gorge>.1&&flow.edge<22)return false
+   if(lakeMargin(px,pd,flow)<1.035)return false
+   const y=surfaceHeight(px,pd)
+   if(j&&abs(y-previous[k])>step*(moose?.34:.48))return false
+   if(!k)middle=y
+   else if(abs(y-middle)>width*(moose?.27:.4))return false
+   previous[k]=y
+  }
+ }
+ return true
+}
 function clearing(moose,forward){
  // Search a clear strip across the line of travel before placing an animal.
  for(let k=0;k<22;k++){
@@ -325,6 +357,7 @@ function clearing(moose,forward){
    const dx=t.X-px,dd=t.D-pd
    return abs(dx*sin(a)+dd*cos(a))<t.r+1.7&&abs(dx*cos(a)-dd*sin(a))<(moose?6:8)+t.r
   }))continue
+  if(!wildlifePathClear(moose,X,D,a,sign))continue
   return {moose,sign,X,D,a,t:-1,moved:0}
  }
 }
@@ -358,8 +391,8 @@ function visit(dt,now){
   bull.visible=true
   const ramp=T.MathUtils.smoothstep
   const walk=ramp(e.t,0,.63)*(1-ramp(e.t,3.6,4.36))
-  e.moved+=walk*dt*1.87
-  const beat=e.moved*3.24,offset=-4.6-e.moved
+  e.moved=Math.min(mooseTravel,e.moved+walk*dt*1.87)
+  const beat=e.moved*3.24,offset=-mooseStart-e.moved
   const px=X+offset*cos(a),pd=D-offset*sin(a)
   const tilt=Math.atan((surfaceHeight(px+.78*cos(a),pd-.78*sin(a))-surfaceHeight(px-.78*cos(a),pd+.78*sin(a)))/1.56)
   const bob=.024*walk*cos(beat*2)+.009*sin(now*2.2)
@@ -380,7 +413,7 @@ function visit(dt,now){
    const swing=clamp01((phase-.58)/.42),fold=sin(PI*swing)
    const stride=walk*(phase<.58?(phase-.29)*1.94:.563*cos(PI*swing)+.082*sin(2*PI*swing))
    const footX=limb*.639+stride+.071*side
-   const floor=surfaceHeight(px+footX*cos(a)+side*.217*sin(a),pd-footX*sin(a)+side*.217*cos(a))
+   const floor=surfaceHeight(px+footX*cos(a)-side*.217*sin(a),pd-footX*sin(a)-side*.217*cos(a))
    const down=clamp(1.25+bull.position.y+tilt*footX-floor-.183*walk*fold,.86,1.23)
    const reach=footX-limb*.639
    const flex=-limb*Math.acos(clamp((reach*reach+down*down-.67**2-.57**2)/(2*.67*.57),-1,1))
