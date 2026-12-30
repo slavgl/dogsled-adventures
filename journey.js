@@ -361,6 +361,28 @@ function clearing(moose,forward){
   return {moose,sign,X,D,a,t:-1,moved:0}
  }
 }
+// Fade an entire animal together, including its contact shadow. Copy
+// shared materials once so a fading fox cannot change the dogs' coats.
+function encounterFade(root){
+ let opacity=0
+ const copies=new Map()
+ root.traverse(o=>{
+  if(!o.material||o.isSprite)return
+  const original=o.material
+  if(!copies.has(original)){
+   const mat=original.clone()
+   mat.transparent=true;mat.forceSinglePass=true
+   mat.onBeforeCompile=original.onBeforeCompile
+   copies.set(original,mat)
+  }
+  o.material=copies.get(original)
+ })
+ return {get value(){return opacity},set value(amount){
+  opacity=amount
+  for(const [original,copy] of copies)copy.opacity=original.opacity*amount
+ }}
+}
+const foxPresence=encounterFade(foxHome),bullPresence=encounterFade(bull)
 function visit(dt,now){
  foxHome.visible=bull.visible=false
  if(mode==='running'){
@@ -369,7 +391,7 @@ function visit(dt,now){
    const moose=encounterNumber%2===1
    if(!encounters.some(e=>e.moose===moose)){
     const event=clearing(moose,encounterNumber?48:35)
-    if(event){encounters.push(event);sinceAnimal=0;encounterNumber++}
+    if(event){event.age=0;encounters.push(event);sinceAnimal=0;encounterNumber++}
     else sinceAnimal-=6
    }
   }
@@ -377,7 +399,11 @@ function visit(dt,now){
  const front=trail.at(-1)
  for(const e of encounters){
   const {X,D,a,moose,sign}=e
-  if(Math.hypot(X-x,D-s)>104){e.expired=true;continue}
+  const range=Math.hypot(X-x,D-s)
+  if(range>104){e.expired=true;continue}
+  e.age+=dt
+  const presence=moose?bullPresence:foxPresence
+  presence.value=T.MathUtils.smoothstep(e.age,0,1.15)*(1-T.MathUtils.smoothstep(range,76,103))
   const dist=Math.hypot(X-front.x,D-front.d)
   if(e.t<0&&dist<(moose?11:Math.max(9,v*1.37)))e.t=0
   if(e.t>=0)e.t+=dt
@@ -523,7 +549,7 @@ function weather(dt,now){
  if(bull.visible){
   const u=(now*.37)%1
   moosePuff.position.set(-1.35-.85*u,.092+.37*u,.12+.33*u)
-  moosePuff.material.opacity=.38*sin(PI*u)
+  moosePuff.material.opacity=bullPresence.value*.38*sin(PI*u)
   moosePuff.scale.setScalar(.17+1.13*u)
  }
 }
@@ -1149,7 +1175,7 @@ function makeValley(){
  panel.setAttribute('aria-label','Close terrain map')
  panel.id='valleyMap'
  panel.hidden=true
- panel.innerHTML='<canvas width="428" height="480"></canvas>'
+ panel.innerHTML='<canvas width="600" height="660"></canvas>'
  document.body.append(panel)
  const chart=panel.firstChild,ctx=chart.getContext('2d')
  function openMap(show){
@@ -1188,29 +1214,34 @@ function makeValley(){
  // Cache a north-up relief chart. Its colour bands are sampled from the
  // same heightfield and ice boundaries the runners actually encounter.
  const reliefMap=document.createElement('canvas')
- reliefMap.width=reliefMap.height=160
+ const extent=168
+ reliefMap.width=reliefMap.height=extent
  const reliefCtx=reliefMap.getContext('2d')
  let mapX=NaN,mapD=NaN
  function drawRelief(){
-  if(!(abs(x-mapX)<18&&abs(s-mapD)<18)){
+  if(!(abs(x-mapX)<19&&abs(s-mapD)<34)){
    mapX=Math.round(x/2)*2;mapD=Math.round(s/2)*2
-   const pixels=reliefCtx.createImageData(160,160),data=pixels.data
-   for(let j=0;j<160;j++)for(let i=0;i<160;i++){
-    const X=mapX+2*i-159,D=mapD+159-2*j,k=(j*160+i)*4
-    const flow=drainage(X,D),ice=lakeMargin(X,D,flow)<1
-    const y=worldSurface(X,D),h=clamp01(y/63)
-    const light=clamp((y-worldSurface(X-2,D+2))*8,-24,24)
-    const contour=y>6&&y%8<.82?21:0
-    const wall=glacierMask(flow)>.19
+   const pixels=reliefCtx.createImageData(extent,extent),data=pixels.data
+   const heights=new Float32Array(extent*extent)
+   for(let j=0;j<extent;j++)for(let i=0;i<extent;i++){
+    const X=mapX+2*i-extent+1,D=mapD+extent-1-2*j,k=j*extent+i
+    const flow=drainage(X,D),margin=lakeMargin(X,D,flow)
+    const y=worldSurface(X,D),h=clamp01(y/60)
+    heights[k]=y
+    const tilt=i&&j?y-heights[k-extent-1]:0
+    const light=clamp(tilt*11,-28,26)
+    const contour=y>5&&Math.floor(y/10)!==Math.floor((y-tilt)/10)?-14:0
     const tint=light+contour
-    data[k]=ice?74:wall?145:25+h*112+tint
-    data[k+1]=ice?144:wall?201:50+h*96+tint
-    data[k+2]=ice?174:wall?217:68+h*94+tint
-    data[k+3]=244
+    const wall=glacierMask(flow)>.16
+    const bank=clamp01(1-abs(margin-1.018)*18)
+    data[4*k]=(margin<1?34:wall?128:69+115*h+tint)*(1-bank)+176*bank
+    data[4*k+1]=(margin<1?118:wall?201:103+85*h+tint)*(1-bank)+225*bank
+    data[4*k+2]=(margin<1?162:wall?226:109+85*h+tint)*(1-bank)+237*bank
+    data[4*k+3]=255
    }
    reliefCtx.putImageData(pixels,0,0)
   }
-  ctx.drawImage(reliefMap,107+(mapX-x-160)*.72,109+(s-mapD-160)*.72,230.4,230.4)
+  ctx.drawImage(reliefMap,150+mapX-x-extent,160+s-mapD-extent,336,336)
  }
  const region=$('#stamp + div small')
  function regionName(){
@@ -1223,29 +1254,68 @@ function makeValley(){
   return y>18?'Alpine Pass':'Free roam'
  }
  function drawMap(){
-  ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,214,240)
-  const gold='#ffdc96'
-   const pos=(X,D)=>[107+(X-x)*.72,109-(D-s)*.72]
-   ctx.strokeStyle='#94b5cd36';ctx.lineWidth=1
-   for(let i=0;i<9;i++){
-    ctx.beginPath();ctx.moveTo(25+i*20,11);ctx.lineTo(25+i*20,210)
-    ctx.moveTo(25,11+i*25);ctx.lineTo(186,11+i*25);ctx.stroke()
+  ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,300,330)
+  const gold='#ffdc96',ink='#0c2033',cream='#fff6e4'
+  const pos=(X,D)=>[150+X-x,160+s-D]
+  const homeDist=Math.hypot(x,s+13)
+  function label(text,X,Y,align='left',size=12,color=cream){
+   ctx.textAlign=align;ctx.fillStyle=color
+   ctx.font='bold '+size+'px system-ui';ctx.fillText(text,X,Y)
+  }
+  label(regionName(),13,24,'left',15)
+  label('Cabin '+Math.round(homeDist)+' m',258,24,'right',12,gold)
+  label('×',279,26,'center',21)
+  ctx.save();ctx.beginPath();ctx.rect(9,37,282,246);ctx.clip()
+  drawRelief()
+  // A grove symbol describes a stand without obscuring the path with
+  // hundreds of dots. Larger boulders use a separate stone symbol.
+  const groves=new Map()
+  for(const t of trunks){
+   if(abs(t.X-x)>152||abs(t.D-s)>134)continue
+   const [u,w]=pos(t.X,t.D)
+   if(t.rock){
+    if(t.r<2.35)continue
+    ctx.fillStyle='#3a4553';ctx.beginPath();ctx.arc(u,w,2.5,0,2*PI);ctx.fill()
+    continue
    }
-   ctx.save();ctx.beginPath();ctx.rect(10,10,194,199);ctx.clip()
-   drawRelief()
-   ctx.font='bold 10px system-ui';ctx.textAlign='center'
-   ctx.fillStyle=gold;ctx.fillText('N',107,10)
-   ctx.beginPath();ctx.strokeStyle='#b6d5db';ctx.lineWidth=1.6
-   journal.forEach(([X,D])=>ctx.lineTo(...pos(X,D)));ctx.stroke()
-   ctx.fillStyle='#9dc1c0'
-   for(const t of trunks){ctx.beginPath();ctx.arc(...pos(t.X,t.D),1.13,0,7);ctx.fill()}
-   ctx.restore()
-   const homeDist=Math.hypot(x,s+13)
-   const scale=Math.min(.72,76/Math.max(1,homeDist))
-   ctx.fillStyle=gold;ctx.fillText(homeDist<107?'Cabin':'Cabin '+Math.round(homeDist)+' m',107-x*scale,121+(s+13)*scale)
-   ctx.fillStyle='#fff3d4';ctx.fillText('Tap to fold map',107,229)
-   ctx.save();ctx.translate(...pos(x,s));ctx.rotate(heading)
-   ctx.fillStyle='#ff7955';ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(6,6);ctx.lineTo(0,3);ctx.lineTo(-6,6);ctx.fill();ctx.restore()
+   const key=Math.floor(t.X/15)+','+Math.floor(t.D/15)
+   groves.set(key,1+(groves.get(key)||0))
+   if(groves.get(key)!==2)continue
+   ctx.fillStyle='#173e41';ctx.beginPath()
+   ctx.moveTo(u,w-4);ctx.lineTo(u+3,w+3);ctx.lineTo(u-3,w+3);ctx.fill()
+  }
+  ctx.lineJoin=ctx.lineCap='round'
+  ctx.beginPath()
+  journal.forEach(([X,D])=>ctx.lineTo(...pos(X,D)))
+  ctx.strokeStyle=ink;ctx.lineWidth=4.5;ctx.stroke()
+  ctx.strokeStyle=gold;ctx.lineWidth=2.4;ctx.stroke()
+  // A clipped bearing keeps the cabin visible on long journeys.
+  const scale=Math.min(1,124/Math.max(1,abs(x)),105/Math.max(1,abs(s+13)))
+  const u=150-x*scale,w=160+(s+13)*scale
+  ctx.save();ctx.translate(u,w)
+  ctx.fillStyle=ink;ctx.beginPath();ctx.arc(0,0,11,0,2*PI);ctx.fill()
+  ctx.fillStyle=gold;ctx.beginPath();ctx.moveTo(-7,-1);ctx.lineTo(0,-7);ctx.lineTo(7,-1);ctx.lineTo(5,-1);ctx.lineTo(5,5);ctx.lineTo(-5,5);ctx.lineTo(-5,-1);ctx.fill()
+  ctx.fillStyle=ink;ctx.fillRect(-1.5,1,3,4)
+  if(scale<1){
+   ctx.rotate(Math.atan2(-x,-s-13))
+   ctx.fillStyle=gold;ctx.beginPath();ctx.moveTo(0,-16);ctx.lineTo(-4,-10);ctx.lineTo(4,-10);ctx.fill()
+  }
+  ctx.restore()
+  ctx.save();ctx.translate(150,160);ctx.rotate(heading)
+  ctx.beginPath();ctx.moveTo(0,-12);ctx.lineTo(8,9);ctx.lineTo(0,5);ctx.lineTo(-8,9);ctx.closePath()
+  ctx.strokeStyle=ink;ctx.lineWidth=5;ctx.stroke()
+  ctx.strokeStyle=cream;ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='#fd5d36';ctx.fill()
+  ctx.restore()
+  ctx.fillStyle='#0d2338df';ctx.fillRect(10,38,59,22)
+  label('N ↑',39,54,'center',12)
+  ctx.fillStyle='#0d2338df';ctx.fillRect(10,258,70,25)
+  label('50 m',45,271,'center',10);ctx.fillRect(20,275,50,2)
+  ctx.restore()
+  ctx.fillStyle='#ff633e';ctx.beginPath();ctx.arc(21,306,4,0,2*PI);ctx.fill()
+  label('You',31,310)
+  ctx.fillStyle=gold;ctx.fillRect(71,305,15,3);label('Track',93,310)
+  ctx.fillStyle='#399bce';ctx.fillRect(151,301,10,10);label('Ice',168,310)
+  ctx.fillStyle='#adbdc7';ctx.fillRect(207,301,10,10);label('Heights',224,310)
  }
  function update(dt){
   const active=mode==='running'&&!framing

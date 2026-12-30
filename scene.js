@@ -29,7 +29,7 @@ function resize(){
  }
 }
 onresize=resize;resize()
-scene.fog=new T.Fog(0xbac4d6,16,139)
+scene.fog=new T.Fog(0xbac4d6,29,157)
 const skyFill=new T.HemisphereLight(0xdee6ff,0x8da3d8,1.94);scene.add(skyFill)
 const sun=new T.DirectionalLight(0xffbd80,2.68);sun.position.set(.082,.194,-1);scene.add(sun,sun.target)
 // Anchor the light frustum to texels in sun space. This keeps branch
@@ -113,8 +113,11 @@ function updateLight(dt,x,s,yaw){
  skyFill.intensity=1.56-.74*u+.16*eyeAdapt
  scene.fog.color.copy(dayMist).lerp(nightMist,u)
  const lakeView=Math.max(T.MathUtils.smoothstep(surfaceHeight(x,s),15,42),1-T.MathUtils.smoothstep(lakeMargin(x,s),.28,1.3))
- scene.fog.near=16+26*lakeView
- scene.fog.far=139+19*lakeView
+ // Gradual changes in visibility keep crossing a shoreline from pulling
+ // the fog back and forth on every small change of surface.
+ const settle=1-Math.exp(-dt*1.24)
+ scene.fog.near+=(29+11*lakeView-scene.fog.near)*settle
+ scene.fog.far+=(157+8*lakeView-scene.fog.far)*settle
  sun.color.copy(amberLight).lerp(moonlight,u)
  sun.intensity=3.12-1.8*u
  torchPos.value.set(x,1.5+surfaceHeight(x,s),-s)
@@ -1329,18 +1332,30 @@ const grainMap=(()=>{
 })()
 // At altitude fade both terrain meshes toward the same distant palette.
 // The scene fog still retires individual tree and rock instances as usual.
-const overlook={value:0}
+const overlook={value:.68}
 const valleyFogGLSL=`
- #include <fog_fragment>
  #ifdef USE_FOG
-  float vista=overlook*smoothstep(74.,151.,vFogDepth)*(1.-smoothstep(174.,357.,vFogDepth));
-  float rock=1.-smoothstep(.64,.94,bankNormal.y);
-  vec3 lowland=mix(vec3(.59,.68,.76),vec3(.87,.86,.91),smoothstep(2.,52.,ground.y));
+  // A radial fade looks identical when a distant shore moves across
+  // the frame. The detailed and coarse meshes share their final colours.
+  float rangeMetres=length(ground.xz-cameraPosition.xz);
+  float mist=smoothstep(fogNear,148.,rangeMetres);
+  float vista=overlook*smoothstep(66.,149.,rangeMetres)*(1.-smoothstep(168.,327.,rangeMetres));
+  float detail=.48+.52*(1.-smoothstep(108.,149.,rangeMetres)+smoothstep(156.,202.,rangeMetres));
+  float rock=(1.-smoothstep(.64,.94,bankNormal.y))*detail;
+  vec3 lowland=mix(vec3(.61,.69,.77),vec3(.89,.86,.92),smoothstep(2.,52.,ground.y));
   lowland=mix(lowland,vec3(.39,.45,.58),rock*.78);
-  vec3 water=mix(vec3(.39,.58,.70),vec3(.57,.72,.8),smoothstep(.1,.83,abs(bankNormal.z)));
-  vec3 afar=mix(lowland,water,openLake)-.22*bankNormal.z+.105*bankNormal.x;
+  vec3 water=vec3(.47,.636,.747);
+  vec3 afar=mix(lowland,water,openLake)+detail*(-.16*bankNormal.z+.075*bankNormal.x);
+  if(rangeMetres>66.){
+   vec2 uvAir=ground.xz*vec2(.0021,.0016)+ground.y*vec2(.0013,.0027);
+   vec2 folds=texture2D(crust,uvAir).rg-.5;
+   float ridgeLight=.26*folds.r+.113*folds.g;
+   afar+=vec3(.87,.94,1.)*ridgeLight*(1.-openLake)*smoothstep(.8,17.,ground.y);
+   afar=mix(afar,vec3(.25,.53,.70),.27*rock);
+  }
   afar=mix(afar,afar*vec3(.20,.34,.49),polar);
-  gl_FragColor.rgb=mix(gl_FragColor.rgb,afar,vista*.79);
+  vec3 haze=mix(fogColor,afar,vista*.78);
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,haze,mist);
  #endif
 `
 const panorama=(()=>{
@@ -1349,17 +1364,16 @@ const panorama=(()=>{
  g.setAttribute('lake',lake)
  const material=new T.MeshBasicMaterial({side:T.DoubleSide})
  material.onBeforeCompile=s=>{
-  Object.assign(s.uniforms,{polar,overlook})
-  s.vertexShader='attribute float lake;varying float openLake;varying vec3 ground,bankNormal;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;bankNormal=normal;openLake=lake;float rangeXZ=distance(position.xz,cameraPosition.xz);transformed.y-=max(0.,156.-rangeXZ)*.9;transformed.y=mix(transformed.y,-30.,smoothstep(248.,352.,rangeXZ));')
-  s.fragmentShader='uniform float polar,overlook;varying float openLake;varying vec3 ground,bankNormal;\n'+s.fragmentShader.replace('#include <fog_fragment>','if(vFogDepth<122.)discard;\n'+valleyFogGLSL)
+  Object.assign(s.uniforms,{polar,overlook,crust:{value:weatherNoise}})
+  s.vertexShader='attribute float lake;varying float openLake;varying vec3 ground,bankNormal;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;bankNormal=normal;openLake=lake;float rangeXZ=distance(position.xz,cameraPosition.xz);transformed.y=mix(transformed.y,-30.,smoothstep(248.,352.,rangeXZ));')
+  s.fragmentShader='uniform sampler2D crust;uniform float polar,overlook;varying float openLake;varying vec3 ground,bankNormal;\n'+s.fragmentShader.replace('#include <fog_fragment>','if(distance(ground.xz,cameraPosition.xz)<150.)discard;\n'+valleyFogGLSL)
  }
  const mesh=new T.Mesh(g,material)
  mesh.visible=false;mesh.frustumCulled=false;scene.add(mesh)
  let cx=NaN,cd=NaN
  return (X,D)=>{
-  overlook.value=T.MathUtils.smoothstep(surfaceHeight(X,D),10,31)
-  mesh.visible=overlook.value>0
-  if(!mesh.visible)return
+  overlook.value=.68+.32*T.MathUtils.smoothstep(surfaceHeight(X,D),6,39)
+  mesh.visible=true
   const x=Math.round(X/56)*56,d=Math.round(D/56)*56
   if(x===cx&&d===cd)return
   // Reuse the overlap whenever the centre moves by one tile.
@@ -1372,7 +1386,7 @@ const panorama=(()=>{
     p.setXYZ(k,px,previous[3*q+1],-pd);lake.setX(k,wet[q])
    }else{
     const flow=drainage(px,pd),m=lakeMargin(px,pd,flow)
-    p.setXYZ(k,px,landHeight(px,pd,m,flow)-.76,-pd)
+    p.setXYZ(k,px,landHeight(px,pd,m,flow),-pd)
     lake.setX(k,1-T.MathUtils.smoothstep(m,.86,1.09))
    }
   }
@@ -1382,8 +1396,8 @@ const panorama=(()=>{
 const packedMaterial=new T.MeshLambertMaterial({map:snowpack,vertexColors:true,side:T.DoubleSide})
 packedMaterial.onBeforeCompile=shader=>{
  shader.uniforms.overlook=overlook
- shader.fragmentShader='uniform float overlook;\n'+shader.fragmentShader.replace('#include <fog_fragment>',valleyFogGLSL)
- shader.vertexShader='attribute vec4 powderDepth; varying float crossTrail,glacierSide,openLake;varying vec2 snowZone; varying vec3 ground,bankNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;bankNormal=normal;crossTrail=powderDepth.y;glacierSide=powderDepth.z;openLake=powderDepth.w;snowZone=powderDepth.xy;')
+ shader.fragmentShader='uniform float overlook;\n'+shader.fragmentShader.replace('#include <fog_fragment>','if(distance(ground.xz,cameraPosition.xz)>=150.)discard;\n'+valleyFogGLSL)
+ shader.vertexShader='attribute vec4 powderDepth; varying float crossTrail,glacierSide,openLake;varying vec2 snowZone; varying vec3 ground,bankNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nfloat lodMix=smoothstep(109.,146.,distance(position.xz,cameraPosition.xz));transformed.y=mix(position.y,powderDepth.x,lodMix);ground=transformed;bankNormal=normal;crossTrail=position.x;glacierSide=powderDepth.z;openLake=mix(powderDepth.w,powderDepth.y,lodMix);snowZone=vec2(1.,position.x);')
  Object.assign(shader.uniforms,{gust,windShift,weatherTime,lanternWorld,lanternPower})
  shader.uniforms.crust={value:weatherNoise}
  shader.uniforms.selectedLane=selectedLane
@@ -1731,7 +1745,7 @@ for(let mat of firs){
   transformed.x+=wind*.006*pow(position.y+.5,2.);
  `)
  shader.fragmentShader='uniform float polar;varying vec3 branchLight; varying float treeAcross;varying float treeRange,treeHeight;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
-  float veil=smoothstep(94.,142.,treeRange);
+  float veil=smoothstep(103.,150.,treeRange);
 
   if(veil>=.999||treeRange<.62)discard;gl_FragColor.a=smoothstep(.07,.66,gl_FragColor.a)*(1.-veil)*smoothstep(.62,1.92,treeRange);
 
@@ -1992,7 +2006,15 @@ function terrainTile(tx,td){
   p.setXYZ(k,x0+i,heights[h]+.002,-d0-j)
   const dx=heights[h-1]-heights[h+1],dz=heights[h+L]-heights[h-L],len=Math.hypot(dx,2,dz)
   n.setXYZ(k,dx/len,2/len,dz/len)
-  depth[k*4]=1;depth[k*4+1]=x0+i;depth[k*4+2]=glacier[h];depth[k*4+3]=ice[h]
+  // Match the exact two triangles of the seven-metre panorama grid.
+  // The common diagonal and world origin keep tile edges watertight.
+  const ix=Math.min(49,i-i%7),iz=Math.min(49,j-j%7)
+  const q=(iz+1)*L+ix+1,u=(i-ix)/7,v=(j-iz)/7
+  const a=u+v<=1?q:q+7+7*L,b=q+7,c=q+7*L
+  const wa=abs(1-u-v),wb=Math.min(u,1-v),wc=Math.min(v,1-u)
+  depth[k*4]=wa*heights[a]+wb*heights[b]+wc*heights[c]
+  depth[k*4+1]=wa*ice[a]+wb*ice[b]+wc*ice[c]
+  depth[k*4+2]=glacier[h];depth[k*4+3]=ice[h]
   // Cool the hollows where the surrounding banks occlude sky light.
   const hollow=T.MathUtils.smoothstep(heights[h-1]+heights[h+1]+heights[h+L]+heights[h-L]-4*heights[h],.008,.216)
   colors[k*3]=.985-.19*hollow;colors[k*3+1]=.98-.126*hollow;colors[k*3+2]=1.04-.04*hollow
@@ -2091,6 +2113,30 @@ function terrainTile(tx,td){
  scene.add(node)
 }
 const bankPaint=new T.MeshLambertMaterial({color:0xe4eefa})
+// The nearest unload boundary is 168 m from the sled, less the orbit
+// camera offset. Retire whole instances before the boundary in every
+// direction, including the corners and the upper edge of tall cliffs.
+for(const mat of [branchPaint,corePaint,granitePaint,glacierPaint,bankPaint]){
+ const compile=mat.onBeforeCompile,cacheKey=mat.customProgramCacheKey()
+ mat.customProgramCacheKey=()=>cacheKey+'-radial'
+ mat.transparent=true;mat.forceSinglePass=true
+ mat.onBeforeCompile=function(shader,renderer){
+  compile.call(this,shader,renderer)
+  shader.vertexShader='varying float sceneryRange;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+   #include <project_vertex>
+   sceneryRange=length(instanceMatrix[3].xz-cameraPosition.xz);
+  `)
+  shader.fragmentShader='varying float sceneryRange;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
+   #ifdef USE_FOG
+    float air=smoothstep(fogNear,fogFar,sceneryRange);
+    gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,air*.91);
+    float visibility=1.-smoothstep(98.,147.,sceneryRange);
+    if(visibility<.004)discard;
+    gl_FragColor.a*=visibility;
+   #endif
+  `)
+ }
+}
 let lastChunk='',pendingTiles=[]
 function streamTerrain(X,D){
  const a=Math.floor(X/spanMetres),b=Math.floor(D/spanMetres),key=a+','+b
