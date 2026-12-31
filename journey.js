@@ -1538,7 +1538,7 @@ function makeValley(){
    if(!last||Math.hypot(x-last[0],s-last[1])>1.5)journal.push([x,s])
    if(journal.length>6000)journal.splice(0,1000)
    if(!panel.hidden)drawMap()
-   $('#cue').textContent=retreat>0?'Backing up · Hold Haw or Gee':time-treeStop<2?'Hold Haw or Gee to walk around':time<expires&&feedback?feedback:stopped?'Hike to go · Haw or Gee to turn':''
+   $('#cue').textContent=retreat>0?'Hold Brake to back up farther':time-treeStop<2?'Hold Haw or Gee to walk around':time<expires&&feedback?feedback:stopped?'Hike to go · Haw or Gee to turn':''
   }
   routeLabel.textContent='Distance'
   $('#meters').textContent=mileage>=1000?(mileage/1000).toFixed(2)+' km':Math.floor(mileage)+' m'

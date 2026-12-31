@@ -482,48 +482,89 @@ function coat(parent,color,cx,cy,cz,w,h,d,count,flow){
 
 // A single skinned sleeve per leg, including the pastern and toes. Each ring
 // blends the rotations on both sides of the joint rather than opening a seam.
-const legMaterial=hairMaterial
+const legMaterial=hairMaterial.clone()
+legMaterial.customProgramCacheKey=()=>'huskyLeg'
+legMaterial.onBeforeCompile=shader=>{
+ hairMaterial.onBeforeCompile(shader)
+ // Use the bind pose for the grain so the short coat follows the
+ // skin while the wrist folds. Follow bone rotation for the sheen.
+ shader.vertexShader=shader.vertexShader.replace('#include <skinning_vertex>',`
+  #include <skinning_vertex>
+  vec4 grainAxis=vec4(0.,-1.,.16,0.);
+  strandDir=normalMatrix*(skinMatrix*grainAxis).xyz;
+ `)
+ shader.fragmentShader=shader.fragmentShader.replace(/vec2 comb=[\s\S]*?outgoingLight\*=/,`
+   vec3 q=hidePoint;
+   float stocking=1.-smoothstep(-.28,.04,q.y);
+   vec2 comb=vec2(q.z+.45*q.x+.11*q.y, q.y-.19*q.z);
+   vec3 fibre=texture2D(fibres,comb*vec2(.88,.14+.09*stocking)).rgb;
+   float strand=texture2D(fibres,vec2(q.x-.48*q.z,q.y+.12*q.z)*vec2(1.04,.17)).g;
+   float sheen=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),3.)*.72;
+   outgoingLight*=`)
+}
+// Distances from the moving shoulder or hip to the paw centre.
+// Keep the mesh rest pose and the foot placement solver in agreement.
+const foreBones=[.235,.278,.095],hindBones=[.253,.232,.161]
 function canineLeg(body,a,z,fur){
  const rear=z>0
+ const [upperLength,lowerLength,pastern]=rear?hindBones:foreBones
+ const wrist=upperLength+lowerLength,sole=wrist+pastern
+ // Ring heights follow the bones. The rear thigh narrows towards
+ // the stifle, with an Achilles ridge behind the lower leg.
  const profile=[
   [-.186,.009,.028,0],[-.155,.046,.096,.003],
-  [-.112,rear?.072:.061,rear?.139:.125,.008],
-  [-.057,rear?.093:.073,rear?.166:.128,.01],
-  [.014,rear?.101:.075,rear?.156:.129,.013],
-  [.084,rear?.09:.071,rear?.142:.115,.021],
-  [.149,rear?.081:.061,rear?.121:.094,.021],
-  [.207,rear?.067:.052,rear?.095:.075,.012],
-  [.247,rear?.056:.048,rear?.078:.062,.002],
-  [.276,.049,.056,0],[.305,.046,.054,.003],
-  [.351,rear?.043:.039,rear?.057:.047,.007],
-  [.407,.036,.042,.006],[.463,.032,.034,.004],
-  [.497,.035,.038,rear?.012:0],[.516,.035,.04,rear?.012:0],
-  [.539,.031,.032,.003],[.574,.03,.034,-.002],
-  [.595,.036,.045,-.009],[.611,.045,.059,-.021],
-  [.631,.05,.074,-.033],[.651,.05,.074,-.035],
-  [.664,.037,.057,-.035],[.666,.003,.003,-.035]]
+  [-.112,rear?.075:.063,rear?.142:.121,.008],
+  [-.057,rear?.096:.075,rear?.166:.131,.01],
+  [.014,rear?.102:.079,rear?.165:.128,.009],
+  [.076,rear?.096:.071,rear?.149:.108,rear?.012:.022],
+  [.127,rear?.085:.061,rear?.129:.092,rear?.009:.025],
+  [upperLength-.082,rear?.072:.054,rear?.106:.082,rear?.003:.023],
+  [upperLength-.04,rear?.059:.049,rear?.084:.068,rear?-.007:.016],
+  [upperLength,rear?.051:.045,rear?.067:.059,rear?-.009:.01],
+  [upperLength+.032,.043,.054,.005],
+  [upperLength+.069,rear?.046:.04,rear?.061:.05,.011],
+  [upperLength+.112,.041,rear?.054:.043,.01],
+  [wrist-.083,.034,rear?.045:.037,.004],
+  [wrist-.039,rear?.031:.034,rear?.039:.037,.002],
+  [wrist-.014,.035,rear?.046:.037,rear?.014:.001],
+  [wrist+.005,.035,rear?.047:.037,rear?.016:0],
+  [wrist+.021,.033,.035,rear?.008:0],
+  [sole-.057,.032,.035,.001],[sole-.038,.035,.04,-.003],
+  [sole-.022,.043,.052,-.012],[sole-.009,.051,.066,-.023],
+  [sole+.005,.057,.078,-.034],[sole+.021,.056,.079,-.036],
+  [sole+.032,.047,.068,-.037],[sole+.038,.033,.045,-.03],
+  [sole+.039,.003,.003,-.026]]
  const pos=[],idx=[],color=[],joints=[],weights=[],sides=24
  const base=new T.Color(fur),ivory=new T.Color(0xf3eee6)
  for(let j=0;j<profile.length;j++){
   const [h,w,d,offset]=profile[j]
-  const b1=T.MathUtils.smoothstep(h,.165,.361),b2=T.MathUtils.smoothstep(h,.446,.563),b3=T.MathUtils.smoothstep(h,.56,.644)
+  const b1=T.MathUtils.smoothstep(h,upperLength-.084,upperLength+.075)
+  const b2=T.MathUtils.smoothstep(h,wrist-.055,wrist+.038)
+  const b3=T.MathUtils.smoothstep(h,sole-.043,sole+.008)
   for(let k=0;k<sides;k++){
    const t=k*PI*2/sides
    let dist=w*cos(t),depth=d*sin(t)
    // Fan the toes out from the wrist and furrow the front of the paw.
-   const pad=T.MathUtils.smoothstep(h,.584,.634)
-   const split=pad*clamp01(-sin(t)*2)*Math.pow(.5+.5*cos(12*(t-1.5*PI)),4)
+   const pad=T.MathUtils.smoothstep(h,sole-.035,sole+.006)
+   const front=clamp01((-sin(t)-.08)*2)
+   const split=pad*front*Math.pow(.5+.5*cos(8*t),5)
+   const calf=Math.exp(-(((h-upperLength-.062)/.071)**2))
+   const tendon=rear?Math.exp(-(((h-wrist+.049)/.061)**2))*Math.max(0,sin(t))**5:0
+   depth+=.012*tendon+.011*calf*Math.max(0,sin(t))**2
+   dist*=1+.087*calf*a*cos(t)+.075*pad*front
    const upper=1-T.MathUtils.smoothstep(h,-.082,.24)
    const inset=upper*(rear?.043:.038)+.04*(1-T.MathUtils.smoothstep(h,-.18,-.075))
-   pos.push(a*(.148-inset)+dist*(1+.105*pad),-.018-h-.004*split,z+depth+offset-.009*pad+.012*split)
+   pos.push(a*(.148-inset)+dist,-.018-h+.004*split,z+depth+offset-.007*pad+.011*split)
    // The upper rings share the rib cage frame. Rotation transfers down
    // the muscle into the moving humerus or femur before the elbow or knee.
    const fixed=1-T.MathUtils.smoothstep(h,-.084,.163)
    if(fixed>0){joints.push(4,0,1,2);weights.push(fixed,1-fixed,0,0)}
    else{joints.push(0,1,2,3);weights.push(1-b1,b1-b2,b2-b3,b3)}
-   const whiteEdge=(rear?.134:.049)+.05*sin(t+.6)+.017*cos(4*t)+.008*a
+   const whiteEdge=(rear?.167:.086)+.066*sin(t+.6)+.017*cos(4*t)+.008*a
    const col=base.clone().lerp(new T.Color(0x97a2b6),.156).lerp(ivory,T.MathUtils.smoothstep(h,whiteEdge-.136,whiteEdge+.154))
-   col.multiplyScalar(h>.65?.47:.96+.04*cos(t)-.35*split)
+   const inner=clamp01(-a*cos(t))
+   const shade=.98-.24*inner-.09*calf*inner-.13*tendon-.33*split
+   col.multiplyScalar(shade*(1-.52*T.MathUtils.smoothstep(h,sole+.017,sole+.039)))
    color.push(col.r,col.g,col.b)
    const u=j*sides+k,v=j*sides+(k+1)%sides
    if(j)idx.push(u-sides,v-sides,u,u,v-sides,v)
@@ -536,7 +577,7 @@ function canineLeg(body,a,z,fur){
   const j=2+(i*13%12),k=(17*i+Math.floor(i/12))%sides
   const t=2*PI*k/sides,u=j*sides+k,v=j*sides+(k+1)%sides
   const amount=(i*.61803399)%1
-  const len=(.014+.025*((i*.379)%1))*(j>8?.52:1)
+  const len=(.012+.023*((i*.379)%1))*(j>9?.46:1)*(rear&&sin(t)>.4?1.47:.86)
   const x=pos[3*u]+(pos[3*v]-pos[3*u])*amount
   const y=pos[3*u+1],depth=pos[3*u+2]+(pos[3*v+2]-pos[3*u+2])*amount
   const id=pos.length/3
@@ -549,12 +590,12 @@ function canineLeg(body,a,z,fur){
   }
  }
  // Pigmented metatarsal and toe pads, visible during hind-foot recovery.
- if(rear){
-  for(const [cx,cz,rx,rz] of [[0,-.017,.031,.026],[-.031,-.056,.011,.015],[.031,-.056,.011,.015],[-.012,-.078,.011,.016],[.012,-.078,.011,.016]]){
+ {
+  for(const [cx,cz,rx,rz] of [[0,-.012,.035,.029],[-.034,-.056,.013,.017],[.034,-.056,.013,.017],[-.014,-.081,.014,.019],[.014,-.081,.014,.019]]){
    const start=pos.length/3
    for(let k=0;k<=10;k++){
     const t=k*PI*.2
-    pos.push(a*.148+cx+(k?rx*cos(t):0),-.018-(k?.663:.674),z+cz+(k?rz*sin(t):0))
+    pos.push(a*.148+cx+(k?rx*cos(t):0),-.018-sole-(k?.035:.044),z+cz+(k?rz*sin(t):0))
     joints.push(3,0,0,0);weights.push(1,0,0,0)
     color.push(.074,.062,.078)
     if(k)idx.push(start,start+k,start+k%10+1)
@@ -578,7 +619,7 @@ function canineLeg(body,a,z,fur){
  const bones=[0,1,2,3,4].map(()=>new T.Bone())
  const [leg,shin,paw,foot]=bones
  leg.position.set(a*.148,-.018,z)
- shin.position.y=-.275;paw.position.y=-.235;foot.position.y=-.116
+ shin.position.y=-upperLength;paw.position.y=-lowerLength;foot.position.y=-pastern
  skin.add(leg,bones[4]);leg.add(shin);shin.add(paw);paw.add(foot)
  body.add(skin);skin.updateWorldMatrix(true,true)
  skin.bind(new T.Skeleton(bones))
@@ -1906,7 +1947,7 @@ function callTeam(){
  if(mode==='running'){if(stopped&&v===0&&time-treeStop>2)poseMusher.begin();pushTime=v<.3?1.14:.54;stopped=false}
 }
 go.onclick=()=>{
- if(mode!=='paused'){resetJourney();pushTime=v=dx=0;keys={};stopped=true;poseMusher.cancel()}
+ if(mode!=='paused'){resetJourney();waitTime=readyWeight=pushTime=v=dx=0;keys={};stopped=true;poseMusher.cancel()}
 
  if(mode==='done'){centerView();s=x=v=dx=time=phase=0;stopped=true;impressions.reset();resetTrail()
  for(const dog of dogs){dog.lastAngle=undefined;dog.bank=dog.sink=dog.speed=dog.effort=dog.bracing=dog.lope=dog.load=dog.reach=0;dog.cantering=false;for(const {foot} of dog.legs)foot.userData={}}
@@ -2069,7 +2110,7 @@ function trailCue(front,returning){
  if(iceAt(d,ridingLane(d))>.5&&(!lakeRun||d<34||abs(slip)>.126))return 'Ice  ·  Brake early'
  return ''
 }
-let treeStop=-10,retreat=0,reverseSpeed=0,walkingTurn=false,clearanceWalk=0
+let extraReverse=0,treeStop=-10,retreat=0,reverseSpeed=0,walkingTurn=false,clearanceWalk=0
 // The runners bridge short ripples. Track the launch slope separately
 // from the slower attitude of the loaded sled and rider.
 let ride=null
@@ -2121,7 +2162,7 @@ function resetTrail(){
  bypass=null;avoidTurn=0;chaseRig=null;treeStop=-10
  ride=null
  for(const f of junctions)f.chosen=0
- roughAt=-20;tipTimer=0;retreat=reverseSpeed=clearanceWalk=0;walkingTurn=false
+ roughAt=-20;tipTimer=0;extraReverse=retreat=reverseSpeed=clearanceWalk=0;walkingTurn=false
  selectedLane.value=slip=rollRisk=impactKick=cleanTurns=turnIndex=expires=0
  dirty=false;feedback=''
  trail=[]
@@ -2192,13 +2233,44 @@ function trunkAt(X,D){
  }
  return false
 }
+// Saved trips only contain the team and a short tail. Extend that
+// tail in the runner direction only where the snow behind is clear.
+function reverseRoom(wanted){
+ const end=trail.at(-1).length
+ while(end-trail[0].length<8.7+wanted){
+  const last=trail[0]
+  const next={x:last.x-.2*sin(last.a),d:last.d-.2*cos(last.a),a:last.a,length:last.length-.2}
+  if(trunkAt(next.x,next.d)||approachingActor(last,next,-.33))break
+  trail.unshift(next)
+ }
+ return Math.max(0,end-trail[0].length-8.7)
+}
+// Preview a walking turn without changing the player's steering.
+// A hedge or a second tree beyond the first needs a wider run-up.
+function recoveryDistance(direction){
+ const limit=Math.min(6.6,reverseRoom(6.6))
+ for(let back=3.15;back<limit;back+=.55){
+  const from=follow(back)
+  for(const sign of direction?[direction]:[-1,1]){
+   let p=from,clear=true
+   for(let j=1;j<=12;j++){
+    const a=from.a+sign*.165*(j-.5)
+    const next={x:p.x+.36*sin(a),d:p.d+.36*cos(a)}
+    if(trunkAt(next.x,next.d)||approachingActor(p,next,.35)){clear=false;break}
+    p=next
+   }
+   if(clear)return back
+  }
+ }
+ return limit
+}
 // Retrace the packed line so every pair takes its own steps backwards.
 function backTeam(dt){
  const end=trail.at(-1).length
- const distance=Math.min(retreat,dt*1.32,Math.max(0,end-trail[0].length-8.7))
- if(!distance){retreat=0;return}
- for(const back of [0,2.1,4.2,7.4,8.55]){
-  if(approachingActor(follow(back),follow(back+distance),back>6?-.33:0)){retreat=0;return}
+ const distance=Math.min(retreat,dt*1.62,Math.max(0,end-trail[0].length-8.7))
+ if(distance<1e-7){retreat=extraReverse=0;return}
+ for(const back of [0,2.1,4.2,6.35,7.4,8.55]){
+  if(approachingActor(follow(back),follow(back+distance),back>6?-.33:back===0?.35:0)){retreat=extraReverse=0;return}
  }
  const pose=follow(distance)
  while(trail.at(-2).length>=end-distance)trail.pop()
@@ -2383,6 +2455,18 @@ function clearCamera(target,dt){
  if(y>eye.y+.001){eye.y=y;camera.lookAt(target)}
 }
 const maxRunSpeed=17.8
+// Each dog has a different rhythm for testing the line, checking
+// the driver and lifting a forepaw. Times are seconds after stopping.
+const readyBeats=[
+ // period, first pull, strength, look back, paw lift, tail rate
+ [10.4,3.1,.82,.28,2.61,10.7],
+ [11.8,.12,1,4.05,1.84,12.1],
+ [13.2,1.7,.61,6.74,.51,9.4],
+ [12.4,4.76,.77,1.66,3.72,11.6],
+ [8.7,.24,1,-1,4.16,8.3],
+ [10.2,1.23,.95,7.45,.15,9.8]
+]
+let waitTime=0,readyWeight=0
 function frame(now){
  const cameraDt=clamp((now-last)/1000,0,.08);last=now
  const dt=mode==='paused'?0:cameraDt
@@ -2460,8 +2544,16 @@ function frame(now){
   const blocked=v<.45&&(trunkAt(probeX,probeD)||teamBlocked(leader,probeX,probeD))
   if(blocked)treeStop=time
   if(blocked&&!retreat&&(turning||brake)){
-   retreat=1.96;clearanceWalk=3.35;pushTime=0
-  }
+   retreat=recoveryDistance(steer||(turning?nudge:0))
+   clearanceWalk=retreat+1.65
+   extraReverse=9-retreat
+   pushTime=0
+  }else if(extraReverse>0&&retreat<.18&&keys.ArrowDown){
+   // A held brake continues a recovery, never ordinary braking.
+   const more=Math.min(.18,extraReverse,reverseRoom(.4)-retreat)
+   if(more>.001){retreat+=more;extraReverse-=more}
+   else extraReverse=0
+  }else if(!retreat&&!brake)extraReverse=0
   const walkingWasActive=walkingTurn
   if(turning&&!brake&&v<.45&&!driving)walkingTurn=true
   if(!turning||brake||driving)walkingTurn=false
@@ -2560,6 +2652,15 @@ function frame(now){
   }
   attr.needsUpdate=true
  }
+ if(mode==='running'){
+  if(stopped){
+   waitTime+=dt
+   readyWeight+=(1-readyWeight)*(1-Math.exp(-dt*5))
+  }else{
+   readyWeight=Math.max(0,readyWeight-dt*3.6)
+   if(readyWeight<.002)waitTime=readyWeight=0
+  }
+ }
  let prev=sled.localToWorld(new T.Vector3(0,.43,-1.8))
  for(let i=0;i<6;i++){
  let {root,body,legs,tail,head}=dogs[i],back=(2-Math.floor(i/2))*2.2,side=i%2?1:-1
@@ -2597,9 +2698,21 @@ function frame(now){
  dog.lope+=(Number(dog.cantering)-dog.lope)*filter(.105+response*.31)
  const gallop=dog.lope
  const stride=T.MathUtils.smoothstep(.68*speed+.32*dog.speed,0,.86)
+ const [period,tugAt,enthusiasm,checkAt,pawAt,wagRate]=readyBeats[i]
+ const waiting=T.MathUtils.smoothstep(readyWeight,0,1)*(1-T.MathUtils.smoothstep(waitTime,9,26)*.68)
+   *(1-.88*(dog.attention||0))*(1-clamp01(((dog.greeting||0)-clock)*4))
+ const beatTime=waitTime%period
+ const ease=T.MathUtils.smoothstep
+ const pulse=(start,inTime,hold,outTime)=>ease(beatTime,start,start+inTime)*
+   (1-ease(beatTime,start+inTime+hold,start+inTime+hold+outTime))
+ const eager=waiting*enthusiasm*(pulse(tugAt,.38,.44,.62)+.64*pulse(tugAt+1.25,.29,.16,.53))
+ const check=checkAt<0?0:waiting*pulse(checkAt,.62,.82,.69)
+ const dance=waiting*pulse(pawAt,.23,.12,.26)
+ const pawSide=(i%3===1?-side:side)
+ const wag=waiting*(.24+.32*check+.23*eager+.13*sin(waitTime*2+i))*sin(waitTime*wagRate+i+.5*sin(waitTime*2.8))
  const push=.5+.5*cos(dog.steps-.57)
  const release=clamp01((speed*.26+.5*dog.effort)*character.drive)*(1-.69*dog.bracing)*(.81+.19*push)
- dog.load+=(release-dog.load)*filter(.06+response*.4)
+ dog.load+=(Math.max(release,eager)-dog.load)*filter(.06+response*.4)
  const surge=.122*character.drive*dog.effort-.087*dog.bracing+.054*dog.load*sin(clock*(.96+.09*i)+i*2.67)
  const shift=(surge-dog.reach)*filter(response)
  dog.reach+=shift
@@ -2614,8 +2727,8 @@ function frame(now){
  const p=dog.steps
  const relaxed=1-stride,rest=sin(clock*(1.55+.083*i)+i)
  const restTime=(clock+i*1.68)%(8.6+.34*i)
- const sniff=relaxed*T.MathUtils.smoothstep(restTime,1.15,1.83)*(1-T.MathUtils.smoothstep(restTime,2.21,2.78))
- const glance=relaxed*T.MathUtils.smoothstep(restTime,4.6,5.05)*(1-T.MathUtils.smoothstep(restTime,5.86,6.44))
+ const sniff=relaxed*(1-waiting)*T.MathUtils.smoothstep(restTime,1.15,1.83)*(1-T.MathUtils.smoothstep(restTime,2.21,2.78))
+ const glance=relaxed*(1-waiting)*T.MathUtils.smoothstep(restTime,4.6,5.05)*(1-T.MathUtils.smoothstep(restTime,5.86,6.44))
  const alert=clamp01(1-abs((clock*(.57+i*.017)+i*2.4)%6-2.2)*2.6)
 
  const hitch=follow(back+1.135)
@@ -2663,15 +2776,18 @@ function frame(now){
   }
  }
  body.position.y=.648-.032*dog.effort-.022*dog.bracing+.011*rest*relaxed*character.spring-.054*stride-.025*trot*cos(2*p-1.28)+drive*character.spring*periodic(runPose.height,lap)
- body.position.z=.013*flex
- body.rotation.x=-.067*dog.effort+.084*dog.bracing+.029*trot*sin(p-.7)+drive*periodic(runPose.pitch,lap)
- body.position.x=side*(.011*trot*sin(p-.67)+.007*run*sin(p+.4))
- body.rotation.y=.036*sin(p-.36)*stride*side
+ // Shift the chest forward over fixed feet. The tug attachment and
+ // skinned shoulders move with the torso, leaving the sled at rest.
+ body.position.z=.013*flex-.091*eager+.021*check
+ body.position.y-=.039*eager+.016*dance
+ body.rotation.x=-.097*eager-.067*dog.effort+.084*dog.bracing+.029*trot*sin(p-.7)+drive*periodic(runPose.pitch,lap)
+ body.position.x=-pawSide*.038*dance+.033*side*check+side*(.011*trot*sin(p-.67)+.007*run*sin(p+.4))
+ body.rotation.y=-side*.21*check+.036*sin(p-.36)*stride*side
  body.rotation.z+=.028*sin(p+.46)*stride*side
  tail.position.set(.033*hip-.02*twist,.063-.012*flex,.409-.071*flex)
  dog.tug.position.set(.035*hip+.043*twist,.104-.014*flex,.47-.071*flex)
- tail.rotation.y=(.105+relaxed*.325+glance*.28)*sin(clock*(2.1+.24*i)+i)+.13*sin(p-1.34)*stride*side+side*(.21-.13*stride)-.19*hip
- tail.rotation.x=tailSet+.12*dog.bracing-.08*dog.effort+[.04,-.31,.13,-.17,-.15,.22][i]+dog.shape[4]*.39+.21*stride+.18*sin(p-1.47)*stride+.115*cos(clock*2.5+i)-.31*body.rotation.x
+ tail.rotation.y=wag+(.105+relaxed*.325+glance*.28)*sin(clock*(2.1+.24*i)+i)+.13*sin(p-1.34)*stride*side+side*(.21-.13*stride)-.19*hip
+ tail.rotation.x=tailSet-.26*waiting-.15*check+.12*dog.bracing-.08*dog.effort+[.04,-.31,.13,-.17,-.15,.22][i]+dog.shape[4]*.39+.21*stride+.18*sin(p-1.47)*stride+.115*cos(clock*2.5+i)-.31*body.rotation.x
  // The plume trails pelvic roll and follows through as the dog turns.
  for(const mesh of dog.brushMeshes){
   mesh.morphTargetInfluences[0]=stride*.62*cos(p-1.49)+.24*rest
@@ -2679,13 +2795,16 @@ function frame(now){
  }
  const listen=clamp(lean*side,-1,1)
  const glanceBack=(1-T.MathUtils.smoothstep(v,1,4.8))*T.MathUtils.smoothstep(v,.1,.88)*alert
- const neckReach=.226+.093*stride+.068*sniff-.037*flex
- const rise=.163-.137*stride-.034*dog.effort+.052*dog.bracing-.143*sniff+.009*rest*relaxed+.014*sin(2*p-.86)*trot+run*periodic(runPose.nod,lap)-body.rotation.x*.28
+ const neckReach=.226+.041*eager+.093*stride+.068*sniff-.037*flex
+ const rise=.163+.038*check+.022*dance-.036*eager-.137*stride-.034*dog.effort+.052*dog.bracing-.143*sniff+.009*rest*relaxed+.014*sin(2*p-.86)*trot+run*periodic(runPose.nod,lap)-body.rotation.x*.28
  dog.throat.position.z=-.34+.012*flex
- head.position.set(.022*stride*sin(p-.93)*side,.117+rise,dog.throat.position.z-neckReach)
- dog.throat.rotation.x=Math.atan2(rise,neckReach)
+ // Sweep the neck on an arc so the muzzle clears the shoulder.
+ const swivel=-side*1.16*check
+ const neckX=.022*stride*sin(p-.93)*side-neckReach*sin(swivel)
+ const neckZ=neckReach*cos(swivel)
+ head.position.set(neckX,.117+rise,dog.throat.position.z-neckZ)
+ dog.throat.rotation.set(Math.atan2(rise,neckReach),Math.atan2(-neckX,neckZ),0,'YXZ')
  dog.throat.scale.z=Math.hypot(neckReach,rise)/.31
- dog.throat.rotation.y=-head.position.x/neckReach
  head.rotation.x=-sniff*.45+.065*glance-body.rotation.x*.84+.026*sin(p+.7)*stride+relaxed*.039*rest+.044*stride
  head.rotation.z=.045*sin(p)*stride+(.14*alert+.14*glance)*side
   dog.breathing+=dt*((2.79+.13*i)*(1-stride)+stride*(3.4+rate*4.47+.31*sin(p))+.26*sin(clock*1.29+i))
@@ -2714,12 +2833,18 @@ function frame(now){
  if(back===0)head.rotation.y-=.41*(Number(!!keys.ArrowRight)-Number(!!keys.ArrowLeft))*(1-T.MathUtils.smoothstep(v,1,4))
  head.rotation.y+=stride*(.09*listen*side+.036*sin(clock*1.39+i))-.73*side*glanceBack
  const attend=character.focus*stride
- const curious=character.scent*(1-.82*stride)*Math.pow(Math.max(0,sin(clock*(.51+.017*i)+i*2.31)),6)
+ const curious=(1-waiting)*character.scent*(1-.82*stride)*Math.pow(Math.max(0,sin(clock*(.51+.017*i)+i*2.31)),6)
  head.rotation.y-=attend*clamp(.36*angleGap(heading,angle)+.23*avoidTurn,-.38,.38)
  head.rotation.y-=side*.49*curious
  head.rotation.x-=.23*curious
  tail.rotation.y+=.16*curious*sin(clock*7+i)
  for(let k=0;k<2;k++)dog.ears[k].rotation.x-=.19*attend+.22*curious*(k===i%2?1:.33)
+ head.rotation.y+=(-side*(2.24+.054*sin(waitTime*4+i))-head.rotation.y)*check
+ head.rotation.x+=.135*check+.067*eager
+ head.rotation.z+=side*.14*check
+ dog.jaw.rotation.x-=waiting*(.115+.061*pant)+.056*check
+ dog.tongue.scale.z+=.31*waiting
+ dog.ears[i%2].rotation.x+=.38*check-.16*eager
  const greet=(1-stride)*Math.max(0,(dog.greeting||0)-clock)/2.3
  if(greet>0){
   const weight=sin(PI*greet)
@@ -2732,7 +2857,7 @@ function frame(now){
  }
  // At rest the shake travels down the spine. Front paws stay planted
  // during the bow, and neighbouring dogs turn in sequence.
- const still=relaxed*relaxed*(1-clamp01(greet*4))
+ const still=(1-waiting)*relaxed*relaxed*(1-clamp01(greet*4))
  const shakeAt=(clock+i*7.43+21.8)%(25+i*.41)
  const shake=still*Math.max(0,sin(PI*Math.min(1,shakeAt/1.16)))**2
  const bowAt=(clock+14.2*i+9.4)%(29+i)
@@ -2754,6 +2879,7 @@ function frame(now){
  // Diagonal trot becomes a staggered lope. Stance travels at ground speed.
  for(let {leg,shin,paw,foot,contact,a,z} of legs){
   const rear=z>0
+  const [upperLength,lowerLength,pastern]=rear?hindBones:foreBones
   const lead=a*preferred<0
   const duty=pace<.01?.43:Math.min(.44+.16*walking,(.55+(.126+.049*extension)*gallop+.05*walking+.041*(rear?dog.effort:dog.bracing))*rate/Math.max(.01,pace))
   const offset=(rear?rearDelay:0)+(lead?0:delay)+.019*dog.bracing*(rear?-1:1)
@@ -2768,6 +2894,8 @@ function frame(now){
   const recovery=-span*.5*cos(PI*swing)-(.079+(.077+.024*extension)*gallop)*sin(2*PI*swing)
     +gallop*lift*(rear?-.054:.055)
   let reach=(cycle<=duty?planted:recovery)*stride+relaxed*((rear?-.048:.015)+.035*sin(i*2+a+z*5))
+  const prance=!rear&&a===pawSide?dance:0
+  reach+=.069*prance
   const track=foot.userData
   // Hind paws pass outside the forelegs as the spine gathers.
   const width=a*(.138-stride*(rear?.055:.063)+run*(rear?.023:-.014)*Math.max(0,flex)
@@ -2797,7 +2925,6 @@ function frame(now){
   // In extension the pastern lines up with the reaching leg. During
   // recovery the carpus folds first and the toes trail the wrist.
   const stretch=clamp(reach*2.25,-.92,.92)
-  const ankle=(rear?.14:-.055)*(1-.74*stride)+stretch*(rear?.83:.98)+stride*fold*(rear?.44:-.72)
   const sweep=(rear?-.071*flex:.012*flex)-reach*(rear?.122:.167)+socketSweep
   const anchor=leg.parent.skeleton.bones[4]
   anchor.position.set(-.014*twist+(rear?.024*hip:0),rear?-.01*flex+socketRoll:0,(rear?-.068*flex:.012*flex)+socketSweep)
@@ -2808,20 +2935,32 @@ function frame(now){
   const groundDelta=freeRoam
    ?(surfaceHeight(root.position.x+lx*cos(angle)-lz*sin(angle),-root.position.z-lx*sin(angle)-lz*cos(angle))-root.position.y-dog.sink+lz*sin(root.rotation.x))/root.scale.y
    :(footSurface-(root.position.y+dog.sink-driveY(-root.position.z)))/root.scale.y
-  const drop=height-clamp(groundDelta-(freeRoam?.018*(1-lift):Math.min(.032,footSurface*.14)),-.13,.19)-.037-stride*lift*(.132+dog.sink*.93+.023*suspension+(rear?.071:.108)*gallop+.021*dog.effort)
+  const drop=height-.105*prance-clamp(groundDelta-(freeRoam?.018*(1-stride*lift):Math.min(.032,footSurface*.14)),-.13,.19)-.037-stride*lift*(.132+dog.sink*.93+.023*suspension+(rear?.071:.108)*gallop+.021*dog.effort)
   const across=lateral-leg.position.x-body.position.x-body.rotation.y*(z-reach)-body.rotation.z*drop
   const bank=clamp(Math.atan2(across,drop),-.32,.32)
-  const down=Math.hypot(drop,across)-.116*cos(ankle)
-  const forward=reach+sweep+body.position.z-body.rotation.y*a*.148-.116*sin(ankle)
-  const knee=(rear?-1:1)*Math.acos(clamp((down*down+forward*forward-.275**2-.235**2)/(2*.275*.235),-1,1))
-  const thigh=Math.atan2(forward,down)-Math.atan2(.235*sin(knee),.275+.235*cos(knee))
+  // The forefoot supports weight along the forearm. Solve its angle
+  // relative to that bone so the wrist folds only after lift-off.
+  // The hock instead drives the rear paw through push-off.
+  const wristFlex=.035-.98*prance-1.43*stride*fold
+  const hock=.21*(1-.74*stride)+stretch*.86+stride*fold*.58
+  const along=rear?lowerLength:lowerLength+pastern*cos(wristFlex)
+  const elbowOffset=rear?0:pastern*sin(wristFlex)
+  const distal=rear?lowerLength:Math.hypot(along,elbowOffset)
+  const down=Math.hypot(drop,across)-(rear?pastern*cos(hock):0)
+  const forward=reach+sweep+body.position.z-body.rotation.y*a*.148-(rear?pastern*sin(hock):0)
+  const reachLimit=upperLength+distal-.0015
+  const solvedDown=Math.min(down,Math.sqrt(Math.max(.01,reachLimit**2-forward**2)))
+  const bend=(rear?-1:1)*Math.acos(clamp((solvedDown**2+forward**2-upperLength**2-distal**2)/(2*upperLength*distal),-1,1))
+  const thigh=Math.atan2(forward,solvedDown)-Math.atan2(distal*sin(bend),upperLength+distal*cos(bend))
+  const knee=rear?bend:bend-Math.atan2(elbowOffset,along)
+  const ankle=rear?hock:thigh+knee+wristFlex
   leg.rotation.set(thigh-body.rotation.x,0,bank,"ZXY")
   shin.rotation.x=knee
   paw.rotation.x=ankle-thigh-knee
-  const toeOff=rear?sin(PI*Math.min(1,swing/.48))**2:0
-  foot.rotation.x=-ankle+stride*(.48*stretch*lift-fold*(rear?.43:1.12)+lift*.34*swing-.54*toeOff)
+  const toeOff=sin(PI*Math.min(1,swing/.46))**2*(rear?1:.58)
+  foot.rotation.x=-ankle-.32*prance+stride*(.48*stretch*lift-fold*(rear?.43:1.12)+lift*.34*swing-.54*toeOff)
   foot.rotation.z=-bank-body.rotation.z
-  leg.position.y=-.018+socketRoll-Math.max(0,down-Math.sqrt(Math.max(.01,.508**2-forward**2)))
+  leg.position.y=-.018+socketRoll-(down-solvedDown)
   const pad=foot.localToWorld(new T.Vector3(0,-.04,-.037))
   const floorY=surfaceHeight(pad.x,-pad.z)
   const air=Math.max(0,pad.y-floorY)
