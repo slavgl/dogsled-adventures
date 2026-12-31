@@ -44,7 +44,7 @@
   const dialog=document.createElement('dialog')
   dialog.id='installHelp'
   dialog.setAttribute('aria-labelledby','installTitle')
-  dialog.innerHTML='<img width="72" height="72" src="icon-192.png" alt=""><h2 id="installTitle">Install Paws of Hope</h2><p></p><form method="dialog"><button>Got it</button></form>'
+  dialog.innerHTML='<img width="72" height="72" src="icon-192.png?paw=B7EFAB3719" alt=""><h2 id="installTitle">Install Paws of Hope</h2><p></p><form method="dialog"><button>Got it</button></form>'
   dialog.querySelector('p').textContent=apple?'Open this page in Safari. Tap Share, choose Add to Home Screen, then tap Add.':'Open this page in Chrome. Tap ⋮, then Add to Home screen and Install. If you’re in another app, choose Open in Chrome first.'
   document.body.append(dialog)
   dialog.addEventListener('keydown',e=>e.stopPropagation())
@@ -67,7 +67,7 @@
  })
 })()
 </script>
-<meta name="release" content="EE1A016642A9FDB3"><title>Paws of Hope</title>
+<meta name="release" content="A66EBB18DD4D7437"><title>Paws of Hope</title>
 
 
 <style>
@@ -194,6 +194,9 @@ section:has(#routes:not([hidden])){gap:10px}
 .framing #views{top:72px}
 @media(max-width:400px){#daylight button{padding:9px 10px;gap:4px}}
 
+.welcome.exploring #home:not([hidden]){display:grid!important;top:max(16px,env(safe-area-inset-top));right:14px;place-items:center}
+.welcome:not(.exploring) section:before{content:"Drag to orbit   ·   Pinch to zoom";font-size:12px;letter-spacing:.04em;text-shadow:0 1px 4px #11213e;position:absolute;top:3svh}
+.welcome #choices #getApp{order:3;justify-content:center;min-height:34px;font:600 13px system-ui;padding:5px;background:transparent;border:0;box-shadow:none}
 body:not(.welcome) #newStory{display:none}
 .welcome header{justify-content:center;text-align:center;padding-top:max(5svh,env(safe-area-inset-top));background:linear-gradient(#081b36ba,transparent);padding-bottom:8vh}
 .welcome header>div:first-child{flex-direction:column;gap:12px}
@@ -223,6 +226,9 @@ body:not(.welcome) #newStory{display:none}
  .welcome #choices,.welcome section{gap:7px}
  .welcome #go,.welcome #choices button{width:min(29vw,192px);font-size:17px}
  .welcome #stamp{width:10svh}
+ .welcome #choices #getApp{position:fixed;right:8px;top:6px;width:auto;font-size:12px}
+ .welcome:not(.exploring) section:before{top:1svh}
+ .welcome.exploring #choices #getApp{display:none}
  .welcome h1:after{margin-top:5px;font-size:9px}
  #preferences{padding:10px}#preferences #mute{margin:8px auto}#preferences h2{margin-bottom:8px}
 }
@@ -260,7 +266,7 @@ body:not(.welcome) #newStory{display:none}
 window.onerror=function(message){document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
 document.getElementById('go').textContent='Loading trail…'
 </script>
-<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=341035923B"></script><script src="run.js?v=BC83EC2B47"></script><script src="journey.js?v=013CD26B3A"></script><script src="encounters.js?v=E4CB343EB9"></script><script src="post.js?v=8A05687EE1"></script></html>
+<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=341035923B"></script><script src="run.js?v=4EAA0FCFF2"></script><script src="journey.js?v=013CD26B3A"></script><script src="encounters.js?v=E4CB343EB9"></script><script src="post.js?v=8A05687EE1"></script></html>
 
 
 

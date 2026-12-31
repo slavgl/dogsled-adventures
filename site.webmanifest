@@ -12,8 +12,8 @@
  "theme_color":"#142134",
  "prefer_related_applications":false,
  "icons":[
-  {"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
-  {"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
-  {"src":"maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+  {"src":"icon-192.png?paw=B7EFAB3719","sizes":"192x192","type":"image/png","purpose":"any"},
+  {"src":"icon-512.png?paw=643AF2B60F","sizes":"512x512","type":"image/png","purpose":"any"},
+  {"src":"maskable-512.png?paw=E165D63FE0","sizes":"512x512","type":"image/png","purpose":"maskable"}
  ]
 }

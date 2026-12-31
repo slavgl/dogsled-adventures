@@ -1749,7 +1749,8 @@ function soundFrame(){
  rumble.filter.frequency.setTargetAtTime((deep?445:920)+v*47,t,.08)
 }
 function setMode(m){
- document.body.classList.remove('welcome')
+ if(document.body.classList.contains('welcome')){centerView();Object.assign(smooth,orbit)}
+ document.body.classList.remove('welcome','exploring')
  document.body.classList.toggle('running',m==='running')
  for(let b of document.querySelectorAll('[data-k]'))b.classList.remove('on')
  nudge=nudgeLeft=brakeTap=0
@@ -1851,6 +1852,7 @@ function centerView(){
  updateCameraButtons()
 }
 home.onclick=centerView
+
 function zoomBy(factor){
  orbit.zoom=clamp(orbit.zoom*factor,.74,2.65)
  updateCameraButtons()
@@ -2589,7 +2591,7 @@ function frame(now){
  }
  if(autoPan&&framing){orbit.yaw+=cameraDt*.24;updateCameraButtons()}
  const freeLook=teamView||!home.hidden||abs(smooth.yaw)>.002||abs(smooth.pitch)>.002
- const villageView=mode==='ready'&&!teamView&&!angleMode&&!freeLook&&!framing
+ const villageView=mode==='ready'&&!teamView&&!angleMode&&!framing
  if(renderer.isWebGLRenderer){
   const ease=1-Math.exp(-cameraDt*17)
   for(const k of ['yaw','pitch','zoom'])smooth[k]+=(orbit[k]-smooth[k])*ease
@@ -2603,7 +2605,7 @@ function frame(now){
    camera.position.z-=u*.43
    camera.lookAt((x+4.9*sin(viewYaw))*(1-u)+path(600)*u,.62+.16*u,-600-4.9*cos(viewYaw)*(1-u)-8.9*u)
   }
-  if(freeLook&&(!angleMode||abs(smooth.yaw)+abs(smooth.pitch)>.0001)){
+  if(!villageView&&freeLook&&(!angleMode||abs(smooth.yaw)+abs(smooth.pitch)>.0001)){
    const at=teamView?trail.at(-1):follow(angleMode>=2?3.65:4.48)
    const pivot=new T.Vector3(at.x,groundAt(at.d,at.x)+(teamView?.65:camera.aspect<.85?.62:.34),-at.d)
    const offset=camera.position.clone().sub(pivot)
@@ -2617,13 +2619,19 @@ function frame(now){
   }
  }
  if(villageView){
-  camera.position.set(13.54,1.96,-3.64)
-  camera.lookAt(0,1.44,-3.31)
+  // Orbit from the village portrait itself, keeping the team in the clearing.
+  const a=smooth.yaw+.02437, tilt=clamp(smooth.pitch,-.085,1.12)
+  const radius=(9.65+3.895*Math.pow(cos(a),2))*cos(tilt)
+  const X=radius*cos(a),Z=-3.31-radius*sin(a)
+  const h=Math.max(surfaceHeight(X,-Z)+.92,1.96+12*sin(tilt))
+  camera.position.set(X,h,Z)
+  camera.lookAt(0,1.44-.62*Math.min(1,abs(sin(a))+.7*Math.max(0,smooth.zoom-1)),-3.31)
+  document.body.classList.toggle('exploring',!home.hidden)
  }
  winterPost.cameraShot(cameraDt)
  const sideAngle=abs(Math.atan2(sin(smooth.yaw),cos(smooth.yaw)))
  for(const dog of dogs){
-  const faceVisible=angleMode===2||teamView||sideAngle>.38||abs(dog.head.rotation.y)>.41||abs(dog.root.rotation.y+camA)>.43
+  const faceVisible=villageView||angleMode===2||teamView||sideAngle>.38||abs(dog.head.rotation.y)>.41||abs(dog.root.rotation.y+camA)>.43
   dog.jaw.visible=faceVisible
   dog.jaw.userData.lower.morphTargetInfluences[0]=clamp01(-dog.jaw.rotation.x/.39)
  }
