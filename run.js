@@ -2191,6 +2191,51 @@ function managePixels(dt){
  }else if(fps>55&&current<ceiling-.04)renderer.setPixelRatio(Math.min(ceiling,current+.08))
  sampleSeconds=sampleFrames=0
 }
+// Lift the orbit on its sphere so the zoom distance stays stable.
+let cameraFloor=-1
+function clearCamera(target,dt){
+ const eye=camera.position,arm=eye.clone().sub(target)
+ const span=Math.hypot(arm.x,arm.z),radius=arm.length()
+ if(span<.01||radius<.1)return
+ const ux=arm.x/span,uz=arm.z/span
+ let floor=-1
+ // Sample the snow more densely near the team and allow for the near plane.
+ const n=Math.ceil(Math.min(span,16)/.65+Math.max(0,span-16)/1.6)
+ for(let j=1;j<=n;j++){
+  const t=j/n,d=span*t*(.45+.55*t)
+  const top=surfaceHeight(target.x+ux*d,-target.z-uz*d)+.17+.72*t*t
+  floor=Math.max(floor,Math.atan2(top-target.y,d))
+ }
+ // Project each streamed obstacle onto the horizontal arm. Pad the
+ // full crown so even the near side of a sloping branch clears the lens.
+ for(const o of trunks){
+  const dx=o.X-target.x,dz=-o.D-target.z
+  const along=dx*ux+dz*uz
+  if(along<=.35||along>span+10)continue
+  const lateral=abs(dx*uz-dz*ux)
+  const width=o.h?Math.max(.65,o.w*.49+.34):o.r+(o.rock?.26:1.3)
+  const margin=1.1+Math.min(2,along*.06)
+  if(lateral>=width+margin||along>span+width+margin)continue
+  const edge=Math.hypot(lateral,Math.max(0,along-span))
+  if(edge>=width+margin)continue
+  const weight=1-T.MathUtils.smoothstep(edge,width,width+margin)
+  const top=o.h?o.Y+o.h*1.05+.42:
+   surfaceHeight(o.X,o.D)+(o.rock?o.r*1.35:o.r>1.95?7.6:o.r<1.3?2.45:6.35)
+  const near=Math.max(.45,along-width)
+  const angle=Math.atan2(top-target.y,near)
+  floor=Math.max(floor,angle*weight)
+ }
+ // Obstructions take priority immediately. Ease back down as they pass.
+ cameraFloor=Math.max(floor,cameraFloor-Math.min(.98*dt,(cameraFloor-floor)*(1-Math.exp(-5*dt))))
+ const pitch=Math.atan2(arm.y,span)
+ if(cameraFloor>pitch){
+  const reach=radius*cos(cameraFloor)
+  eye.set(target.x+ux*reach,target.y+radius*sin(cameraFloor),target.z+uz*reach)
+  camera.lookAt(target)
+ }
+ const minY=surfaceHeight(eye.x,-eye.z)+.86
+ if(eye.y<minY){eye.y=minY;camera.lookAt(target)}
+}
 function frame(now){
  const cameraDt=clamp((now-last)/1000,0,.08);last=now
  const dt=mode==='paused'?0:cameraDt
@@ -2690,6 +2735,7 @@ function frame(now){
   camera.lookAt(at.x,h+.56,-at.d)
  }
  if(autoPan&&framing){orbit.yaw+=cameraDt*.24;updateCameraButtons()}
+ let sightTarget
  const freeLook=teamView||!home.hidden||abs(smooth.yaw)>.002||abs(smooth.pitch)>.002
  const welcomeView=mode==='ready'&&!teamView&&!angleMode&&!framing
  if(renderer.isWebGLRenderer){
@@ -2723,34 +2769,16 @@ function frame(now){
    const rise=T.MathUtils.smoothstep(travel,0,155)*(angleMode===3?.28:.77)
    spherical.phi=clamp(spherical.phi-smooth.pitch-rise,.045,PI*.5-.012)
    camera.position.copy(pivot).add(offset.setFromSpherical(spherical))
-   if(travel>.1){
-    const steps=Math.min(42,Math.ceil(travel*.4)+2)
-    let height=camera.position.y
-    for(let j=1;j<=steps;j++){
-     const t=j/steps
-     const y=groundAt(-pivot.z-t*offset.z,pivot.x+t*offset.x)
-     height=Math.max(height,pivot.y+(y+.38-pivot.y)/t)
-    }
-    // Give the sight line room to pass over cabins and the village
-    // tower. Fade in clearance as the ray brushes a roof edge.
-    const span=Math.hypot(offset.x,offset.z)
-    if(span>3)for(const house of cabinPosts){
-     const dx=house.X-pivot.x,dz=-house.D-pivot.z
-     const along=(dx*offset.x+dz*offset.z)/span
-     if(along<2||along>span+5)continue
-     const lateral=abs(dx*offset.z-dz*offset.x)/span
-     const width=house.r+1.12
-     if(lateral>width+1.6)continue
-     const clearance=1-T.MathUtils.smoothstep(Math.hypot(lateral,Math.max(0,along-span)),width,width+1.6)
-     const roof=groundAt(house.D,house.X)+(house.r>1.95?7.3:house.r<1.3?2.2:5.9)
-     const y=pivot.y+(roof-pivot.y)*span/Math.max(2,along-house.r)
-     height=Math.max(height,camera.position.y+(y-camera.position.y)*clearance)
-    }
-    camera.position.y=height
-   }
-   camera.position.y=Math.max(groundAt(-camera.position.z,camera.position.x)+.97,camera.position.y)
    camera.lookAt(pivot)
+   sightTarget=pivot
   }
+  if(freeRoam&&!welcomeView&&(!driverView||sightTarget)){
+   if(!sightTarget){
+    const at=follow(angleMode>=2?3.65:4.9)
+    sightTarget=new T.Vector3(at.x,groundAt(at.d,at.x)+.56,-at.d)
+   }
+   clearCamera(sightTarget,cameraDt)
+  }else cameraFloor=-1
  }
  if(welcomeView){
   camera.position.set(-2.55,2.34,6.06)
