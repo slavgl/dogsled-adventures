@@ -544,13 +544,14 @@ function visit(dt,now){
   if(e.t>=0)e.t+=dt
   const target=forestCast[kind]?.root||bull
   if(forestCast[kind]){
-   forestMotion(e,dt,now);winterLife.notice(e,target.position);continue
+   forestMotion(e,dt,now);guardObject(target,kind==='bear'?1.09:.33);winterLife.notice(e,target.position);continue
   }
   if(!moose){
    foxHome.visible=true
    foxHome.position.set(X,0,-D);foxHome.rotation.y=-a
    crossing=e.t
    animateFox(now,e)
+   guardObject(fox,.57)
    winterLife.notice(e,foxHome.localToWorld(fox.position.clone()))
    continue
   }
@@ -563,6 +564,7 @@ function visit(dt,now){
   const tilt=Math.atan((surfaceHeight(px+.78*cos(a),pd-.78*sin(a))-surfaceHeight(px-.78*cos(a),pd+.78*sin(a)))/1.56)
   const bob=.024*walk*cos(beat*2)+.009*sin(now*2.2)
   bull.position.set(px,surfaceHeight(px,pd)+bob-.049,-pd)
+  guardPoint(px,pd,1.57)
   bull.rotation.set(0,-a,tilt,'YXZ')
   winterLife.notice(e,bull.position)
   mooseShade.position.y=.084-bob

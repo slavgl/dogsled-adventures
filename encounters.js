@@ -229,6 +229,7 @@ const winterLife=(()=>{
   }
   return (e,t,now)=>{
    post.position.set(e.u,floor(e,e.u,0),0)
+   if(owl)guardObject(post,.19)
    birds.forEach(({g,wings,head,feet},i)=>{
     const flight=Math.max(0,t-i*.108),f=ease(flight,0,.332),fold=1-f
     const phase=flight*(owl?16:32+i*.52)
@@ -466,11 +467,13 @@ const winterLife=(()=>{
      const u=e.sign*(20-dist+(i%6)*3.17+1.12*sin(i*41)+1.79*sin(3.8*Math.floor(i/6))+.52*cos(dist*.16+i)),z=(Math.floor(i/6)-1.5)*4+1.41*cos(i*1.8)+.42*run*sin(now*1.8+i)
      g.visible=true
      const [X,D]=world(e,u,z),range=Math.hypot(X-x,D-s)
+     guardPoint(X,D,.88)
      if(range<e.closest){e.closest=range;e.lookX=X;e.lookD=D}
      g.position.set(u,surfaceHeight(X,D),z);g.rotation.y=e.sign===1?0:PI
     }else{
      const z=clamp(15-dist+i*2.88,-24,24),u=e.path[0].u+1.19*cos(i*4)+.39*sin(i+dist*.23)
      g.visible=true
+     guardPoint(...world(e,u,z),.71)
      g.position.set(u,floor(e,u,z),z);g.rotation.y=-PI/2-.094*cos(i+dist*.23);g.rotation.z=Math.atan2(floor(e,u,z+.57)-floor(e,u,z-.57),1.14)
     }
     pose(dist*(herd?2.59:3.14)*(1+.037*sin(i*9))+i*1.73,run,now)
@@ -537,6 +540,7 @@ const winterLife=(()=>{
   return (e,t,now)=>{
    const z=-29+Math.min(64,Math.max(0,t-.14*ease(t,0,.28))*8.4),u=e.path[0].u
    team.position.set(u,floor(e,u,z),z)
+   for(const step of [-1,0,1,2,3.1,4,5.2])guardPoint(...world(e,u,z+step),.93)
    team.rotation.x=-Math.atan((floor(e,u,z+.88)-floor(e,u,z-.88))/1.76)
    const hello=ease(t,1.8,2.64)*(1-ease(t,4.59,5.51))
    visitor.animate(now,-e.sign*.6*hello,e.fade)
@@ -615,6 +619,7 @@ const winterLife=(()=>{
   batchParts(fish);batchParts(g);batchParts(human);batchParts(bucket)
   return (e,t,now)=>{
    g.position.set(e.u,floor(e,e.u,0),0);g.rotation.y=-e.sign*.82
+   guardObject(g,.61,0,-.94);guardObject(g,.72,0,.49);guardObject(g,.29,-.69,-.49)
    t%=9.4
    const lift=ease(t,1.33,2.17)*(1-ease(t,3.55,4.43)),tug=.032*sin(now*4.56)
    angler.animate(now,.22+.48*lift,e.fade)
@@ -775,6 +780,7 @@ const winterLife=(()=>{
     })
     const last=e.path.at(-1)
     g.position.set(last.u,last.y,last.z);g.rotation.y=-e.sign*.72
+    guardObject(g,1.1)
     if(!e.laid){
      prints.forEach((m,i)=>{
       const p=e.path[i>>1],q=e.path[(i>>1)+1],u=p.u+(i%2?.5:0)*(q.u-p.u)+(i%2?.11:-.11)
@@ -795,6 +801,8 @@ const winterLife=(()=>{
     return [prints[0],-.1]
    }
    g.position.set(e.u,floor(e,e.u,0),0);g.rotation.y=-e.sign*.86
+   guardObject(g,.91)
+   for(const tent of parking)for(const z of [-.89,0,.89])guardObject(tent,1.35,0,z)
    if(!e.pitched){
     parking.forEach(tent=>{
      const {x,z}=tent.position,a=g.rotation.y

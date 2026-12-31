@@ -44,7 +44,7 @@ if(renderer.isWebGLRenderer){
  sun.shadow.radius=2.65
  sun.castShadow=true
  const cam=sun.shadow.camera
- Object.assign(cam,{left:-18,right:18,top:12,bottom:-12,near:.5,far:188})
+ Object.assign(cam,{left:-24,right:24,top:16,bottom:-16,near:.5,far:188})
  cam.updateProjectionMatrix()
  sun.shadow.mapSize.set(2048,1366)
  sun.shadow.bias=-.00012
@@ -52,13 +52,17 @@ if(renderer.isWebGLRenderer){
 }
 function trackSun(x,d){
  // Keep the shadow projection aligned to the visible disc in both skies.
- lightAxis.copy(daylight).lerp(lunarAxis,polar.value).normalize()
+ lightAxis.copy(daylight).lerp(lunarAxis,polar.value)
+ // A higher, oblique patch of sky supplies the diffuse key in a storm.
+ lightAxis.x+=.47*storm.value
+ lightAxis.y+=.54*storm.value
+ lightAxis.normalize()
  across.crossVectors(T.Object3D.DEFAULT_UP,lightAxis).normalize()
  vertical.crossVectors(lightAxis,across)
  if(freeRoam)shadowCenter.set(x+4*sin(viewYaw),surfaceHeight(x,d),-d-4*cos(viewYaw))
  else shadowCenter.set(x,driveY(d+9),-d-12)
  for(const axis of [across,vertical]){
-  const scale=axis===across?2048/36:1366/24
+  const scale=axis===across?2048/48:1366/32
   const units=shadowCenter.dot(axis)*scale
   shadowCenter.addScaledVector(axis,(Math.round(units)-units)/scale)
  }
@@ -1815,8 +1819,8 @@ packedMaterial.onBeforeCompile=shader=>{
  shader.uniforms.torchAim=torchAim
  shader.fragmentShader='uniform float noon,storm;uniform vec3 snowLight;uniform float selectedLane;uniform mat4 winterProjection;uniform vec2 lampCenters[3];uniform vec3 anchor,torchPos,lanternWorld;uniform float lanternPower;uniform vec2 torchAim;uniform float polar;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',softKeyGLSL).replace('#include <opaque_fragment>',`
   vec2 local=ground.xz-anchor.xz;
-  float fade=1.-smoothstep(11.,17.8,abs(local.x+.082*local.y));
-  fade*=1.-smoothstep(13.,37.,abs(local.y));
+  float fade=1.-smoothstep(15.,23.5,abs(local.x+.082*local.y));
+  fade*=1.-smoothstep(19.,48.,abs(local.y));
   #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
    // Feather in projected space too: hills cross the top and bottom
    // of the light frustum long before the distance fade on steep slopes.
@@ -1912,11 +1916,21 @@ packedMaterial.onBeforeCompile=shader=>{
   }
   #endif
   outgoingLight*=1.-shadeAmount*vec3(.23,.19,.13);
-  vec3 overcast=diffuseColor.rgb*vec3(.515,.655,.762)*skylight*(.84+.16*slopeLight-.15*shadeAmount);
+  vec3 overcast=diffuseColor.rgb*vec3(.515,.655,.762)*skylight*(.84+.16*slopeLight)*(1.-vec3(.46,.38,.275)*shadeAmount);
   float windLight=clamp(dot(bankFace.xz,vec2(.52,.85)),-.38,.38);
   overcast*=1.+(1.-openLake)*windLight*vec3(.96,.78,.52);
   overcast+=vec3(.02,.023,.027)*sheen*(1.-shadeAmount);
   outgoingLight=mix(outgoingLight,overcast+vec3(1.02,.43,.124)*warmth,storm*.95);
+  // Approximate diffuse transport with the local lip profile. Keep
+  // blue skylight in shadow and let only fixed ice facets sparkle.
+  float snowCover=(1.-openLake)*(1.-glacierSide);
+  float exposure=(1.-shadeAmount)*snowCover;
+  float transmission=thinRim*(.44+.56*max(0.,dot(-eye,sunVector)));
+  vec3 scatterColor=mix(vec3(1.,.79,.56),vec3(.67,.86,1.),max(polar,storm));
+  outgoingLight*=1.-trackShade*vec3(.31,.23,.13)*snowCover;
+  outgoingLight+=vec3(.009,.024,.054)*snowCover*shadeAmount*(1.-.77*polar);
+  outgoingLight+=scatterColor*transmission*exposure*(.23-.17*polar);
+  outgoingLight+=storm*exposure*vec3(.81,.92,1.)*glint*.78;
   if(postCircle.w>0.){
    vec2 relative=ground.xz-postCircle.xy;
    float edgeDist=length(relative)-postCircle.z;
@@ -2048,7 +2062,7 @@ packedMaterial.onBeforeCompile=shader=>{
     diffuseColor.rgb*=mix(vec3(.69,.83,.92),vec3(1.04,1.04,1.08),smoothstep(.25,.73,floe.y)*ice+1.-ice);
    }
   }
-  float pressed=0.;
+  float pressed=0.,thinRim=0.,trackShade=0.;
   vec2 worldMetres=vec2(ground.x,-ground.z);
   vec2 fromTeam=abs(worldMetres-printCenter);
   float edge=max(fromTeam.x,fromTeam.y);
@@ -2067,6 +2081,14 @@ packedMaterial.onBeforeCompile=shader=>{
    float weight=(1.-smoothstep(10.,13.8,edge))*(1.-.8*ice);
    diffuseColor.rgb+=vec3(.54,.61,.65)*ice*max(0.,depth-.251)*(1.-smoothstep(10.,13.8,edge));
    pressed=(depth-.251)*weight;
+   // Compare the lip with the depth on either side toward the key.
+   // Thin, backlit rims transmit light, while the far wall cuts sky
+   // exposure on the floor of the runner groove.
+   vec2 lightStep=normalize(vec2(sunVector.x,-sunVector.z)+.0001)*texel.x*2.5;
+   float facingCut=texture2D(imprint,at+lightStep).r-depth;
+   float leeCut=texture2D(imprint,at-lightStep).r-depth;
+   thinRim=smoothstep(.028,.24,facingCut)*smoothstep(-.08,.16,leeCut)*weight;
+   trackShade=smoothstep(.05,.42,-facingCut)*smoothstep(.015,.31,pressed)*weight;
    ridge=normalize(ridge+vec3(slope.x,0.,-slope.y)*weight*.94);
    diffuseColor.rgb*=1.-pressed*vec3(.68,.52,.32);
    diffuseColor.rgb+=max(0.,-pressed)*vec3(.39,.41,.5);
@@ -2413,29 +2435,52 @@ branchPaint.onBeforeCompile=shader=>{
 }
 function crown(variant,windward=false){
  const points=[],colors=[],tex=[],indices=[]
- const layers=windward?36:54
- for(let j=0;j<layers;j++){
-  const t=j/layers,a=j*2.399+.27*sin(j*3.7+variant)
-  const load=windward?.79+.19*sin(6*a)+.15*cos(a):1
-  const radius=(variant===2?.303-.25*t:.405-.351*t)*load*(.97+.21*sin(3.28*j+variant))
-  const base=-.263+.746*t+(variant===2?.275:.055*variant)*(1-t)+.027*cos(j*1.63)
-  const fall=(windward?.36:.212)+.102*sin(3.18*j)+(variant===2?-.156:.054*variant)
-  for(let k=0;k<=3;k++)for(let l=-1;l<=1;l++){
-   const u=k/3,r=u*radius,w=l*radius*(.11+.32*sin(PI*u)+.079*u+.06*cos(4*a))
-   const y=base-radius*(u*(fall+.091*sin(PI*u))+.09*u*u*u+abs(l)*(.095+.15*u+.058*sin(j*8+k))+.031*l*cos(a))
-   points.push(r*cos(a)-w*sin(a),y,r*sin(a)+w*cos(a))
+ // Each limb has a curved spine and independently drooping sprays.
+ // Darker inner needles and lighter tips give the canopy depth in fog.
+ const layers=windward?40:51
+ function spray(ox,oy,oz,a,radius,fall,width,load,side){
+  const ca=cos(a),sa=sin(a),steps=side?2:4
+  for(let k=0;k<=steps;k++)for(let l=-1;l<=1;l++){
+   const u=k/steps,r=u*radius
+   const w=l*width*(.14+.78*sin(PI*u)+.11*u)+radius*.073*u*u*sin(a*3.)
+   const y=oy-radius*(u*fall+.125*sin(PI*u)+.078*u*u+
+    abs(l)*(.04+.098*u+.045*sin(a*8+k))+.034*l*cos(a))
+   points.push(ox+r*ca-w*sa,y,oz+r*sa+w*ca)
    tex.push(.5+.5*l,u)
-   const tint=(variant===2?.71:1)*(.51+.46*u+.23*t)*(1-.24*abs(l))*(.89+.13*sin(j*2))
-   colors.push(tint,tint,tint)
+   const tint=load*(.46+.62*u)*(1-.21*abs(l))
+   colors.push(tint*(.83+.17*u),tint*(.92+.08*u),tint)
    const b=points.length/3-1
    if(k&&l>-1)indices.push(b-4,b-3,b,b-4,b,b-1)
+  }
+ }
+ for(let j=0;j<layers;j++){
+  const t=j/layers,a=j*2.399+.37*sin(j*3.7+variant)
+  const wind=windward?.82+.16*sin(6*a)+.17*cos(a):1
+  const radius=(variant===2?.335-.296*t:.436-.39*t)*wind*(.94+.17*sin(3.28*j+variant))
+  const base=-.27+.772*t+(variant===2?.246:.054*variant)*(1-t)+.018*cos(j*1.63)
+  const fall=(windward?.31:.192)+.089*sin(3.18*j)+(variant===2?-.138:.055*variant)-.24*t*t
+  const load=(variant===2?.86:1)*(.89+.28*t)*(.92+.17*sin(j*2))
+  spray(0,base,0,a,radius,fall,radius*.37,load,false)
+  if(t<.84&&j%3!==1)for(const side of [-1,1]){
+   const u=.32+.14*sin(j*13+side),r=radius*u
+   const y=base-radius*(u*fall+.125*sin(PI*u)+.078*u*u)
+   const len=radius*(.62+.14*sin(j*7+side))
+   spray(r*cos(a),y,r*sin(a),a+side*(.61+.24*cos(j)),len,fall+.19+.13*sin(j),len*.36,load*.96,true)
   }
  }
  const g=new T.BufferGeometry()
  g.setAttribute('position',new T.Float32BufferAttribute(points,3))
  g.setAttribute('uv',new T.Float32BufferAttribute(tex,2))
  g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
- g.setIndex(indices);g.computeVertexNormals();return g
+ g.setIndex(indices);g.computeVertexNormals()
+ const n=g.attributes.normal
+ for(let i=0;i<n.count;i++){
+  const v=new T.Vector3().fromBufferAttribute(n,i)
+  if(v.y<0)v.negate()
+  v.lerp(new T.Vector3(points[i*3]*2,.72,points[i*3+2]*2).normalize(),.48).normalize()
+  n.setXYZ(i,v.x,v.y,v.z)
+ }
+ return g
 }
 const forestCrowns=[crown(0),crown(1),crown(2),crown(0,true),crown(1,true),crown(2,true)]
 // Uneven fracture planes with snow collected on upward-facing ledges.
@@ -2777,6 +2822,18 @@ function terrainTile(tx,td){
   const {X,D,altitude,w,a,h,kind,birch,lane,pick}=tree
   const Y=altitude
   trees.push({X,D,Y,w,a,h,r:1.16+h*.023})
+  // Bake the skylight blocked by neighbouring crowns into the same
+  // vertices used by the close contact mesh. Direct shadows stay dynamic.
+  const reach=Math.min(6.8,w*.39+1.24),ux=X-x0,ud=D-d0
+  for(let row=Math.max(1,Math.floor(ud-reach));row<=Math.min(N-1,ud+reach);row++){
+   for(let col=Math.max(1,Math.floor(ux-reach));col<=Math.min(N-1,ux+reach);col++){
+    const dx=col-ux,dz=row-ud,r2=dx*dx+dz*dz
+    if(r2>=reach*reach)continue
+    const occlusion=(birch?.17:.37)*(1-r2/(reach*reach))**2+.29/(1+2*r2)
+    const k=(row*(N+1)+col)*3
+    colors[k]*=1-occlusion;colors[k+1]*=1-.86*occlusion;colors[k+2]*=1-.58*occlusion
+   }
+  }
   // Interior trees keep a fixed radial crown, with full branches along
   // the sled lane. Never rotate a trunk or replace its mesh in view.
   const sparse=pick(4)<.88*smoothEdge(lane,10,24)
@@ -2806,7 +2863,7 @@ function terrainTile(tx,td){
  for(const {geometry,material,items} of groups.values()){
   const mesh=new T.InstancedMesh(geometry,material,items.length)
   items.forEach((m,i)=>mesh.setMatrixAt(i,m))
-  mesh.receiveShadow=material===granitePaint||material===glacierPaint
+  mesh.receiveShadow=material===granitePaint||material===glacierPaint||material===branchPaint||material===corePaint
   mesh.castShadow=geometry!==drift
   node.add(mesh)
  }

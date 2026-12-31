@@ -506,6 +506,7 @@ const winterPost=(()=>{
   const stride=actor.parent?(actor.parent.root.position.x-actor.parent.u)/1.81:extra&&!artist&&!elder?sin(.39*w):0
   const walking=T.MathUtils.smoothstep(Math.sqrt(Math.max(0,1-stride*stride)),.05,.38)*Number(extra&&!elder&&!artist)
   root.position.x=u+stride*1.81
+  guardPoint(t.X+root.position.x,t.D+d,child?.26:.39)
   if(extra)root.position.y=surfaceHeight(t.X+root.position.x,t.D+d)
   const footPhase=(child?27:18)*stride
   const shift=walking*.031*cos(footPhase)+.012*sin(w*1.25)
@@ -1063,8 +1064,8 @@ const winterPost=(()=>{
  function atDoor(){return cleared===gates().length&&distance(target())<=19.5&&v<.15&&!retreat}
  const css=document.createElement('style')
  css.textContent=`
- #postHud{position:fixed;z-index:4;top:78px;left:50%;transform:translateX(-50%);width:min(53vw,225px);padding:3px 6px 3px 3px;background:#102335ed;border-radius:45px 18px 18px 45px;font:600 12px system-ui;display:grid;grid-template-columns:clamp(65px,19vw,83px) auto;gap:6px;align-items:center;text-align:left;line-height:1.3}
- #postHud strong{font-size:clamp(10px,3.1vw,12px)}
+ #postHud{position:fixed;z-index:4;top:75px;left:clamp(12px,4vw,44px);width:clamp(80px,22vw,104px);padding:4px 4px 7px;background:#102335cf;border-radius:55px 55px 14px 14px;display:grid;gap:5px;text-align:center;line-height:1.2}
+ #postHud strong{font:700 12px system-ui;display:block}
  #postHud span{display:block;font:600 11px system-ui;color:#ffe1ab}
  #postHud canvas{width:100%;height:auto;border-radius:50%;box-shadow:0 0 0 1px #ffdf9e}
  #postHud.arrived{background:#933619;border-color:#ffc978}
@@ -1087,7 +1088,7 @@ const winterPost=(()=>{
  #postCard .stamps b{flex:1;height:5px;background:#c9b692;border-radius:6px}
  #postCard .stamps b.done{background:#be512e}
  body.inPost header,body.inPost section,body.inPost footer,body.inPost>button{visibility:hidden}
- @media(max-height:520px){#postHud{top:52px;width:195px;grid-template-columns:56px auto}}
+ @media(max-height:520px){#postHud{top:57px;width:72px;left:3%}}
  `
  document.head.append(css)
  const box=document.createElement('div'),hud=document.createElement('button')
@@ -1473,8 +1474,8 @@ const winterPost=(()=>{
    if(time-paintedAt>.087||time<paintedAt||time===lastRing){
     miniChart(route);paintedAt=time
    }
-   goal.textContent=next?'Checkpoint '+(cleared+1)+' / '+route.length:ready?'Deliver to '+to.person:to.name+' · '+formatDist(d)
-   line.textContent=next?formatDist(distance(next))+' · '+to.name:ready?'Tap to hand over':d<19.5?'Hold Brake to deliver':job()[1]
+   goal.textContent=next?(cleared+1)+' / '+route.length:ready?'Deliver':to.name
+   line.textContent=next?formatDist(distance(next)):ready?'Tap here':d<19.5?'Brake':formatDist(d)
    hud.classList.toggle('arrived',ready)
    hud.setAttribute('aria-label',ready?'Deliver to '+to.person:'Open postal chart for '+to.name)
    if(next&&d<32)$('#cue').textContent='Clear checkpoint '+(cleared+1)+' first'

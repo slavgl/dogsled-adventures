@@ -1122,12 +1122,13 @@ function exhale(dog,dt,i){
 }
 // Throw powder at toe-off. Particles have independent trajectories in
 // world space and land behind the team instead of following the dogs.
-const spray=new Float32Array(3*540).fill(-30),velocities=new Float32Array(spray.length)
+const particleCount=1800
+const spray=new Float32Array(3*particleCount).fill(-30),velocities=new Float32Array(spray.length)
 let nextParticle=0
 function scatterPowder(X,Y,Z,radius,count,speed){
  for(let k=0;k<count;k++){
   const n=nextParticle*3
-  nextParticle=(nextParticle+1)%540
+  nextParticle=(nextParticle+1)%particleCount
   const angle=rand()*PI*2,r=radius*rand()
   spray[n]=X+r*sin(angle);spray[n+1]=Y+r*.61; spray[n+2]=Z+r*cos(angle)
   velocities[n]=speed*(1.6*sin(angle)+gust.value)
@@ -1135,19 +1136,22 @@ function scatterPowder(X,Y,Z,radius,count,speed){
   velocities[n+2]=speed*1.4*cos(angle)
  }
 }
-function kick(origin,angle,amount,force,side=0){
+function kick(origin,angle,amount,force,side=0,runner=false){
  const ice=freeRoam?1-T.MathUtils.smoothstep(lakeMargin(origin.x,-origin.z),.89,1.12):iceAt(-origin.z,ridingLane(-origin.z))
- amount=Math.ceil(amount*(1-.86*ice));force*=1-.56*ice
+ const depth=clamp01(looseDepth(origin.x,-origin.z)/.14)
+ const height=surfaceHeight(origin.x,-origin.z)
+ amount=Math.round(amount*(1-.94*ice)*(.84+.46*depth)+rand()-.5)
+ force*=Math.min(1,.21+v*.42)*(1-.62*ice)*(.95+.19*depth)
  for(let k=0;k<amount;k++){
   let n=nextParticle*3
-  nextParticle=(nextParticle+1)%540
+  nextParticle=(nextParticle+1)%particleCount
   spray[n]=origin.x+(rand()-.5)*.126
-  spray[n+1]=surfaceHeight(origin.x,-origin.z)+.022+rand()*.048
+  spray[n+1]=height+.032+rand()*.065
   spray[n+2]=origin.z+(rand()-.5)*.14
-  const speed=force*(.41+rand()*1.38)
-  const throwSide=(rand()-.5)*1.21+side*(.46+.85*rand())*force
+  const speed=force*(.61+rand()*1.58)-Math.min(v,14)*(.06+.21*rand())
+  const throwSide=((rand()-.5)*1.61+side*(.86+1.24*rand()))*force
   velocities[n]=-sin(angle)*speed+cos(angle)*throwSide
-  velocities[n+1]=(.27+rand()**2*1.72)*force
+  velocities[n+1]=(.84+rand()**1.55*(runner?1.53:2.09))*force
   velocities[n+2]=cos(angle)*speed+sin(angle)*throwSide
  }
 }
@@ -1162,19 +1166,22 @@ const powder=new T.Points(sprayGeo,new T.ShaderMaterial({
   vec4 view=modelViewMatrix*vec4(position,1.);
   gl_Position=projectionMatrix*view;
   mist=step(.64,uv.x);
-  gl_PointSize=clamp(px*mix(13.,106.,mist)/max(.5,-view.z),1.,px*32.);
+  gl_PointSize=clamp(px*mix(28.,225.,mist)*(.72+.69*uv.y)/max(.5,-view.z),1.,px*45.);
+  if(position.y < -25.)gl_Position=vec4(2.,2.,2.,1.);
  }`,
  fragmentShader:`
  uniform float polar;
  varying float mist;
  void main(){
   float r=length(gl_PointCoord-.5);
-  float alpha=(1.-smoothstep(.035,.5,r))*mix(.89,.185,mist);
-  gl_FragColor=vec4(mix(vec3(1.,.98,.96),vec3(.69,.81,1.),polar),alpha);
+  float alpha=(1.-smoothstep(.065,.5,r))*mix(.97,.27,mist);
+  float light=smoothstep(-.28,.29,.5-gl_PointCoord.y);
+  vec3 snow=mix(vec3(.61,.735,.89),vec3(1.,1.,1.),light);
+  gl_FragColor=vec4(snow*mix(vec3(1.),vec3(.65,.79,1.),polar),alpha);
  }`
 }))
-const sizes=new Float32Array(1080)
-for(let i=0;i<540;i++)sizes[i*2]=(i*.618034)%1
+const sizes=new Float32Array(particleCount*2)
+for(let i=0;i<sizes.length;i++)sizes[i]=(i*.618034)%1
 sprayGeo.setAttribute('uv',new T.BufferAttribute(sizes,2))
 powder.frustumCulled=false;scene.add(powder)
 
@@ -1699,8 +1706,8 @@ function makeMusher(){
   hips+=(weight-hips)*followRate(5.2)
   // Balance about the boots. Fast runner movement passes under the
   // torso while sustained side slopes shift the hips uphill.
-  const roll=clamp(sled.rotation.z,-.39,.39)
-  const pitch=clamp(sled.rotation.x,-.42,.42)
+  const roll=sled.rotation.z
+  const pitch=sled.rotation.x
   across+=(roll-across)*followRate(6)
   grade+=(pitch-grade)*followRate(5)
   cushion+=((ride?.landing||0)-cushion)*followRate(14)
@@ -1710,12 +1717,17 @@ function makeMusher(){
   const balance=.004*sin(time*1.47)*(1-.82*moving)
   const compress=.095*cushion+.056*abs(hips)+.136*braking+.137*loadLeg+.027*Math.max(0,load)
     +.12*abs(grade)+.09*abs(across)+.24*abs(roll-across)
-  coat.position.set(.12*hips+balance-.049*loadLeg-.045*ankle+.41*roll+.14*across,
-    1.054-compress-.045*brace+.003*jolt+.005*sin(time*2.33),
-    1.17+.124*braking-.042*brace-.053*load+.033*heel-.21*pitch-.12*grade)
-  coat.rotation.set(-.197-.154*brace+.084*braking-.106*load-.11*loadLeg+.005*jolt-.74*pitch+.26*grade,
-    -.18*weight-.033+.094*reach-.13*drive,-.22*weight-balance+.055*loadLeg-.87*roll+.19*across,'YXZ')
-  hood.rotation.set(.154+.13*brace+.12*load-.19*grade,-.34*look+.046*sin(time*.91),.14*weight-.2*across)
+  // Balance the torso in world space about the midpoint of the boots.
+  // The existing limb solver keeps boots on runners and hands on grips.
+  const upright=new T.Quaternion().setFromEuler(new T.Euler(pitch,0,roll,'YXZ')).invert()
+  coat.position.set(.12*hips+balance-.049*loadLeg-.045*ankle,
+    .843-compress-.045*brace+.003*jolt+.005*sin(time*2.33),
+    -.15+.124*braking-.042*brace-.053*load+.033*heel)
+  coat.position.applyQuaternion(upright).add(new T.Vector3(0,.211,1.32))
+  coat.rotation.set(-.14-.19*brace+.084*braking-.106*load-.11*loadLeg+.005*jolt,
+    -.18*weight-.033+.094*reach-.13*drive,-.22*weight-balance+.055*loadLeg,'YXZ')
+  coat.quaternion.premultiply(upright)
+  hood.rotation.set(.12+.16*brace+.12*load,-.34*look+.046*sin(time*.91),.14*weight)
   for(const update of limbs)update(hips,ankle,kickPose)
  }
  pose.cancel=()=>{launchStep=null}
@@ -2080,6 +2092,34 @@ function cliffAt(X,D){
  // Reserve hard stops for faces above roughly 49 degrees.
  return dx*dx+dz*dz>4
 }
+// Rebuilt from live poses after animation. Radii include the outside
+// dog, shoulder clearance and room for a final simulation step.
+const encounterBounds=[]
+function guardPoint(X,D,r){
+ if(abs(X-x)<44&&abs(D-s)<44)encounterBounds.push({X,D,r:r+1.16})
+}
+function guardObject(obj,r,u=0,z=0){
+ const point=obj.localToWorld(new T.Vector3(u,0,z))
+ guardPoint(point.x,-point.z,r)
+}
+function approachingActor(a,b,padding=0){
+ for(const o of encounterBounds){
+  const dx=o.X-b.x,dd=o.D-b.d,r=o.r+padding
+  if(abs(dx)>=r||abs(dd)>=r)continue
+  const before=(o.X-a.x)**2+(o.D-a.d)**2,after=dx*dx+dd*dd
+  if(after<r*r&&after<before-1e-9)return true
+ }
+ return false
+}
+function teamBlocked(front,X,D){
+ if(!encounterBounds.length)return false
+ const step=Math.hypot(X-front.x,D-front.d)
+ if(approachingActor(front,{x:X,d:D},.35))return true
+ for(const back of [2.1,4.2,6.35,7.4,8.55]){
+  if(approachingActor(follow(back),follow(back-step),back>6?-.33:0))return true
+ }
+ return false
+}
 function trunkAt(X,D){
  if(cliffAt(X,D))return true
  for(const t of trunks){
@@ -2093,6 +2133,9 @@ function backTeam(dt){
  const end=trail.at(-1).length
  const distance=Math.min(retreat,dt*1.32,Math.max(0,end-trail[0].length-8.7))
  if(!distance){retreat=0;return}
+ for(const back of [0,2.1,4.2,7.4,8.55]){
+  if(approachingActor(follow(back),follow(back+distance),back>6?-.33:0)){retreat=0;return}
+ }
  const pose=follow(distance)
  while(trail.at(-2).length>=end-distance)trail.pop()
  Object.assign(trail.at(-1),pose,{length:end-distance})
@@ -2120,7 +2163,7 @@ function advance(dt,steer){
   heading+=yaw
   lean+=(yaw/dt-lean)*Math.min(1,dt*7)
   const step=dt*v,X=front.x+sin(heading)*step,D=front.d+cos(heading)*step
-  if(trunkAt(X,D)){
+  if(trunkAt(X,D)||teamBlocked(front,X,D)){
    if(time-treeStop>.8)pulse(32)
    heading=front.a;treeStop=time;v=dx=pushTime=turnRate=0;walkingTurn=false;return
   }
@@ -2269,7 +2312,7 @@ function frame(now){
    }
   }
   // Check the line of travel far enough ahead to slow the sled.
-  for(const t of trunks){
+  for(const group of [trunks,encounterBounds])for(const t of group){
    const X=t.X-leader.x,D=t.D-leader.d
    if(abs(X)>23||abs(D)>23)continue
    const forward=X*sin(heading)+D*cos(heading),across=X*cos(heading)-D*sin(heading)
@@ -2295,7 +2338,8 @@ function frame(now){
  reverseSpeed=0
  if(freeRoam){
   const turning=steer||nudgeLeft>0
-  const blocked=v<.45&&trunkAt(leader.x+.12*sin(heading),leader.d+.12*cos(heading))
+  const probeX=leader.x+.12*sin(heading),probeD=leader.d+.12*cos(heading)
+  const blocked=v<.45&&(trunkAt(probeX,probeD)||teamBlocked(leader,probeX,probeD))
   if(blocked)treeStop=time
   if(blocked&&!retreat&&(turning||brake)){
    retreat=1.96;clearanceWalk=3.35;pushTime=0
@@ -2360,7 +2404,10 @@ function frame(now){
  for(let t=dt;t>0;t-=.012){
   const h=Math.min(t,.012)
   skidSpeed+=((desired-skid)*spring-skidSpeed*damping)*h
-  skid+=skidSpeed*h
+  const nextSkid=skid+skidSpeed*h
+  if(approachingActor({x:x+skid*cos(lineAngle),d:s-skid*sin(lineAngle)},
+   {x:x+nextSkid*cos(lineAngle),d:s-nextSkid*sin(lineAngle)},-.18))skidSpeed=0
+  else skid=nextSkid
   if(abs(skid)>1.56){skid=Math.sign(skid)*1.56;skidSpeed*=.32}
   const yawTarget=clamp(.33*curve-(.18+.15*glaze)*skid-.061*sliding*skidSpeed,-.56,.56)
   driftYaw+=(yawTarget-driftYaw)*(1-Math.exp(-h*(14-5*sliding)))
@@ -2468,6 +2515,10 @@ function frame(now){
  root.position.y=freeRoam?surfaceHeight(root.position.x,-root.position.z):root.position.y+driveY(-root.position.z)
  root.position.y-=dog.sink
  alignToSlope(root,-root.position.z,angle)
+ // Keep the spine over the paws on a traverse. Legs absorb the
+ // different snow heights instead of banking the whole dog downhill.
+ root.rotation.z=0
+ root.rotation.x=clamp(root.rotation.x*.76,-.43,.43)
  const cornerBank=-clamp(.024*sweeping*dog.speed,-.22,.22)
  dog.bank=((dog.bank||0)+(cornerBank-(dog.bank||0))*filter(.112))
  body.rotation.z=dog.bank*stride
@@ -2627,8 +2678,10 @@ function frame(now){
   leg.position.z=z+sweep
   const height=body.position.y-.018+socketRoll+body.rotation.z*leg.position.x-body.rotation.x*leg.position.z
   const lx=lateral*root.scale.x,lz=(z-reach-.03)*root.scale.z
-  const footSurface=onBank?bankDepth(root.position.x+lx*cos(angle)-lz*sin(angle),-root.position.z-lx*sin(angle)-lz*cos(angle)):0
-  const groundDelta=(footSurface-(root.position.y+dog.sink-driveY(-root.position.z)))/root.scale.y
+  const footSurface=onBank&&!freeRoam?bankDepth(root.position.x+lx*cos(angle)-lz*sin(angle),-root.position.z-lx*sin(angle)-lz*cos(angle)):0
+  const groundDelta=freeRoam
+   ?(surfaceHeight(root.position.x+lx*cos(angle)-lz*sin(angle),-root.position.z-lx*sin(angle)-lz*cos(angle))-root.position.y-dog.sink+lz*sin(root.rotation.x))/root.scale.y
+   :(footSurface-(root.position.y+dog.sink-driveY(-root.position.z)))/root.scale.y
   const drop=height-clamp(groundDelta-(freeRoam?.018*(1-lift):Math.min(.032,footSurface*.14)),-.13,.19)-.037-stride*lift*(.132+dog.sink*.93+.023*suspension+(rear?.071:.108)*gallop+.021*dog.effort)
   const across=lateral-leg.position.x-body.position.x-body.rotation.y*(z-reach)-body.rotation.z*drop
   const bank=clamp(Math.atan2(across,drop),-.32,.32)
@@ -2659,13 +2712,13 @@ function frame(now){
     hit.x=root.position.x+furrow*ca-(z+behind)*sa
     hit.z=root.position.z+furrow*sa+(z+behind)*ca
    }
-   if(buried>.18&&v>1.2)kick(hit,angle,Math.round(7*buried),.25+.39*buried,a*.79)
+   if(v>1.2)kick(hit,angle,4+Math.round(6*buried),.38+.35*buried+.019*v,a*.79)
    impressions.paw(hit,angle)
    if(i<2)crunch(side)
   }
   track.cycle=cycle
   if(cycle>=duty&&(!foot.userData.swing||skipped)&&v>1&&z>0){
-   kick(pad,angle,7+Math.round(15*buried),Math.min(1.49,.29+v*.079+.19*dog.effort+.38*buried),a*.46)
+   kick(pad,angle,17+Math.round(13*buried),Math.min(1.33,.55+v*.061+.15*dog.effort+.21*buried),a*.47)
   }
   foot.userData.swing=cycle>=duty
  }
@@ -2772,9 +2825,9 @@ function frame(now){
  else if(mode==='running'&&v+reverseSpeed>.1){
   impressions.runners(cx,cd,base.a,glaze*abs(driftYaw))
   for(let side of [-1,1]){
-   const point=new T.Vector3(side*.401,0,-.95).applyAxisAngle(T.Object3D.DEFAULT_UP,-base.a).add(sled.position)
+   const point=sled.localToWorld(new T.Vector3(side*.401,0,1.38))
    const carve=landing+Math.max(0,side*lean)+Number(!!keys.ArrowDown)+glaze*abs(driftYaw)*4
-   kick(point,base.a,1+Math.round(3*carve),Math.min(1.16,.21+.024*v+.38*carve),side)
+   kick(point,base.a,dt*(35+17*v+126*carve),Math.min(1.16,.39+.026*v+.38*carve),side,true)
   }
  }
  if(dt>0){
@@ -2840,6 +2893,7 @@ function frame(now){
  farWoods(x,s)
  managePixels(cameraDt)
  updateLight(cameraDt,x,s,viewYaw)
+ encounterBounds.length=0
  updateJourney(dt)
  trackSun(x,s)
  updateShafts()
