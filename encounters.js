@@ -10,7 +10,23 @@ const winterLife=(()=>{
  const shine=(g,x,y,z,w,h)=>oval(g,cream,x,y,z,w,h,w).material=light
  let active,focus,drift=0,lastIce='',iceGap=0
  const density=snowfall.map(l=>l.uniforms.density.value)
+ // Assemble one deer per frame as the team approaches lake country.
+ // The herd only joins the scene once all its poses can be instanced.
+ const nursery=new T.Group(),deer=[]
+ const preload=['fisher','tracks','camp','post','wolves','owl','grouse','squall']
  function begin(){
+  if(!cache.has('herd')&&deer.length<24&&
+    (deer.length||lakeMargin(x,s)<1.55||lakeMargin(x+123*sin(heading),s+123*cos(heading))<1.1)){
+   deer.push(runner(nursery,'herd',deer.length))
+  }
+  // Amortize first-use mesh construction over quiet menu and rest frames.
+  if(preload.length&&(mode==='ready'||mode==='running'&&v===0&&!reverseSpeed)){
+   const kind=preload.shift()
+   if(!cache.has(kind)){
+    const rig=build(kind)
+    rig.root.visible=false;cache.set(kind,rig)
+   }
+  }
   if(active)active.root.visible=false
   focus=null;drift=0
   snowfall.forEach((l,i)=>l.uniforms.density.value=density[i])
@@ -89,14 +105,17 @@ const winterLife=(()=>{
   return [e.X+u*cos(e.a)-z*sin(e.a),e.D-u*sin(e.a)-z*cos(e.a)]
  }
  function floor(e,u,z){return surfaceHeight(...world(e,u,z))}
+ let localTrees=[]
  function site(e,u,z,r,ice){
   const [X,D]=world(e,u,z)
   if(yardDistance(X,D)<53||(ice?lakeMargin(X,D)>.89:lakeMargin(X,D)<1.065))return false
-  if(trunks.some(t=>abs(X-t.X)<r+t.r&&Math.hypot(X-t.X,D-t.D)<r+t.r))return false
+  if(localTrees.some(t=>abs(X-t.X)<r+t.r&&Math.hypot(X-t.X,D-t.D)<r+t.r))return false
   const y=surfaceHeight(X,D)
   return [[r,0],[-r,0],[0,r],[0,-r]].every(([a,b])=>abs(surfaceHeight(X+a,D+b)-y)<r*.27)
  }
  function place(kind){
+  const cx=x+73*sin(heading),cd=s+73*cos(heading)
+  localTrees=trunks.filter(t=>abs(t.X-cx)<60+t.r&&abs(t.D-cd)<60+t.r)
   for(let k=0;k<9;k++){
    const sign=k%2?-1:1,range=61+3*k
    const e={kind,special:true,a:heading,sign,X:x+range*sin(heading),D:s+range*cos(heading),t:-1}
@@ -446,7 +465,8 @@ const winterLife=(()=>{
   }
  }
  function procession(root,herd){
-  const pack=Array.from({length:herd?24:4},(_,i)=>runner(root,herd?'herd':'wolves',i))
+  const pack=herd?deer:Array.from({length:4},(_,i)=>runner(root,'wolves',i))
+  if(herd)nursery.clear()
   const upload=herd?herdInstances(root,pack):null
   return (e,t,now)=>{
    let run=ease(t,0,.65),dist=(t<.65?.65*((t/.65)**3-.5*(t/.65)**4):t-.325)*(herd?6.7:5.9)
@@ -872,6 +892,10 @@ const winterLife=(()=>{
   return {root,animate,presence:encounterFade(root)}
  }
  function update(e,dt,now,range){
+  if(e.kind==='herd'&&deer.length<24){
+   if(!deer.length)deer.push(runner(nursery,'herd',0))
+   return
+  }
   if(!cache.has(e.kind))cache.set(e.kind,build(e.kind))
   const rig=cache.get(e.kind)
   if(e.kind!=='herd')active=rig

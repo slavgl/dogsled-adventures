@@ -133,7 +133,25 @@ const wool=texture(512,(c,n)=>{
 mats[0x9e3828].map=wool;mats[0x9e3828].color.setHex(0xffffff)
 mats[ash].map=grain
 mats[hide].map=leather
-mats[brass].emissive.setHex(0x512909)
+mats[brass].emissive.setHex(0x301905)
+// Grain catches raking light. Hardware gets fine scoring and a tighter highlight.
+for(const [color,relief] of [[ash,.00074],[wood,.00092],[hide,.00039],[canvasGreen,.0003]]){
+ const material=mats[color]
+ material.bumpMap=material.map;material.bumpScale=relief
+}
+mats[brass].onBeforeCompile=shader=>{
+ shader.uniforms.metalGrain={value:terrainDetail}
+ shader.uniforms.reflectKey={value:lightAxis}
+ shader.vertexShader='varying vec3 toolPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntoolPos=position;')
+ shader.fragmentShader='uniform vec3 reflectKey;uniform sampler2D metalGrain;varying vec3 toolPos;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+  float wear=texture2D(metalGrain,(toolPos.xy+toolPos.z*vec2(.22,.73))*vec2(.51,3.4)).r;
+  vec3 halfKey=normalize(normalize(vViewPosition)+mat3(viewMatrix)*reflectKey);
+  float shine=pow(max(0.,dot(normal,halfKey)),37.);
+  outgoingLight*=.74+.42*wear;
+  outgoingLight+=vec3(1.,.73,.36)*shine*(.31+wear);
+  #include <opaque_fragment>
+ `)
+}
 for(let a of [-1,1]){
  for(let i=0;i<9;i++){
   const x=a*(.036+i*.026)
@@ -309,11 +327,13 @@ function pelt(parent,profile,fur,brush=false,ruffed=false){
   const ruff=Math.exp(-((t-.23)**2)*65)
   let l=(brush?.048:.025+ruff*.031+.021*t)*(.67+rand()*.78)
   let w=.0017+rand()*.0029,U=cos(a),V=sin(a)
+  const guard=j%5===0
+  if(guard){w*=.42;l*=1.33+.29*sin(j)}
   // Longer, staggered locks under the chin break up the edge of the ruff.
   const bib=ruffed?T.MathUtils.smoothstep(-V,.01,.8):0
   l*=(ruffed?.77:1)*(1+bib*(.07+.37*sin(j*63.78)))
   if(ruffed)w*=.4
-  const lay=brush?.48:.18+.16*ruff+.23*bib
+  const lay=(brush?.48:.18+.16*ruff+.23*bib)+(guard?.13:0)
   const twist=.13*sin(a*13+t*25)+.15*(rand()-.5)
   hairs.push(x-w*V,y+w*U,z,x+w*V,y-w*U,z,x+(U*lay+twist*V)*l,y+(V*lay-.23-twist*U-.19*bib)*l,z+l*(1-.57*bib))
   col.multiplyScalar(.81+.36*rand())
@@ -345,7 +365,7 @@ const braid=texture(256,(ctx,n)=>{
  }
 })
 braid.wrapT=T.RepeatWrapping;braid.anisotropy=4
-const webbing=new T.MeshStandardMaterial({map:braid,roughness:.76,side:T.DoubleSide})
+const webbing=new T.MeshStandardMaterial({map:braid,roughness:.69,bumpMap:braid,bumpScale:.00052,side:T.DoubleSide})
 function ribbon(parent,points,rib,halfWidth,over=false){
  const curve=new T.CatmullRomCurve3(points.map(q=>new T.Vector3(...q)))
  const pos=[],uv=[],indices=[],length=curve.getLength(),rows=Math.max(18,Math.ceil(length*40))
@@ -696,6 +716,12 @@ function huskyFace(look){
    // The lip follows the pads up to the corner of the mouth.
    float snout=smoothstep(.196,.349,-q.z);
    float lipY=-.076-.037*snout-.003*sin(24.*q.z)+.008*exp(-1080.*ax*ax)*snout;
+   // Sparse crystals gather above the muzzle and on the outer cheeks.
+   vec2 dustUV=vec2(q.x+.37*q.y,q.z+.61*q.y);
+   float crystal=texture2D(fibres,dustUV*1.92).g;
+   float dustMask=smoothstep(.17,.27,-q.z)+smoothstep(.118,.16,ax);
+   float powder=smoothstep(.74,.91,crystal)*dustMask*smoothstep(.16,.72,nWorld.y);
+   outgoingLight+=mix(vec3(.49,.61,.73),vec3(.13,.22,.36),coatNight)*powder*(.38+.62*coatStorm);
    float seam=smoothstep(.178,.24,-q.z)*(1.-smoothstep(.0006,.0048,abs(q.y-lipY+.002*fur)));
    outgoingLight=mix(outgoingLight,under,seam*.94);
    if(q.z<-.09 && abs(q.y-.055)<.054){
@@ -754,6 +780,17 @@ function huskyFace(look){
 }
 // The cross-section folds back over the lip into the deep ear bowl.
 // Share a single draw call between the shell and the fine inner fringe.
+const earCoat=hairMaterial.clone()
+earCoat.customProgramCacheKey=()=>'earTransmission'
+earCoat.onBeforeCompile=shader=>{
+ hairMaterial.onBeforeCompile(shader)
+ shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+  float membrane=smoothstep(.014,.154,hidePoint.y)*(.32+.68*sheen);
+  outgoingLight+=mix(vec3(.84,.24,.12),vec3(.11,.13,.21),coatNight)
+    *membrane*scatter*exposure*(.29+.62*fibre.g)*(1.-.54*coatStorm);
+  #include <opaque_fragment>
+ `)
+}
 function huskyEar(ear,side,cap,vary){
  const pos=[],tone=[],tri=[],cols=48,rows=21
  const lining=new T.Color(0xffecd7),rose=new T.Color(0x946460),shadow=new T.Color(0x442f39)
@@ -792,7 +829,7 @@ function huskyEar(ear,side,cap,vary){
  mesh.setAttribute('position',new T.Float32BufferAttribute(pos,3))
  mesh.setAttribute('color',new T.Float32BufferAttribute(tone,3))
  mesh.setIndex(tri);mesh.computeVertexNormals()
- ear.add(new T.Mesh(mesh,hairMaterial))
+ ear.add(new T.Mesh(mesh,earCoat))
 }
 // Fit the wet lid margins to the actual face triangles. The blink moves
 // the rims across the corneal dome, keeping the tear line on its surface.
@@ -1334,7 +1371,7 @@ const powder=new T.Points(sprayGeo,new T.ShaderMaterial({
   vec4 view=modelViewMatrix*vec4(position,1.);
   gl_Position=projectionMatrix*view;
   mist=step(.64,uv.x);
-  gl_PointSize=clamp(px*mix(28.,225.,mist)*(.72+.69*uv.y)/max(.5,-view.z),1.,px*45.);
+  gl_PointSize=clamp(px*mix(27.,192.,mist)*(.72+.69*uv.y)/max(.5,-view.z),1.,px*45.);
   if(position.y < -25.)gl_Position=vec4(2.,2.,2.,1.);
  }`,
  fragmentShader:`
@@ -1342,10 +1379,11 @@ const powder=new T.Points(sprayGeo,new T.ShaderMaterial({
  varying float mist;
  void main(){
   float r=length(gl_PointCoord-.5);
-  float alpha=(1.-smoothstep(.065,.5,r))*mix(.97,.27,mist);
+  float alpha=(1.-smoothstep(.045,.5,r))*mix(.94,.215,mist)*(1.-.27*polar);
+  alpha*=1.-.23*mist*smoothstep(.3,1.,abs(sin(gl_PointCoord.x*19.+sin(gl_PointCoord.y*22.))));
   float light=smoothstep(-.28,.29,.5-gl_PointCoord.y);
   vec3 snow=mix(vec3(.61,.735,.89),vec3(1.,1.,1.),light);
-  gl_FragColor=vec4(snow*mix(vec3(1.),vec3(.65,.79,1.),polar),alpha);
+  gl_FragColor=vec4(snow*mix(vec3(1.),vec3(.42,.57,.78),polar),alpha);
  }`
 }))
 const sizes=new Float32Array(particleCount*2)
@@ -1785,19 +1823,25 @@ function makeMusher(){
  batchParts(coat);batchParts(hood)
  // Snow on the hood and shoulders catches the sky light. Cloth uses
  // local coordinates so folds and windblown flecks stay on the garment.
+ const frostLoad={value:0}
  const weave=enamelPaint.clone()
  weave.customProgramCacheKey=()=>'winterWear'
  weave.onBeforeCompile=shader=>{
   shader.uniforms.weft={value:weatherNoise}
+  shader.uniforms.frostLoad=frostLoad
   shader.vertexShader='varying vec3 clothPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n clothPos=position;')
-  shader.fragmentShader='uniform sampler2D weft;varying vec3 clothPos;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+  shader.fragmentShader='uniform float frostLoad;uniform sampler2D weft;varying vec3 clothPos;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec2 fabric=clothPos.xy+clothPos.z*vec2(.47,.63);
    vec3 fleck=texture2D(weft,fabric*.76).rgb;
    float wrinkle=texture2D(weft,fabric*vec2(.042,.126)).r;
    float crown=smoothstep(.16,.99,(normal*mat3(viewMatrix)).y);
    outgoingLight*=.795+.22*wrinkle+.21*fleck.g;
    outgoingLight+=vec3(.03,.036,.052)*(.3+.7*crown);
-   outgoingLight+=vec3(.38,.43,.51)*smoothstep(.77,.98,fleck.r)*crown;
+   float seam=abs(fract(clothPos.y*10.+.29*wrinkle)-.5);
+   float weaveLine=smoothstep(.445,.496,seam)*(1.-smoothstep(.002,.013,fwidth(clothPos.y)));
+   outgoingLight*=1.-.16*weaveLine;
+   float snow=smoothstep(.78-.37*frostLoad,.96-.19*frostLoad,fleck.r*.67+wrinkle*.33)*crown;
+   outgoingLight=mix(outgoingLight,vec3(.59,.74,.9)*(.26+dot(outgoingLight,vec3(.5))),snow*.86);
    #include <opaque_fragment>
   `)
  }
@@ -1857,6 +1901,7 @@ function makeMusher(){
  function pose(dt,driver,jolt){
   rider.visible=!driver
   if(mode!=='running')dt=0
+  frostLoad.value+=(storm.value*(1-T.MathUtils.smoothstep(v,.5,8))-frostLoad.value)*(1-Math.exp(-dt*(v>2?.47:.055)))
   const followRate=k=>1-Math.exp(-dt*k)
   const smooth=T.MathUtils.smoothstep
   const brake=keys.ArrowDown||brakeTap>0
@@ -2562,8 +2607,8 @@ function frame(now){
  // A brief stall is repaid gradually. advance() still probes every 16 ms.
  const elapsed=Math.max(0,(now-last)/1000);last=now
  const live=mode==='running'&&elapsed<.5
- const cameraDt=live?Math.min(.125,elapsed+Math.min(frameDebt,elapsed*.22)):Math.min(elapsed,.08)
- frameDebt=live?clamp(frameDebt+elapsed-cameraDt,0,.15):0
+ const cameraDt=live?Math.min(.18,elapsed+Math.min(frameDebt,elapsed*.31)):Math.min(elapsed,.08)
+ frameDebt=live?clamp(frameDebt+elapsed-cameraDt,0,.29):0
  const dt=mode==='paused'?0:cameraDt
  if(mode==='running'){
  time+=dt
@@ -2821,7 +2866,7 @@ function frame(now){
  // instead of feeding instantaneous angular and harness motion into it.
  const rhythm=pace+(abs(motion)-pace)*(.78*T.MathUtils.smoothstep(abs(motion),1.1,4))
  const beat=Math.min(rhythm/(1.38-.41*walking+.16*extension),1.72+rhythm*(.089-.014*extension))
- const rate=beat*dog.shape[3]*(1+.065*buried+.063*dog.effort+.042*dog.bracing+.029*sin(clock*(1.27+.087*i)+i*.93))
+ const rate=beat*dog.shape[3]*(1+.065*buried+.063*dog.effort+.042*dog.bracing+.015*sin(clock*(1.27+.087*i)+i*.93))
  dog.steps+=stepDt*2*PI*rate*(reversing?-1:1)
  const p=dog.steps
  const relaxed=1-stride,rest=sin(clock*(1.55+.083*i)+i)
@@ -3114,15 +3159,22 @@ function frame(now){
  const aimX=x+leadDistance*sin(aimYaw)+.27*pan*cos(camA),aimD=s+leadDistance*cos(aimYaw)-.27*pan*sin(camA)
  const eyeLevel=cameraGround(eyeD,eyeX)+3.31+.22*movingView
  const horizon=cameraGround(aimD,aimX)+(camera.aspect<.85?.62:.34)
- if(!chaseRig||reduceMotion||abs(chaseRig.eye-eyeLevel)>2.8)chaseRig={eye:eyeLevel,look:horizon,pan:0}
+ if(!chaseRig||reduceMotion||abs(chaseRig.eye-eyeLevel)>2.8)chaseRig={eye:eyeLevel,look:horizon,pan:0,speed:v,surge:0,roll:0,heave:0}
  // Filter vertical vibration relative to the sled. Do not lag its
  // forward position (which would change distance under acceleration).
  const rise=clamp(suspension.rise,-3,3)
+ // Follow acceleration and the broad runner load with a damped camera mount.
+ const rig=chaseRig
+ const acceleration=dt?clamp((v-rig.speed)/dt,-6,6):0
+ rig.speed=v
+ rig.surge+=(acceleration*.021*movingView-rig.surge)*(1-Math.exp(-dt*3.6))
+ rig.roll+=(-clamp(.032*lean+.013*driftYaw,-.05,.05)*movingView-rig.roll)*(1-Math.exp(-dt*4.2))
+ rig.heave+=((.035*vibration-.039*landing)*movingView-rig.heave)*(1-Math.exp(-dt*8))
  chaseRig.eye+=(eyeLevel+.086*rise-chaseRig.eye)*(1-Math.exp(-dt*11))
  chaseRig.look+=(horizon+.07*rise-chaseRig.look)*(1-Math.exp(-dt*13))
  chaseRig.pan+=(anticipation*.39-chaseRig.pan)*(1-Math.exp(-dt*4.6))
- camera.position.set(eyeX-chaseRig.pan*cos(camA),chaseRig.eye,-eyeD-chaseRig.pan*sin(camA))
- camera.lookAt(aimX,chaseRig.look,-aimD)
+ camera.position.set(eyeX-rig.pan*cos(camA)-rig.surge*sin(camA),rig.eye+rig.heave,-eyeD-rig.pan*sin(camA)+rig.surge*cos(camA))
+ camera.lookAt(aimX,rig.look+.34*rig.surge,-aimD)
  camera.rotateZ(viewRoll)
  if(teamView){
   const front=trail.at(-1),yaw=heading+.37*angleGap(follow(1.1).a,heading)
@@ -3131,12 +3183,11 @@ function frame(now){
   camera.lookAt(front.x,groundAt(front.d,front.x)+.65,-front.d)
  }
  if(driverView){
-  camera.position.copy(sled.localToWorld(new T.Vector3(.035*lean,1.51+.012*vibration-.035*landing,1.13)))
+  camera.position.copy(sled.localToWorld(new T.Vector3(.035*lean,1.51+rig.heave-.21*rig.surge,1.13+rig.surge*.38)))
   camera.lookAt(x+6*sin(viewYaw),cameraGround(s+6*cos(viewYaw),x+6*sin(viewYaw))+.58,-6*cos(viewYaw)-s)
-  camera.rotateZ(viewRoll-.022*lean)
+  camera.rotateZ(viewRoll+.66*rig.roll)
  }else if(!teamView&&!reduceMotion){
-  camera.position.y+=.017*vibration
-  camera.rotateZ(-.019*lean-.045*rollRisk*Math.sign(lean)+impactKick*.023*sin(time*34))
+  camera.rotateZ(rig.roll-.045*rollRisk*Math.sign(lean)+impactKick*.023*sin(time*34))
  }
  if(autoPan&&framing){orbit.yaw+=cameraDt*.24;updateCameraButtons()}
  let sightTarget
@@ -3214,13 +3265,20 @@ function frame(now){
   if(mode==='running'){
    // A gust or a passing sled dislodges a clump from a loaded bough.
    for(const tree of trunks){
-    if(!tree.h||abs(tree.X-x)>16||abs(tree.D-s)>16)continue
+    if(!tree.h||tree.birch||abs(tree.X-x)>16||abs(tree.D-s)>16)continue
     const near=Math.hypot(tree.X-x,tree.D-s)<4.7
     const now=weatherTime.value
-    if(now<(tree.release||0)||rand()>dt*(near?.93:.037+.14*gust.value))continue
-    tree.release=now+8+rand()*9
-    const offset=.13*tree.w
-    scatterPowder(tree.X+offset*cos(tree.a),tree.Y+tree.h*(.32+.26*rand()),-tree.D+offset*sin(tree.a),.37,38,.68)
+    if(tree.shed&&now>=tree.shed.at){
+     const {X,Y,Z,at}=tree.shed
+     if(now-at<.35)scatterPowder(X,Y,Z,.25,23,.43)
+     tree.shed=null
+    }
+    if(now<(tree.release||0)||rand()>dt*(near?.71:.021+.065*gust.value))continue
+    tree.release=now+9+rand()*11
+    const offset=.16*tree.w,angle=tree.a+rand()*6.28
+    const X=tree.X+offset*cos(angle),Y=tree.Y+tree.h*(.44+.17*rand()),Z=-tree.D+offset*sin(angle)
+    scatterPowder(X,Y,Z,.18,41,.36)
+    tree.shed={X:X+.15*gust.value,Y:Y-.74,Z,at:now+.39}
    }
   }
   for(let n=0;n<spray.length;n+=3){

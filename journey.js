@@ -352,7 +352,10 @@ function wildlifePathClear(moose,X,D,a,sign){
  return true
 }
 function clearing(moose,forward){
- // Search a clear strip across the line of travel before placing an animal.
+ // Bound all 22 sites once. Reuse this shortlist for both directions
+ // at each range while retaining the full trunk and rock radii.
+ const mid=forward+18.5,mx=x+mid*sin(heading),md=s+mid*cos(heading)
+ const candidates=trunks.filter(t=>abs(t.X-mx)<40+2*t.r&&abs(t.D-md)<40+2*t.r)
  for(let k=0;k<22;k++){
   const sign=(k+encounterNumber)%2?-1:1
   const a=heading+(sign<0?PI:0)
@@ -361,7 +364,7 @@ function clearing(moose,forward){
   const along=moose?-8:0
   const px=X+along*cos(a),pd=D-along*sin(a)
   if(yardDistance(px,pd)<59||lakeMargin(px,pd)<1.12)continue
-  if(trunks.some(t=>{
+  if(candidates.some(t=>{
    const dx=t.X-px,dd=t.D-pd
    return abs(dx*sin(a)+dd*cos(a))<t.r+1.7&&abs(dx*cos(a)-dd*sin(a))<(moose?6:8)+t.r
   }))continue
