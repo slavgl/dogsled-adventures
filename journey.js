@@ -34,7 +34,7 @@ snapBtn.onclick=()=>{
  viewport.toBlob(blob=>{
   if(!blob)return
   const a=document.createElement('a')
-  a.href=URL.createObjectURL(blob);a.download='Echo-Lake-'+skyMode+'-'+Date.now()+'.jpg'
+  a.href=URL.createObjectURL(blob);a.download='Long-Lake-'+skyMode+'-'+Date.now()+'.jpg'
   document.body.append(a);a.click();a.remove()
   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
   snapBtn.textContent='Photo taken ✓'
@@ -1486,7 +1486,7 @@ function makeValley(){
    if(!panel.hidden)drawMap()
    $('#cue').textContent=retreat>0?'Backing up · Hold Haw or Gee':time-treeStop<2?'Hold Haw or Gee to walk around':time<expires&&feedback?feedback:stopped?'Hike to go · Haw or Gee to turn':''
   }
-  if(region)region.textContent='Echo Lake · '+regionName()
+  if(region)region.textContent='Long Lake · '+regionName()
   routeLabel.textContent='Distance'
   $('#meters').textContent=mileage>=1000?(mileage/1000).toFixed(2)+' km':Math.floor(mileage)+' m'
  }

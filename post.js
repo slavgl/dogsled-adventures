@@ -1,4 +1,4 @@
-// Echo Lake. Places, letter bag, and story all share the same open-world coordinates.
+// Long Lake. Places, letter bag, and story all share the same open-world coordinates.
 const winterPost=(()=>{
  const towns=settlements,stock=0x54332c,snow=0xf1f3ff
  const pole=new T.CylinderGeometry(.5,.5,1,9)
@@ -1024,9 +1024,9 @@ const winterPost=(()=>{
    document.body.classList.add('inPost')
   }
   box.hidden=false;box.setAttribute('aria-label',title)
-  box.innerHTML='<div id="postCard"><div class="band">Echo Lake · Winter Post <span>'+(step<5?'0'+(step+1)+' / 05':'Afterword')+'</span></div><div class="sheet"><h2>'+title+'</h2>'+body+'</div></div>'
+  box.innerHTML='<div id="postCard"><div class="band">Long Lake · Winter Post <span>'+(step<5?'0'+(step+1)+' / 05':'Afterword')+'</span></div><div class="sheet"><h2>'+title+'</h2>'+body+'</div></div>'
   const sheet=box.querySelector('.sheet')
-  if(step<5&&title!=='Echo Lake'){
+  if(step<5&&title!=='Long Lake'){
    const stamps=document.createElement('div')
    stamps.className='stamps'
    stamps.innerHTML=Array.from({length:5},(_,i)=>'<b class="'+(i<step+Number(title.startsWith('Delivered'))?'done':'')+'"></b>').join('')
@@ -1072,7 +1072,7 @@ const winterPost=(()=>{
     [['Resume the crossing',()=>launchPost(true)],['Start again from '+towns[origin()].name,launchPost],['Back',close]])
   }
   if(step===5)return show('The winter post',person(0)+'<p>“You can stay for tea. But if you’re heading out, there’s a parcel on the bench.”</p><div class="note">Five lights lit · '+rounds+' extra deliveries</div>',
-    [['Continue the errands',()=>dispatch(true)],['Replay The Fifth Light',()=>show('Start a new story?','<p>This will replace your completed route and errand count on this device.</p>',[['Keep progress',intro],['Start again',()=>{step=rounds=cleared=0;west=true;save();$('#newStory').hidden=true;go.textContent='New Game';hint.textContent='Carry the winter post across Echo Lake.';intro()}]])],['Back',close]])
+    [['Continue the errands',()=>dispatch(true)],['Replay The Fifth Light',()=>show('Start a new story?','<p>This will replace your completed route and errand count on this device.</p>',[['Keep progress',intro],['Start again',()=>{step=rounds=cleared=0;west=true;save();$('#newStory').hidden=true;go.textContent='New Game';hint.textContent='Carry the winter post across Long Lake.';intro()}]])],['Back',close]])
   if(step)return dispatch(true)
   show('The Fifth Light',person(0)+
    '<p>“My husband used to steer the last ferry home by five lights. One in each village. The ferry’s gone now, and last night I counted just four.”</p>'+
@@ -1111,7 +1111,7 @@ const winterPost=(()=>{
  function atlas(back){
   const t=target(),inRun=active&&!dialog&&mode==='running'
   const from=inRun?{X:x,D:s}:towns[origin()]
-  show('Echo Lake', '<canvas width="600" height="568" aria-label="Postal chart of Echo Lake"></canvas><p class="note">Enter each numbered circle in order, then deliver to '+t.name+'. Gold marks your next stop. The red arrow is your team.</p>',[[inRun?'Back to the sled':'Back to the letter',back]])
+  show('Long Lake', '<canvas width="600" height="568" aria-label="Postal chart of Long Lake"></canvas><p class="note">Enter each numbered circle in order, then deliver to '+t.name+'. Gold marks your next stop. The red arrow is your team.</p>',[[inRun?'Back to the sled':'Back to the letter',back]])
   const c=box.querySelector('canvas').getContext('2d')
   c.scale(2,2)
   const scale=Math.min(.106,125/Math.max(1,abs(from.X-307.2)),109/Math.max(1,abs(from.D-1020)))
@@ -1248,7 +1248,7 @@ const winterPost=(()=>{
   keyboard(e)
  }
  go.textContent=stored?'Resume':'New Game'
- hint.innerHTML=checkpoint?'Your team is waiting on the road to '+target().name+'.':step===5?'Five lights are burning. The post is open.':step?'Your next parcel is waiting in '+towns[origin()].name+'.':'Five villages. One lamp gone dark.<br>Carry the winter post across Echo Lake.'
+ hint.innerHTML=checkpoint?'Your team is waiting on the road to '+target().name+'.':step===5?'Five lights are burning. The post is open.':step?'Your next parcel is waiting in '+towns[origin()].name+'.':'Five villages. One lamp gone dark.<br>Carry the winter post across Long Lake.'
 
  function update(dt){
   packet.visible=active&&!ceremony
@@ -1282,8 +1282,8 @@ const winterPost=(()=>{
   }
   hud.hidden=!active||framing||mode!=='running'||dialog
   let nearby=towns.findIndex(t=>distance(t)<20)
-  if(nearby>=0)region.textContent='Echo Lake · '+towns[nearby].name
-  else if(active&&region.textContent.endsWith('Free roam'))region.textContent='Echo Lake · Winter post'
+  if(nearby>=0)region.textContent='Long Lake · '+towns[nearby].name
+  else if(active&&region.textContent.endsWith('Free roam'))region.textContent='Long Lake · Winter post'
   if(hud.hidden)showGate(null)
   if(!active)return
   if(mode==='running'&&!dialog&&time-lastSave>9)saveTrip()
