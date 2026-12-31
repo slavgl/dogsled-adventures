@@ -46,7 +46,7 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
  const pole=new T.CylinderGeometry(.5,.5,1,12)
  const cabin={X:0,D:homeD,root:group(scene,0,0,-homeD),color:paint,smoke:[],glows:[]}
  // The gable faces south. Leave the centre of the yard open to Pinewood.
- izba(cabin,0,0,5.58,8.28,-.31)
+ izba(cabin,0,0,fireweedSite.u,fireweedSite.d,fireweedSite.yaw)
  const exterior=cabin.root.children[0]
  const solid=group(root),lights=[],posts=[]
  function join(g){finishScenery(g);for(const m of g.children)if(m.material===enamelPaint)m.material=oldPaint}
@@ -92,7 +92,7 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
  for(const q of [-1,1]){
   const X=q*6.8,Z=-2.9
   part(solid,wood,X,1.71,Z,.17,3.6,.17,pole)
-  part(solid,snow,X,3.55,Z,.29,.14,.29,ball)
+  part(solid,snow,X,3.55,Z,.29,.14,.29,snowLip(6))
   block(X,homeD-Z,1.27)
  }
  // Six individually painted, snow-capped dog houses and bowls.
@@ -188,7 +188,7 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
   for(let i=0;i<6;i++){
    const [X,Z]=edge(i)
    part(solid,wood,X,.55,Z,.16,1.17,.16,pole)
-   part(solid,snow,X,1.13,Z,.261,.155,.273,ball)
+   part(solid,snow,X,1.13,Z,.243,.103+.023*cos(i*4),.262,snowLip(i+side))
    if(i===0)lantern(solid,X,1.36,Z)
    const [px,pz]=edge(i+1)
    for(const y of [.41,.88,.965])beam(solid,y>.9?snow:cedar,[X,y,Z],[px,y,pz],y>.9?.096:.121)
@@ -201,7 +201,6 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
   const z=4.5+terrainRandom(i,q,421)*11
   const x=q*(3.6+terrainRandom(i,q,883)*5.8+Math.max(0,8-z)*1.03)
   const scale=.51+terrainRandom(i,q,32)*1.68
-  part(solid,0xdde6f1,x,-.04,z,scale*1.58,.25+.29*scale,scale,ball)
   if(i%3===0)shrubList.push([x,z,.5+scale*.62])
  }
  for(const [i,[x,z,h]] of shrubList.entries()){

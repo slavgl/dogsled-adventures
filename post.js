@@ -134,7 +134,7 @@ const winterPost=(()=>{
   }
   for(const q of [-1,1]){
    for(let j=0;j<3;j++)log(q*(.74+j*1.04),4.62-j*.82,0,6.19,j,true,.24)
-   for(let i=0;i<5;i++)b(snow,q*3.03,-.09,i-2,1.36,.55+.25*sin(i*3.6+k),1.7,ball)
+
   }
   gable(h,3.98,7.05,6.23)
   for(const side of [-1,1]){
@@ -216,7 +216,7 @@ const winterPost=(()=>{
   b(brass,.34,1.31,2.805,.095,.095,.07,ball)
   b(0x76574a,1.31,4.8,-1,.56,2.06,.58)
   b(snow,1.31,5.83,-1,.76,.16,.73)
-  for(let j=0;j<5;j++)b(snow,(j-2)*1.3,-.09,-2.46,2.3,.72,1.48,ball)
+
   // A covered stoop, turned posts and the carved linen trim on the eaves.
   if(k%2===0){
    b(stock,0,.12,3.51,2.38,.27,1.97)
@@ -234,27 +234,24 @@ const winterPost=(()=>{
     b(0xffe8be,q*(.33+.345*j),4.94-.274*j,3.21,.063,.24,.065)
     b(paint,q*1.78+.188*(j-4),2.67,2.69,.125,.127,.091).rotation.z=.785
    }
-   if(k%2)for(let j=0;j<6;j++){
-    const z=j*.78-2
-    b(snow,q*3.32,2.81,z,.55+.24*sin(j*4),.34,.97,ball)
-   }
+
   }
   for(let j=0;j<4;j++)for(let l=0;l<5-j;l++){
    b(j%2?0x945832:stock,-2.48+.26*l+.13*j,.11+.198*j,2.96,.244,.84,.244,pole).rotation.x=PI/2
    b(0xcf985e,-2.48+.26*l+.13*j,.11+.198*j,3.394,.201,.025,.201,pole).rotation.x=PI/2
   }
-  b(snow,-1.94,.87,3,1.03,.24,1.01,ball)
+  b(snow,-1.94,.87,3,1.03,.24,1.01,snowLip(2))
   for(const q of [-1,1]){
    b(snow,q*1.77,4.21,0,4.64,.255,6.42).rotation.z=-q*.67
-   b(snow,q*1.77,4.22,3.192,4.68,.33,.28,ball).rotation.z=-q*.67
-   for(let i=0;i<8;i++)b(snow,q*3.53,2.76,i*.8-2.8,.37,.22+.095*sin(i*5+k),1.2,ball)
+   b(snow,q*1.77,4.22,3.192,4.68,.33,.28,snowLip(5)).rotation.z=-q*.67
+   b(snow,q*3.53,2.79,0,.41,.23+.034*sin(k),6.41,snowLip(k+q))
   }
-  b(snow,0,5.56,0,.69,.39,6.5,ball)
+  b(snow,0,5.56,0,.69,.39,6.5,snowLip(0))
   // Worn tread edges and a patch of snow left at either end.
   const front=k%2?3.556:4.796
   b(0x986b48,0,k%2?.117:.145,front,1.71,.029,.032)
   for(const side of [-1,1]){
-   b(snow,.755*side,k%2?.123:.155,front-.145,.35,.087,.3,ball)
+   b(snow,.755*side,k%2?.123:.155,front-.145,.35,.087,.3,snowLip(5))
    for(let i=0;i<3;i++){
     const y=.64+i*.65
     b(0x251d19,side*.52,y,2.785,.029,.029,.018,ball)
@@ -620,7 +617,7 @@ const winterPost=(()=>{
    part(mail,0xb83824,0,1.32,0,.97,.86,.51,pack)
    part(mail,stock,0,1.46,.256,.61,.09,.049)
    part(mail,ivory,0,1.18,.265,.33,.22,.044)
-   part(mail,snow,0,1.75,0,1.1,.21,.69,ball);finishScenery(mail)
+   part(mail,snow,0,1.75,0,1.1,.21,.69,snowLip(3));finishScenery(mail)
   }else if(id===1){
    const o=house(-133,30)
    obstacle(o,3.4)
@@ -709,7 +706,7 @@ const winterPost=(()=>{
     if(wayDistance(t.X+U,t.D+D)<4.6)break
     const y=surfaceHeight(t.X+U,t.D+D)
     part(fence,stock,U,y+.53,-D,.17,1.13,.17)
-    part(fence,snow,U,y+1.13,-D,.28,.17,.28,ball)
+    part(fence,snow,U,y+1.13,-D,.268,.119,.259,snowLip(U))
     block(t.X+U,t.D+D,.92)
     if(j){
      const [x,h,z]=posts.at(-1)
@@ -728,7 +725,7 @@ const winterPost=(()=>{
    const D=t.D-porch.position.z-side*3.65*sin(span.a)
    block(X,D,.84)
    part(porch,stock,side*3.65,2.05,0,.125,4.18,.125,pole)
-   part(porch,snow,side*3.65,4.19,0,.21,.14,.21,ball)
+   part(porch,snow,side*3.65,4.19,0,.21,.14,.21,snowLip(7))
    const g=group(porch,side*3.65,2.54,0)
    part(g,brass,0,0,.12,.39,.058,.42)
    lit(g,0,.27,.12,.294,.53,.306)
@@ -749,7 +746,7 @@ const winterPost=(()=>{
    const x=2.12+k%3*.54,y=k>2?.63:.23
    part(porch,k%2?bronze:t.color,x,y,0,.51,.44,.69)
    for(const j of [-1,1])part(porch,stock,x+j*.16,y,0,.031,.453,.7)
-   if(k!==0)part(porch,snow,x,y+.224,0,.58,.103,.75,ball)
+   if(k!==0)part(porch,snow,x,y+.224,0,.58,.103,.75,snowLip(4))
   }
   block(t.X+porch.position.x+2.66*cos(span.a),t.D-porch.position.z-2.66*sin(span.a),1.17)
   finishScenery(porch)
@@ -757,18 +754,8 @@ const winterPost=(()=>{
  }
  function buildTown(t,id){
   t.root=group(scene,t.X,0,-t.D);t.smoke=[];t.glows=[]
-  const sites=[
-   [[-73,16],[78,19],[124,22],[-113,19],[95,29],[-60,31]],
-   [[22,17],[112,21],[-123,17],[-53,20],[37,28],[145,29]],
-   [[-14,16],[-84,23],[-133,18],[-43,25],[178,28],[5,31]],
-   [[-18,15],[54,19],[103,16],[174,19],[4,30],[75,32]],
-   [[-69,15],[6,20],[79,19],[-104,22],[-46,29],[44,31]]
-  ][id]
-  t.sites=sites.map(([deg,r],k)=>{
-   const a=deg*PI/180,u=r*sin(a),d=r*cos(a)
-   izba(t,id,k,u,d,-a+.095*sin(k*5+id))
-   return {u,d,a}
-  })
+  t.sites=villageSites[id]
+  for(const [k,{u,d,yaw}] of t.sites.entries())izba(t,id,k,u,d,yaw)
   district(t,id)
   const a=[-90,-50,-50,54,-49][id]*PI/180
   const u=7.8*sin(a),d=7.8*cos(a)

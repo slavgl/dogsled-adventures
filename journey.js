@@ -924,7 +924,7 @@ for(const [d,r,label] of [[29,4.1,ridgeRun?'EAGLE PASS':lakeRun?'ICE LAKE':'OTTE
  post.rotation.y=-Math.sign(r)*.49
  part(post,trim,0,.79,0,.155,2,.145)
  part(post,cedar,0,1.52,0,1.96,.55,.134)
- part(post,snowWhite,0,1.81,0,2,.11,.25,ball)
+ part(post,snowWhite,0,1.81,0,2,.11,.25,snowLip(6))
  const lettering=texture(512,(c,n)=>{
   c.fillStyle='#512f26';c.fillRect(0,0,n,n)
   c.lineWidth=6;c.strokeStyle='#bb9164';c.strokeRect(9,20,494,472)
@@ -945,7 +945,7 @@ for(const f of junctions){
   post.rotation.y=-dir*.42
   part(post,trim,0,.92,0,.13,2.12,.13)
   part(post,cedar,0,1.62,0,2.75,.86,.18)
-  part(post,cap,0,2.07,0,2.86,.14,.26,ball)
+  part(post,cap,0,2.07,0,2.86,.14,.26,snowLip(2))
   const map=texture(512,(c,n)=>{
    c.fillStyle='#392c25';c.fillRect(0,0,n,n)
    c.strokeStyle='#dcac70';c.lineWidth=6;c.strokeRect(6,13,500,486)
@@ -970,7 +970,7 @@ for(const f of junctions){
    for(let k=0;k<6;k++){
     const w=.75+.65*cos(k*1.83)**2
     part(island,0x555567,sin(k*2),-.12,k*.56-1.4,w*1.4,w*.96,w,ball).rotation.z=.36*sin(k)
-    part(island,snowWhite,sin(k*2),w*.26,k*.56-1.4,w*1.28,.42,w,ball).rotation.z=.29*sin(k)
+    part(island,snowWhite,sin(k*2),w*.26,k*.56-1.4,w*1.28,.42,w,snowLip(k)).rotation.z=.29*sin(k)
    }
    finishScenery(island)
   }
@@ -982,7 +982,7 @@ for(let d=425;!lakeRun&&d<455;d+=3){
  const fence=roadside(d,a-path(d))
  const rise=surfaceHeight(b,d+3)-fence.position.y
  part(fence,cedar,0,.48,0,.138,1.41,.138)
- part(fence,cap,0,1.19,0,.19,.08,.19,ball)
+ part(fence,cap,0,1.19,0,.19,.08,.19,snowLip(3))
  for(const y of [.42,.93])beam(fence,cedar,[0,y,0],[b-a,y+rise,-3],.081,.113)
  beam(fence,cap,[0,1,0],[b-a,1+rise,-3],.065,.144)
  finishScenery(fence)
@@ -1007,7 +1007,7 @@ for(const d of routeID==='mail'?[425,431,450,456]:[]){
    const pitch=.28*sin(a*.72)
    const stone=part(ledge,i%2?0x626579:0x707587,xx,yy-.06,z,w*1.18,w*.96,w*1.25,stones)
    stone.rotation.set(.17*cos(a),a,pitch)
-   part(ledge,snowWhite,xx,yy+w*.29,z,w*1.18,w*.44,w*1.41,ball).rotation.z=pitch
+   part(ledge,snowWhite,xx,yy+w*.29,z,w*1.18,w*.44,w*1.41,snowLip(xx)).rotation.z=pitch
   }
   finishScenery(ledge)
  }
@@ -1099,9 +1099,9 @@ if(lakeRun){
   for(let j=0;j<11;j++){
    const w=1.4+1.6*sin(j+d)**2,X=sin(j*1.9)*2.74,Z=cos(j*2.7)*3
    part(island,0x354862,X,-.1,Z,w*1.3,w,w,stones).rotation.y=j
-   part(island,snowWhite,X,w*.33,Z,w*1.44,.64,w*1.22,ball)
+   part(island,snowWhite,X,w*.33,Z,w*1.44,.64,w*1.22,snowLip(j+d))
   }
-  part(island,cap,0,.33,0,7.7,1.32,7.2,ball)
+  part(island,cap,0,.33,0,7.7,1.32,7.2,snowLip(d))
   if(d===54){
    for(let j=0;j<6;j++){
     const radius=1.42-.109*j
@@ -1306,7 +1306,7 @@ if(lakeRun){
   const a=PI*j/24,X=8.95*cos(a),y=9.8*sin(a)
   const size=2.4+.65*cos(j*2.4)+1.57*cos(a)**4
   part(arch,j%3?0x83c6dd:0xafddec,X,y,.28*sin(j),size,3.34,3.73,stones).rotation.z=a
-  part(arch,cap,X,y+.35*size,0,size*1.18,.91,3.44,ball)
+  part(arch,cap,X,y+.35*size,0,size*1.18,.91,3.44,snowLip(X))
   if(j>5&&j<19){
    const h=1.16+.71*sin(7*j)
    part(arch,0xbce8fa,X,y-.97-h*.32,1,.46,h,.49,cone).rotation.x=PI

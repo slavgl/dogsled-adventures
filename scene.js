@@ -854,6 +854,30 @@ function mountainRange(layer){
 }
 for(let i=0;i<3;i++)mountainRange(i)
 const cube=new T.BoxGeometry(),ball=new T.SphereGeometry(.5,12,8),cone=new T.ConeGeometry(.5,1,8),mats={}
+// A shallow, wind-softened overhang for snow resting on solid props.
+// Flat contact underside, rolled rim, broken crest. Reuse indexed variants.
+const powderCaps=Array.from({length:8},(_,variant)=>{
+ const g=new T.SphereGeometry(.5,16,10),p=g.attributes.position
+ const round=n=>Math.sign(n)*Math.pow(abs(n)*2,.62)*.5
+ for(let i=0;i<p.count;i++){
+  const x=round(p.getX(i)),z=round(p.getZ(i)),y=p.getY(i)
+  const wave=.062*sin(10*z+variant*4)+.034*cos(13*x+7*z+variant)
+  p.setXYZ(i,x*(1+wave)+.067*y,y<0?.51*y:y*(.96+wave*2-.29*x)+wave*.32,z*(1+wave*.68))
+ }
+ g.computeVertexNormals()
+ // The sphere's UV seam duplicates the first meridian and both poles.
+ const n=g.attributes.normal
+ for(let row=0;row<=10;row++){
+  const a=row*17,v=new T.Vector3().fromBufferAttribute(n,a)
+  v.add(new T.Vector3().fromBufferAttribute(n,a+16)).normalize()
+  for(let j=0;j<=16;j++){
+   if(row===0||row===10)n.setXYZ(a+j,0,row?-1:1,0)
+   else if(j===0||j===16)n.setXYZ(a+j,v.x,v.y,v.z)
+  }
+ }
+ return g
+})
+function snowLip(seed){return powderCaps[Math.floor(abs(seed)*13)%8]}
 function group(parent,x=0,y=0,z=0){let o=new T.Group();parent.add(o);o.position.set(x,y,z);return o}
 function part(p,color,x,y,z,w,h,d,geo=cube){
  let o=new T.Mesh(geo,mats[color]??=new T.MeshLambertMaterial({color,flatShading:false}))
@@ -1193,6 +1217,53 @@ const settlements=[
  {name:'Springs',X:1382.4,D:1290,person:'Galina',trade:'Glassworker',color:0xb26724},
  {name:'Bell Hill',X:0,D:2040,person:'Misha',trade:'Bell keeper',color:0x68466b}
 ]
+// Local building coordinates also shape the wind-packed aprons in the
+// height field. Keep the doorway and the sled's line of travel clear.
+function cabinSite(u,d,yaw,k,a,id){
+ return {u,d,yaw,a,c:cos(yaw),s:sin(yaw),w:k ? .83+.125*cos(id+4*k) : 1.16,l:k ? .91 : 1.06}
+}
+const villageSites=[
+   [[-73,16],[78,19],[124,22],[-113,19],[95,29],[-60,31]],
+   [[22,17],[112,21],[-123,17],[-53,20],[37,28],[145,29]],
+   [[-14,16],[-84,23],[-133,18],[-43,25],[178,28],[5,31]],
+   [[-18,15],[54,19],[103,16],[174,19],[4,30],[75,32]],
+   [[-69,15],[6,20],[79,19],[-104,22],[-46,29],[44,31]]
+  ].map((row,id)=>row.map(([deg,r],k)=>{
+ const a=deg*PI/180
+ return cabinSite(r*sin(a),r*cos(a),-a+.095*sin(k*5+id),k,a,id)
+}))
+const fireweedSite=cabinSite(5.58,8.28,-.31,0,0,0)
+const homeSites=[fireweedSite]
+function settledSnow(X,D){
+ const smooth=T.MathUtils.smoothstep
+ let depth=0,sites,dx=X,dd=D-homeD
+ if(abs(dx)<20&&abs(dd)<24){
+  sites=homeSites
+  // Scalloped ribbons of windblown powder taper away from the gate.
+  const z=-dd,r=abs(X),bend=sin(.79*X+.46*z)+.43*sin(1.52*z-.43*X)
+  const bank=z-8.62+.31*(r-2.48)+.36*bend
+  const side=r-6.36-.85*bend-.2*(z-9)
+  const ridge=(1-smooth(abs(bank),0,bank>0?3.6:1.64))*smooth(r,2.15,5.1)
+  const curl=(1-smooth(abs(side),0,3.15))*smooth(z,6,11)*(1-smooth(z,13,19))
+  depth=(.32+.094*sin(X*1.36)+.067*bend)*Math.hypot(ridge*.78,curl*.92)*(1-smooth(r,10,15))
+ }else{
+  for(let i=0;i<settlements.length;i++){
+   dx=X-settlements[i].X;dd=D-settlements[i].D
+   if(abs(dx)<40&&abs(dd)<40){sites=villageSites[i];break}
+  }
+ }
+ if(sites)for(const h of sites){
+  const x=dx-h.u,d=dd-h.d
+  if(abs(x)>8||abs(d)>8)continue
+  const u=abs(x*h.c+d*h.s)-2.91*h.w,z=x*h.s-d*h.c
+  const v=abs(z)-2.4*h.l
+  const edge=Math.max(u,v)+.18*sin(1.71*x+.74*d)+.1*cos(2.4*d)
+  const shoulder=smooth(edge,-1.33,.18)*(1-smooth(edge,.18,2.14+.38*cos(x+d)))
+  const entry=1-smooth(z,.76,2.2)*(1-smooth(u,-1.44,-.2))
+  depth=Math.max(depth,shoulder*entry*(.32+.08*sin(x+.9*d)+.064*cos(1.6*d-.43*x)))
+ }
+ return depth
+}
 // Curves are sampled once, in metres. The same segments drive the clearings,
 // route markers, postal chart and steering hints. No steering is applied here.
 const winterWays=[],wayGrid=new Map()
@@ -1395,7 +1466,7 @@ function landHeight(X,D,margin,flow=drainage(X,D)){
   windRelief=loose*smooth(margin,1,1.21)*(.32*smooth(yard,9,35)+.68*smooth(yard,35,74))
    *(.135*swell*(.32+shelf)+.053*curl*(.32+drift))
  }
- const dry=ground+windRelief+(.22+.08*drift+(D>6700?7:0)-ground)*(1-smooth(yard,37,83))
+ const dry=ground+windRelief+(yard<40?settledSnow(X,D):0)+(.22+.08*drift+(D>6700?7:0)-ground)*(1-smooth(yard,37,83))
  const transition=.108+Math.min(1.35,Math.max(0,dry-iceLevel)*.045)*(1-smooth(lane,5,16))
  return iceLevel+(dry-iceLevel)*smooth(margin,1,1+transition)
 }
@@ -3536,9 +3607,7 @@ part(hut,trim,0,.112,5.91,3.04,.224,.87)
 part(hut,cap,0,.245,5.94,3.08,.058,.92)
 part(hut,trim,0,.052,6.62,3.16,.116,.66)
 part(hut,cap,0,.126,6.62,3.21,.047,.67)
-for(let side of [-1,1])for(let j=0;j<6;j++){
- part(hut,cap,side*(1.8+j*.58),.044,5.77+.22*cos(j),1.68,.36+.24*sin(j)**2,1.1,ball)
-}
+for(const side of [-1,1])part(hut,cap,side*3.26,-.038,5.77,4.13,.46,1.46,snowLip(side))
 part(hut,0x634749,3.71,5.21,0,.9,3.3,1.12)
 part(hut,cap,3.71,6.91,0,1.12,.17,1.39)
 const sign=texture(512,(c,n)=>{
