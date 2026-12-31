@@ -746,32 +746,6 @@ function huskyFace(look){
     border+=vec3(.04,.044,.056)*edge*exp(-470.*(roll-.025)*(roll-.025));
     outgoingLight*=1.-.25*exp(-5.*max(0.,d))*edge;
     outgoingLight=mix(outgoingLight,border,1.-smoothstep(line-aa,line+aa,d));
-    if(d<aa){
-     float side=sign(q.x);
-     vec2 iris=vec2(lid.x*side, lid.y+.141*lid.x)-vec2(look.y-.038*side,look.z);
-     float radius=length(iris);
-     float brown=look.w>.5?1.:look.w<-.5?step(0.,side):0.;
-     if(look.w< -1.5)brown=1.-brown;
-     vec3 hue=mix(vec3(.339,.59,.858),vec3(.457,.158,.032),brown);
-     float theta=atan(iris.y,iris.x);
-     float rays=.55*sin(theta*37.+radius*7.)+.45*sin(theta*61.-radius*5.);
-     rays*=1.-smoothstep(.05,.18,aa);
-     vec3 glass=hue*(1.13+.14*rays+.16*sin(radius*31.)-.68*iris.y);
-     glass=mix(glass,mix(vec3(.036,.027,.025),vec3(.012,.01,.015),smoothstep(.78,1.,abs(lid.x))),smoothstep(.458-aa,.542+aa,radius));
-     glass=mix(vec3(.004,.006,.011),glass,smoothstep(.278+.043*brown+.08*coatNight-aa,.303+.043*brown+.08*coatNight+aa,radius));
-     glass*=.26+.74*smoothstep(.01,.294,top-lid.y);
-     glass+=vec3(.089,.103,.124)*exp(-1100.*pow(abs(bottom+.059-lid.y),2.))*edge;
-     glass*=mix(vec3(.62,.75,.93),vec3(1.08,.99,.88),wrap);
-     glass*=1.-.39*coatNight;
-     // A sky reflection over the pupil and a small glint on the cornea.
-     vec2 h=iris-vec2(.122,.092)-eyeWorld.xy*.095;
-     float reflection=smoothstep(.015,.21,iris.y+.23*iris.x*iris.x-.07*eyeWorld.y);
-     glass+=mix(vec3(.051,.075,.107),vec3(.033,.058,.104),coatNight)*reflection*exp(-3.*radius*radius);
-     glass+=vec3(.024,.041,.059)*exp(-24.*dot(h,h));
-     glass+=vec3(1.,.967,.865)*(1.-smoothstep(.067-aa,.091+aa,length(h)))*(.44+.38*exposure-.27*coatNight);
-     glass+=vec3(.22,.27,.33)*exp(-240.*dot(h+vec2(.208,.056),h+vec2(.208,.056)));
-     outgoingLight=mix(outgoingLight,glass,(1.-smoothstep(-aa,aa,d))*(1.-smoothstep(.81,1.,look.x)));
-    }
    }
    #include <opaque_fragment>
   `)
@@ -820,9 +794,100 @@ function huskyEar(ear,side,cap,vary){
  mesh.setIndex(tri);mesh.computeVertexNormals()
  ear.add(new T.Mesh(mesh,hairMaterial))
 }
+// Fit the wet lid margins to the actual face triangles. The blink moves
+// the rims across the corneal dome, keeping the tear line on its surface.
+function fitEyes(head,look,points,indices){
+ const facets=[]
+ for(let k=0;k<indices.length;k+=3){
+  const a=3*indices[k],b=3*indices[k+1],c=3*indices[k+2]
+  if(points[a+2]>-.1||abs(points[a+1]-.054)>.046||abs(points[a]-.071)>.05)continue
+  const dx=points[b]-points[a],dy=points[b+1]-points[a+1]
+  const ex=points[c]-points[a],ey=points[c+1]-points[a+1],det=dx*ey-dy*ex
+  if(abs(det)>1e-10)facets.push({a,b,c,dx,dy,ex,ey,det})
+ }
+ function surface(x,y){
+  let z=0
+  for(const {a,b,c,dx,dy,ex,ey,det} of facets){
+   const u=x-points[a],v=y-points[a+1]
+   const r=(u*ey-v*ex)/det,t=(v*dx-u*dy)/det
+   if(r>=-.00001&&t>=-.00001&&r+t<=1.00001)z=Math.min(z,points[a+2]*(1-r-t)+points[b+2]*r+points[c+2]*t)
+  }
+  return z||-.16
+ }
+ const pos=[],closed=[],uv=[],idx=[],segments=32
+ const rows=[-.15,-.065,0,.125,.25,.375,.5,.625,.75,.875,1,1.09,1.2]
+ for(const side of [-1,1])for(let i=0;i<=segments;i++){
+  const u=2*i/segments-1,x=.071+.026*u,edge=Math.max(0,1-u*u)
+  const bottom=-(.344+.09*u)*edge**.94,top=(.423-.064*u)*edge**.97
+  for(let j=0;j<rows.length;j++){
+   const t=rows[j],k=pos.length/3
+   const lid=clamp01(t),rim=t-lid
+   const margin=abs(rim)>.11?-.002:rim?.0018:.0014
+   for(const target of [pos,closed]){
+    const ordinate=target===pos?bottom+(top-bottom)*lid:-.087*edge
+    const y=.054+.031*(.217*u+ordinate+rim*edge)
+    const z=surface(x,y)-edge*(.0085-.021*ordinate**2+margin)
+    target.push(x*side,y,z)
+   }
+   uv.push(side*u,t,side)
+   if(i&&j)idx.push(k-rows.length-1,k-1,k,k-rows.length-1,k,k-rows.length)
+  }
+ }
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+ geo.setAttribute('shut',new T.Float32BufferAttribute(closed,3))
+ geo.setAttribute('lidUV',new T.Float32BufferAttribute(uv,3))
+ geo.setIndex(idx)
+ const mat=new T.ShaderMaterial({
+  side:T.DoubleSide,uniforms:{look:{value:look},night:polar,key:{value:lightAxis}},
+  vertexShader:`
+   uniform vec4 look;uniform vec3 key;
+   attribute vec3 shut,lidUV;
+   varying vec3 lid,eyeDir,light;
+   void main(){
+    vec3 p=mix(position,shut,look.x);
+    vec4 mv=modelViewMatrix*vec4(p,1.);
+    eyeDir=normalize(-mv.xyz*mat3(modelViewMatrix));
+    light=normalize(key*mat3(modelMatrix));
+    lid=vec3(lidUV.x,(p.y-.054)/.031-.076*lidUV.x*lidUV.z,lidUV.y);
+    gl_Position=projectionMatrix*mv;
+   }`,
+  fragmentShader:`
+   varying vec3 lid,eyeDir,light;
+   uniform vec4 look; uniform float night;
+   void main(){
+    vec3 eye=normalize(eyeDir);
+    vec3 n=normalize(vec3(lid.xy*vec2(.87,1.24),-1.));
+    float upper=1.-smoothstep(.48,1.,lid.z);
+    vec2 iris=(lid.xy-look.yz-.115*eye.xy)*vec2(.94,1.16);
+    float r=length(iris),a=atan(iris.y,iris.x);
+    float aa=clamp(fwidth(r)*.54,.012,.125);
+    float grain=.5*sin(41.*a+11.*r)+.3*sin(67.*a-16.*r)+.2*cos(21.*a);
+    vec3 ice=mix(vec3(.18,.43,.72),vec3(.46,.74,.97),look.w);
+    vec3 color=ice*(.88+.2*grain*(1.-smoothstep(.02,.08,aa))-.91*iris.y);
+    color=mix(vec3(.005,.009,.017),color,smoothstep(.245+.05*night-aa,.27+.05*night+aa,r));
+    color=mix(color,vec3(.016,.023,.037),smoothstep(.427-aa,.505+aa,r));
+    color*=.29+.71*upper;
+    vec3 reflected=reflect(-eye,n);
+    float sky=smoothstep(.03,.55,reflected.y);
+    color+=vec3(.076,.117,.165)*sky*(.36+.64*upper);
+    float shine=pow(max(0.,dot(reflected,normalize(vec3(.32,.45,-1.)))),96.);
+    color+=vec3(.94,.98,1.)*shine+.42*pow(max(0.,dot(reflected,light)),85.);
+    float rim=min(lid.z,1.-lid.z);
+    vec3 liner=vec3(.012,.009,.014)+vec3(.062,.054,.055)*exp(-490.*(lid.z+.04)*(lid.z+.04));
+    color=mix(liner,color,smoothstep(-.025,.04,rim)*(1.-smoothstep(.83,.99,look.x)));
+    color+=vec3(.048,.062,.078)*exp(-1500.*(lid.z-.024)*(lid.z-.024))*upper;
+    gl_FragColor=vec4(color*(1.-.52*night),1.);
+    #include <colorspace_fragment>
+   }`
+ })
+ const eyes=new T.Mesh(geo,mat)
+ eyes.userData.moving=true
+ head.add(eyes)
+}
 function huskyHead(body,index,fur){
  const head=group(body,0,.24,-.525)
- const ears=[],eyes=new T.Vector4(0,0,0,[0,1,-1,1,-2,0][index])
+ const ears=[],eyes=new T.Vector4(0,0,0,[.16,.78,.4,.97,.03,.55][index])
  // The brow break divides the distance from nose to occiput in half.
  const profile=[
  [-.396,-.066,.0001,.0001],[-.388,-.064,.031,.027],[-.366,-.066,.062,.061],[-.331,-.062,.073,.065],
@@ -887,6 +952,7 @@ function huskyHead(body,index,fur){
  geo.setAttribute('position',new T.Float32BufferAttribute(positions,3))
  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.computeVertexNormals()
  head.add(new T.Mesh(geo,huskyFace(eyes)))
+ fitEyes(head,eyes,positions,indices)
  // A soft rim of guard hairs follows the actual jaw, temple and crown.
  const fuzz=[],fibres=[],surfaceNormals=[]
  let tuftSeed=1061+index
@@ -1152,8 +1218,7 @@ for(let i=0;i<6;i++){
  part(body,0x92836d,a*(.191*stock+.025),.065,-.348,.007,.014,.014,ball)
  for(let z of [-.31,.31]){
  const {leg,shin,paw,foot}=canineLeg(body,a,z,fur)
- let contact=new T.Mesh(shadowPlane,new T.MeshBasicMaterial({map:soft,color:0x364461,transparent:true,depthWrite:false,opacity:.64}))
- contact.scale.set(.25,1,.36);root.add(contact)
+ const contact=pawPads[i*4+legs.length]
  legs.push({leg,shin,paw,foot,contact,a,z})
  }}
 
@@ -1933,7 +1998,7 @@ function setMode(m){
  document.body.classList.toggle('running',m==='running')
  document.body.classList.toggle('paused',m==='paused')
  for(let b of document.querySelectorAll('[data-k]'))b.classList.remove('on')
- reversingHeld=false;updateBrake()
+ frameDebt=0;reversingHeld=false;updateBrake()
  nudge=nudgeLeft=brakeTap=0
  $('#postmarks').hidden=freeRoam||m!=='done'
  $('#daylight').hidden=m==='done'||!renderer.isWebGLRenderer
@@ -2426,15 +2491,15 @@ function leadOffset(){
  return roadOffset(lead.x,lead.d)
 }
 // Adjust only render resolution if sustained frame times miss the budget.
-let last=performance.now(),sampleSeconds=0,sampleFrames=0
+let last=performance.now(),sampleSeconds=0,sampleFrames=0,frameDebt=0
 function managePixels(dt){
  if(!renderer.isWebGLRenderer||mode!=='running'||dt<=0)return
  sampleFrames++;sampleSeconds+=dt
- if(sampleSeconds<3)return
+ if(sampleSeconds<1.5)return
  const fps=sampleFrames/sampleSeconds,current=renderer.getPixelRatio()
  const ceiling=Math.min(1.6,devicePixelRatio,Math.sqrt(1600000/(innerWidth*innerHeight)))
- if(fps<29&&current>Math.min(ceiling,.95)){
-  renderer.setPixelRatio(Math.max(current*.83,.95))
+ if(fps<29&&current>.95){
+  renderer.setPixelRatio(Math.max(current*(fps<19?.76:.87),.95))
  }else if(fps>55&&current<ceiling-.04)renderer.setPixelRatio(Math.min(ceiling,current+.08))
  sampleSeconds=sampleFrames=0
 }
@@ -2493,7 +2558,12 @@ const readyBeats=[
 ]
 let waitTime=0,readyWeight=0
 function frame(now){
- const cameraDt=clamp((now-last)/1000,0,.08);last=now
+ // Account for slow mobile frames without jumping after a suspension.
+ // A brief stall is repaid gradually. advance() still probes every 16 ms.
+ const elapsed=Math.max(0,(now-last)/1000);last=now
+ const live=mode==='running'&&elapsed<.5
+ const cameraDt=live?Math.min(.125,elapsed+Math.min(frameDebt,elapsed*.22)):Math.min(elapsed,.08)
+ frameDebt=live?clamp(frameDebt+elapsed-cameraDt,0,.15):0
  const dt=mode==='paused'?0:cameraDt
  if(mode==='running'){
  time+=dt
@@ -2579,7 +2649,10 @@ function frame(now){
   if(!turning||brake||driving)walkingTurn=false
   if(!turning&&walkingWasActive)v=Math.max(0,v-dt*3.1)
   if(walkingTurn)v=Math.min(1.86,v+dt*5.6)
-  if(clearanceWalk>0&&turning)v=Math.min(v,1.86)
+  // Recovery steering is a walk only while leaving the obstacle.
+  // Hike or resuming normal travel releases it, even if we turn again.
+  if(driving||v>2)clearanceWalk=0
+  if(clearanceWalk>0&&turning&&!driving)v=Math.min(v,1.86)
   if(!v&&!retreat)lean*=Math.exp(-dt*8)
   if(reversingHeld||retreat||blocked)v=0
  }
@@ -2744,7 +2817,10 @@ function frame(now){
  // Open the stride as the team gets up to speed. Cadence increases
  // more slowly than ground speed, with a short gait for walking turns.
  const extension=T.MathUtils.smoothstep(pace,2.1,8.6)
- const beat=Math.min(pace/(1.38-.41*walking+.16*extension),1.72+pace*(.089-.014*extension))
+ // Inside dogs shorten their stride. Keep cadence close to team pace
+ // instead of feeding instantaneous angular and harness motion into it.
+ const rhythm=pace+(abs(motion)-pace)*(.78*T.MathUtils.smoothstep(abs(motion),1.1,4))
+ const beat=Math.min(rhythm/(1.38-.41*walking+.16*extension),1.72+rhythm*(.089-.014*extension))
  const rate=beat*dog.shape[3]*(1+.065*buried+.063*dog.effort+.042*dog.bracing+.029*sin(clock*(1.27+.087*i)+i*.93))
  dog.steps+=stepDt*2*PI*rate*(reversing?-1:1)
  const p=dog.steps
@@ -2900,6 +2976,7 @@ function frame(now){
  winterLife.react(dog,i,angle,lateralX,lateralD,stepDt)
  if(dt&&shake>.36)scatterPowder(root.position.x,root.position.y+.64,root.position.z,.21,2,.84)
  // Diagonal trot becomes a staggered lope. Stance travels at ground speed.
+ pawCenters[i].set(root.position.x,root.position.z,cos(angle),sin(angle))
  for(let {leg,shin,paw,foot,contact,a,z} of legs){
   const rear=z>0
   const [upperLength,lowerLength,pastern]=rear?hindBones:foreBones
@@ -2987,9 +3064,7 @@ function frame(now){
   const pad=foot.localToWorld(new T.Vector3(0,-.04,-.037))
   const floorY=surfaceHeight(pad.x,-pad.z)
   const air=Math.max(0,pad.y-floorY)
-  contact.position.copy(root.worldToLocal(new T.Vector3(pad.x,floorY+.012,pad.z)))
-  contact.scale.set(.245+air*.48,1,.32+air*.64)
-  contact.material.opacity=(.69-.32*buried)/(1+air*22)
+  contact.set(pad.x,pad.z,1/(root.scale.x+air*1.9),(1-.53*buried)/(1+air*29))
   // Detect crossings, including an entire short stance between mobile frames.
   const wrapped=track.cycle!==undefined&&(reversing?cycle<=duty&&track.cycle>duty:cycle<track.cycle)
   const skipped=!reversing&&wrapped&&cycle>=duty
@@ -3025,7 +3100,7 @@ function frame(now){
  viewRoll+=(-.021*angleGap(focus.a,base.a)*movingView-viewRoll)*(1-Math.exp(-dt*4))
  const camA=viewYaw
  const groundAt=(d,X)=>freeRoam?surfaceHeight(X,d):driveY(d)
- const chase=(camera.aspect<.85?5.37:7.51)+abs(driftYaw)*1.36+.58*movingView
+ const chase=(camera.aspect<.85?5.37:7.51)+abs(driftYaw)*.52+.58*movingView
  const pan=.83*skid,eyeX=x-chase*sin(camA)+pan*cos(camA),eyeD=s-chase*cos(camA)-pan*sin(camA)
  // Average a short stretch of ground for the chase rig. Individual
  // drifts still move the runners without pitching the view at every crest.
@@ -3196,7 +3271,7 @@ function frame(now){
  sledXZ.value.set(x,-s)
  panorama(x,s)
  farWoods(x,s)
- managePixels(cameraDt)
+ managePixels(Math.min(elapsed,.25))
  updateLight(cameraDt,x,s,viewYaw)
  encounterBounds.length=0
  updateJourney(dt)

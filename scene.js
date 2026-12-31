@@ -1817,8 +1817,13 @@ const contactOrigin={value:new T.Vector2(1e7,1e7)}
 // XY is the current checkpoint centre in world XZ. Z is the capture
 // radius in metres and W fades the glow with distance.
 const postCircle={value:new T.Vector4()}
+// World-space paw contacts shade only fragments of the snow and ice.
+const pawCenters=Array.from({length:6},()=>new T.Vector4())
+const pawPads=Array.from({length:24},()=>new T.Vector4())
 const packedMaterial=new T.MeshLambertMaterial({map:snowpack,vertexColors:true,side:T.DoubleSide})
 packedMaterial.onBeforeCompile=shader=>{
+ shader.uniforms.pawCenters={value:pawCenters}
+ shader.uniforms.pawPads={value:pawPads}
  terrainFocus(shader)
  shader.uniforms.overlook=overlook
  shader.fragmentShader='uniform vec4 postCircle;uniform float overlook;\n'+shader.fragmentShader.replace('#include <fog_fragment>','if(distance(ground.xz,mix(cameraPosition.xz,sledXZ,flight))>=150.)discard;\n'+valleyFogGLSL)
@@ -1873,7 +1878,7 @@ packedMaterial.onBeforeCompile=shader=>{
  shader.uniforms.lampCenters=lampCenters
  shader.uniforms.torchPos=torchPos
  shader.uniforms.torchAim=torchAim
- shader.fragmentShader=lanternShadeGLSL+'uniform float noon,storm;uniform vec3 snowLight;uniform float selectedLane;uniform mat4 winterProjection;uniform vec2 lampCenters[3];uniform vec3 anchor,torchPos,lanternWorld;uniform float lanternPower;uniform vec2 torchAim;uniform float polar;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',softKeyGLSL).replace('#include <opaque_fragment>',`
+ shader.fragmentShader=lanternShadeGLSL+'uniform vec4 pawCenters[6],pawPads[24];uniform float noon,storm;uniform vec3 snowLight;uniform float selectedLane;uniform mat4 winterProjection;uniform vec2 lampCenters[3];uniform vec3 anchor,torchPos,lanternWorld;uniform float lanternPower;uniform vec2 torchAim;uniform float polar;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',softKeyGLSL).replace('#include <opaque_fragment>',`
   vec2 local=ground.xz-anchor.xz;
   float fade=1.-smoothstep(15.,23.5,abs(local.x+.082*local.y));
   fade*=1.-smoothstep(19.,48.,abs(local.y));
@@ -1990,7 +1995,7 @@ packedMaterial.onBeforeCompile=shader=>{
   outgoingLight*=1.-trackShade*vec3(.31,.23,.13)*snowCover;
   outgoingLight+=vec3(.009,.024,.054)*snowCover*shadeAmount*(1.-.77*polar);
   outgoingLight+=scatterColor*transmission*exposure*(.23-.17*polar);
-  outgoingLight+=storm*exposure*vec3(.81,.92,1.)*glint*.78;
+  outgoingLight+=storm*exposure*vec3(.81,.92,1.)*glint*1.34;
   // Low winter light wraps around wind lips. The sky contributes
   // mostly at grazing angles and is occluded below the canopy.
   float grazing=pow(1.-clamp(dot(eye,ridge),0.,1.),3.);
@@ -2017,6 +2022,24 @@ packedMaterial.onBeforeCompile=shader=>{
    vec2 printUV=vec2(abs(across)-.61-.083*sin(along*3.8),fract(along*.82+.25*side)-.5);
    float pad=1.-smoothstep(.024,width+.043,length(printUV*vec2(1.,.68)));
    outgoingLight*=1.+remnant*(.097*lip-.255*groove-.165*pad);
+  }
+  if(abs(localSnow.x)<8.5 && localSnow.z<1. && localSnow.z> -9.){
+   float contactShade=0.;
+   for(int d=0;d<6;d++){
+    vec4 baseDog=pawCenters[d];
+    vec2 gap=ground.xz-baseDog.xy;
+    if(dot(gap,gap)>1.6)continue;
+    for(int k=0;k<4;k++){
+     vec4 paw=pawPads[4*d+k];
+     vec2 delta=ground.xz-paw.xy;
+     vec2 axis=vec2(dot(delta,baseDog.zw),dot(delta,vec2(-baseDog.w,baseDog.z)));
+     vec2 rel=axis*vec2(11.8,8.4)*paw.z;
+     float rr=dot(rel,rel);
+     float shadow=.44*(1.-smoothstep(.08,1.,rr))+.15*(1.-smoothstep(.25,3.6,rr));
+     contactShade=max(contactShade,paw.w*shadow);
+    }
+   }
+   outgoingLight*=1.-vec3(.93,.85,.68)*contactShade;
   }
   // Diffuse contact darkens beneath the deck and at the two steel soles.
   if(abs(localSnow.z)<2.2 && abs(localSnow.x)<1.4){
@@ -2210,7 +2233,12 @@ packedMaterial.onBeforeCompile=shader=>{
   // Unweight the orientation after filtering to avoid bright rings at the edges.
   float angle=6.28318*grain.a/max(grain.b,.01);
   vec3 facet=normalize(bankFace+vec3(cos(angle),0.,sin(angle))*(.09+.83*pattern.g));
-  float glint=smoothstep(.975,.999,dot(facet,halfway))*smoothstep(.092,.69,grain.b)*powderWeight;
+  float sparkle=smoothstep(.948,.999,dot(facet,halfway));
+  float glint=sparkle*sparkle*smoothstep(.053,.51,grain.b)*powderWeight;
+  // Broad sky sparkle between the sharper sun flashes, attenuated
+  // by the pixel footprint so distant crystals cannot strobe.
+  float pin=smoothstep(.51,.89,grain.b)*smoothstep(.81,.985,dot(facet,eye));
+  glint+=pin*powderWeight*.57;
   vec3 reflectedSky=reflect(-eye,bankFace);
   float horizonGlow=pow(max(0.,dot(reflectedSky,sunVector)),9.);
   float broad=pow(max(0.,dot(bankFace,halfway)),16.);
@@ -2393,22 +2421,28 @@ function spruceSkeleton(variant){
   p.push(...a,...b,...c)
   for(let i=0;i<3;i++)colors.push(rgb.r,rgb.g,rgb.b)
  }
- const trunk=(i,y,r)=>[r*cos(i*PI/4),y,r*sin(i*PI/4)]
- for(let i=0;i<8;i++){
-  const a=trunk(i,-.55,.038),b=trunk(i+1,-.55,.038),c=trunk(i,.46,.006),d=trunk(i+1,.46,.006)
-  tri(a,c,b,0x493329);tri(b,c,d,0x543d31)
+ // Buttressed base with fluted bark and short, snapped lower limbs.
+ function trunk(i,t){
+  const a=i*PI/7,r=(.006+.025*(1-t)+.022*(1-t)**14)*(1+.093*sin(5*a+variant))
+  return [r*cos(a),t*1.055-.55,r*sin(a)]
  }
- for(let j=0;j<52;j++){
-  const t=j/52,a=j*2.4+.24*sin(8*j+variant),y=-.32+.787*t+.04*variant
-  const len=(.19-.166*t)*(.97+.18*cos(4*j+variant))
-  const v=(r,w,h)=>[len*(r*cos(a)-w*sin(a)),y+h*len,len*(r*sin(a)+w*cos(a))]
-  const stem=v(0,0,0),tip=v(1,0,-.245),low=v(.57,0,-.217)
-  const snow=v(.47,0,-.077),l=v(.52,-.082,-.142),r=v(.52,.082,-.142)
-  const cap=j%3?0x9baabb:0xb2c0d0
-  tri(stem,l,snow,cap);tri(snow,l,tip,cap)
-  tri(stem,snow,r,cap);tri(r,snow,tip,cap)
-  tri(stem,low,l,0x233739);tri(l,low,tip,0x374747)
-  tri(stem,r,low,0x2a4041);tri(low,r,tip,0x334545)
+ for(let i=0;i<14;i++)for(const [u,v] of [[0,.09],[.09,.25],[.25,1]]){
+  const a=trunk(i,u),b=trunk(i+1,u),c=trunk(i,v),d=trunk(i+1,v)
+  const bark=[0x594034,0x493329,0x49322a,0x604336,0x533a2d][(i+variant)%5]
+  tri(a,c,b,bark);tri(b,c,d,bark)
+ }
+ for(let j=0;j<(variant===2?21:11);j++){
+  const t=(j+1)/22,a=j*2.4+.37*sin(8*j+variant),y=-.39+.43*t
+  const len=.043+.04*(.5+.5*cos(7*j+variant))
+  const v=(i,f)=>{
+   const r=.006*(1-.77*f),w=r*cos(i*PI/2),d=f*len
+   return [d*cos(a)-w*sin(a),y+r*sin(i*PI/2)+d*(.31*sin(j)-.18),d*sin(a)+w*cos(a)]
+  }
+  for(let i=0;i<4;i++){
+   const color=i<2&&j%3===1?0xa2aaba:0x49372e
+   tri(v(i,0),v(i,1),v(i+1,0),color)
+   tri(v(i+1,0),v(i,1),v(i+1,1),color)
+  }
  }
  g.setAttribute('position',new T.Float32BufferAttribute(p,3))
  g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
@@ -2417,9 +2451,9 @@ function spruceSkeleton(variant){
 }
 // Tapered, branching stems share a single vertex-coloured mesh per
 // species. Winter willow grows in stools, birch forks higher up.
-function winterStems(shrub,fallen=false){
+function winterStems(shrub,fallen=false,form=0){
  const pos=[],rgb=[],idx=[]
- let seed=shrub?1729:5137
+ let seed=shrub?1729:5137+form*3181
  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
  const V=T.Vector3
  function limb(p,q,r,t,color,sides=3){
@@ -2457,33 +2491,114 @@ function winterStems(shrub,fallen=false){
    limb(b,b.clone().add(new V(.04,.072,.02)),.018,.004,0xbe955e)
   }
  }
- const count=fallen?0:shrub?9:2
+ if(!shrub){
+  // Grow the scaffold from continuous tapered leaders. Each primary
+  // branch splits into ascending shoots and trailing copper twigs.
+  const fork=form===1?.22:form===2?.43:.58
+  // A tapered strip for each fine twig. Changing the branch plane
+  // keeps an airy silhouette without cylinders around hair-thin tips.
+  function sprayTip(p,q,a,r,t){
+   const id=pos.length/3,x=cos(a),z=sin(a)
+   pos.push(p.x-r*x,p.y,p.z-r*z,p.x+r*x,p.y,p.z+r*z,q.x-t*x,q.y,q.z-t*z)
+   rgb.push(.108,.062,.043,.118,.068,.045,.159,.08,.048)
+   idx.push(id,id+1,id+2)
+   if(t){
+    pos.push(q.x+t*x,q.y,q.z+t*z)
+    rgb.push(.149,.075,.046)
+    idx.push(id+1,id+3,id+2)
+   }
+  }
+  function twig(p,a,len,fall){
+   let point=p
+   const bend=.29+.46*rand(),axis=a+1.3+rand()
+   for(let i=0;i<4;i++){
+    const t=i/4,r=.00165*(1-t)
+    const tip=point.clone().add(new V(len*cos(a)*(.31-.18*t),len*(fall*.79-bend*t),len*sin(a)*(.31-.18*t)))
+    if(i<2)limb(point,tip,r,r-.0004,0x614636)
+    else sprayTip(point,tip,axis,r,i===3?0:r-.0004)
+    if(i===2&&rand()<.21){
+     const end=tip.clone().add(new V(.002,-.012*rand()-.005,.001))
+     limb(tip,end,.0018,.0011,0x885231)
+    }
+    if(i&&rand()>.31){
+     const b=a+(i%2?1:-1)*(.45+rand())
+     sprayTip(point,point.clone().add(new V(.49*len*cos(b),(.21+fall-.41*t)*len,.49*len*sin(b))),b+1.38,.001,0)
+    }
+    point=tip;a+=.44*(rand()-.5)
+   }
+  }
+  function bough(p,a,len,t){
+   const rise=.13+t*.67+rand()*.33,arc=.45+rand()*.48
+   let q=p,dir=a
+   for(let j=0;j<7;j++){
+    const u=j/7
+    dir+=.29*(rand()-.5)+.096*sin(j*.87+a)
+    const b=q.clone().add(new V(cos(dir),rise+arc*(u-.25)+.19*(rand()-.5),sin(dir)).multiplyScalar(len/7))
+    const size=.0056-.0044*u
+    limb(q,b,size,size-.00063,j<2?0x978982:0x59463b,j<3?6:4)
+    if(j<5&&rand()>.26){
+     const up=new V(0,size*.78,0)
+     limb(q.clone().add(up),b.clone().add(up),size*.86,size*.6,0xe6edf3)
+    }
+    if(j>0&&(j%2===0||rand()<.41)){
+     const angle=dir+(j%2?1:-1)*(.57+rand()*.79)
+     const reach=len*(.28+.27*rand())*(1-.4*u)
+     const mid=b.clone().add(new V(.53*cos(angle),rand()*.28,.53*sin(angle)).multiplyScalar(reach))
+     const end=mid.clone().add(new V(.47*cos(angle+.23),.13+rand()*.46,.47*sin(angle+.23)).multiplyScalar(reach))
+     limb(b,mid,.0026,.0018,0x60483b)
+     limb(mid,end,.0018,.0012,0x563e34)
+     twig(mid,angle-.8,reach*.83,.14-rand()*.33)
+     twig(end,angle+.42,reach*1.14,rand()*.48-.18)
+     twig(end,angle-.39,reach*(.95+.6*rand()),rand()*.46-.33)
+    }
+    q=b
+   }
+   a=dir
+   twig(q,a,len*.45,.23)
+   twig(q,a+.8,len*(.37+.38*rand()),-.08-.24*rand())
+  }
+  const spine=[new V(0,-.56,0)]
+  for(let k=0;k<2;k++){
+   const at=k?Math.floor(fork*15):0
+   const count=k?13-at:15
+   const lean=(k?-.021:.002)+.015*(rand()-.5)
+   let p=spine[at],a=rand()*PI*2
+   for(let i=1;i<=count;i++){
+    const t=i/count,y=(at+i)/15
+    const q=p.clone().add(new V(lean+.010*sin(i*.7+form),.066+.008*rand(),.011*sin(i+form)+.009*(rand()-.5)))
+    const radius=f=>(k?.010:.0158)*(1.09-f)**.86
+    limb(p,q,radius(t-1/count),radius(t),y<.13?0x665849:y>.82?0x817064:0xece4d6,8)
+    if(!k)spine.push(q)
+    if(y>.26&&y<.99&&(!k||i%4!==0)){
+     a+=2.4+.85*(rand()-.5)
+     const len=(.09+.12*sin(PI*y))*(.65+.51*rand())*(k?.68:1)
+     bough(q,a,len,y)
+    }
+    if(i===count)twig(q,a,.077,.46)
+    p=q
+   }
+  }
+ }
+ const count=fallen||!shrub?0:9
  for(let k=0;k<count;k++){
-  const a=k*2.4,spread=shrub?.18+.35*rand():k?.27:.07
-  const h=shrub?.45+.52*rand():k?.78:1
+  const a=k*2.4,spread=.18+.35*rand(),h=.45+.52*rand()
   let p=new V(0,-.56,0)
-  const segments=shrub?3:11
-  for(let i=1;i<=segments;i++){
-   const f=i/segments
+  for(let i=1;i<=3;i++){
+   const f=i/3
    const q=new V(spread*f*cos(a)+.025*rand(),-.53+h*f,spread*f*sin(a)+.021*rand())
-   const r=shrub?.014:.018
-   const bark=shrub?0x773b2b:i<2?0x524038:0xded8c8
-   limb(p,q,r*(1.14-f+1/segments),r*(1.14-f),bark,shrub?3:6)
-   if(!shrub&&i<9)limb(p,p.clone().lerp(q,.05+.13*rand()),r*(1.19-f+1/segments),r*(1.17-f+1/segments),0x463837,6)
-   if(f>.24){
-    const angle=2.4*i+a+rand(),len=(shrub?.19:.23)*(1.34-f)*(.69+.54*rand())
-    const branch=q.clone().add(new V(len*cos(angle),len*.55,len*sin(angle)))
-    limb(q,branch,shrub?.008:.006,.0028,shrub?0x91492e:0x635145)
-    if(rand()>.29){
-     const lift=new V(0,.006,0)
-     limb(q.clone().add(lift),branch.clone().add(lift),.008,.004,0xe3ebf5)
-    }
-    for(let j=-1;j<=1;j++){
-     const az=angle+j*.68
-     const end=branch.clone().add(new V(.52*len*cos(az),.047+.086*rand(),.52*len*sin(az)))
-     limb(branch,end,shrub?.0045:.003,.0007,shrub?0xab5832:0x554337)
-     if(shrub&&rand()<.23)limb(end,end.clone().add(new V(.008,.024,.012)),.014,.006,0x9e3220,4)
-    }
+   limb(p,q,.014*(1.14-f+1/3),.014*(1.14-f),0x773b2b)
+   const angle=2.4*i+a+rand(),len=.19*(1.34-f)*(.69+.54*rand())
+   const branch=q.clone().add(new V(len*cos(angle),len*.55,len*sin(angle)))
+   limb(q,branch,.008,.0028,0x91492e)
+   if(rand()>.29){
+    const lift=new V(0,.006,0)
+    limb(q.clone().add(lift),branch.clone().add(lift),.008,.004,0xe3ebf5)
+   }
+   for(let j=-1;j<=1;j++){
+    const az=angle+j*.68
+    const end=branch.clone().add(new V(.52*len*cos(az),.047+.086*rand(),.52*len*sin(az)))
+    limb(branch,end,.0045,.0007,0xab5832)
+    if(rand()<.23)limb(end,end.clone().add(new V(.008,.024,.012)),.014,.006,0x9e3220,4)
    }
    p=q
   }
@@ -2494,20 +2609,29 @@ function winterStems(shrub,fallen=false){
  g.setIndex(idx);g.computeVertexNormals()
  return g
 }
-const fallenSpray=winterStems(true,true),willow=winterStems(true),silverBirch=winterStems(false)
+const fallenSpray=winterStems(true,true),willow=winterStems(true),silverBirch=[0,1,2].map(i=>winterStems(false,false,i))
 const woodCores=[spruceSkeleton(0),spruceSkeleton(1)]
 const corePaint=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
 // Slender bark fissures stay fixed to the stem as the camera moves.
 corePaint.onBeforeCompile=shader=>{
+ shader.uniforms.barkNoise={value:weatherNoise}
  shader.uniforms.barkGrain={value:terrainDetail}
  shader.vertexShader='varying vec3 barkPos;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
   #include <begin_vertex>
   barkPos=(instanceMatrix*vec4(position,1.)).xyz;
  `)
- shader.fragmentShader='varying vec3 barkPos;uniform sampler2D barkGrain;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.fragmentShader='varying vec3 barkPos;uniform sampler2D barkGrain,barkNoise;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
   #include <color_fragment>
   vec2 uvWood=vec2(dot(barkPos.xz,vec2(.71,.59)),barkPos.y);
   vec2 grain=texture2D(barkGrain,uvWood*vec2(.37,.071)).rg;
+  // Broken transverse lenticels on pale bark, not bands around the trunk.
+  if(vColor.r>.46 && vColor.r>vColor.b){
+   vec2 uv=vec2(barkPos.x+.72*barkPos.z,barkPos.y+.014*grain.x);
+   vec2 flake=texture2D(barkNoise,uv*vec2(.038,.24)).rg;
+   float scars=smoothstep(.63,.87,flake.r+.21*(grain.y-.5));
+   float peel=smoothstep(.68,.92,texture2D(barkNoise,uv*vec2(.023,.046)).r);
+   diffuseColor.rgb*=1.-.84*max(scars,.92*peel);
+  }
   diffuseColor.rgb*=.54+.57*grain.x+.46*grain.y;
  `)
 }
@@ -2561,13 +2685,35 @@ branchPaint.onBeforeCompile=shader=>{
   diffuseColor.rgb+=vec3(.014,.027,.028)*(1.-tip)*cover;
  `)
 }
+const rimePaint=new T.MeshLambertMaterial({vertexColors:true})
 function crown(variant,windward=false){
+ const snow=[],tints=[],faces=[]
+ // Scalloped snow follows the same sag and lateral bend as the needle spray.
+ function mantle(a,base,radius,fall,j,load){
+  const ca=cos(a),sa=sin(a),start=snow.length/3
+  const span=.56+.18*cos(j*13.5),offset=.15+.08*sin(j*3.)
+  for(let i=0;i<=8;i++){
+   const f=i/8,u=offset+span*f,r=radius*u
+   const shape=Math.sqrt(Math.max(0,sin(PI*f)))*(.86+.14*sin(j+i*2.4))
+   const y=base-radius*(u*fall+.125*sin(PI*u)+.078*u*u)
+   for(let k=0;k<7;k++){
+    const theta=PI*(k/5-.1)
+    const w=radius*(.073*u*u*sin(a*3)+.119*shape*cos(theta)*(.92+.17*cos(i*2+k)))
+    const rise=radius*shape*(.048*load*sin(theta)-.023*abs(cos(theta)))
+    snow.push(r*ca-w*sa,y+rise,r*sa+w*ca)
+    const light=(.36+.38*u+.067*cos(j*2.7))*(.76+.24*sin(theta))
+    tints.push(.85*light,.92*light,light)
+    const b=start+i*7+k
+    if(i&&k)faces.push(b-8,b-1,b,b-8,b,b-7)
+   }
+  }
+ }
  const points=[],colors=[],tex=[],indices=[]
  // Each limb has a curved spine and independently drooping sprays.
  // Darker inner needles and lighter tips give the canopy depth in fog.
  const layers=windward?40:51
  function spray(ox,oy,oz,a,radius,fall,width,load,side){
-  const ca=cos(a),sa=sin(a),steps=side?2:4
+  const ca=cos(a),sa=sin(a),steps=side?3:5
   for(let k=0;k<=steps;k++)for(let l=-1;l<=1;l++){
    const u=k/steps,r=u*radius
    const w=l*width*(.14+.78*sin(PI*u)+.11*u)+radius*.073*u*u*sin(a*3.)
@@ -2584,11 +2730,20 @@ function crown(variant,windward=false){
  for(let j=0;j<layers;j++){
   const t=j/layers,a=j*2.399+.37*sin(j*3.7+variant)
   const wind=(windward?.82+.16*sin(6*a)+.17*cos(a):1)*(.94+.14*cos(2*a+variant)+.085*sin(j*.67))
-  const radius=(variant===2?.335-.296*t:.436-.39*t)*wind*(.94+.17*sin(3.28*j+variant))
+  const profile=variant===2?.075+.32*sin(PI*(.27+.73*t))**.74:
+    variant===1?.05+.36*(1-t)**.74:.043+.424*(1-t)**1.32
+  const radius=profile*wind*(.94+.17*sin(3.28*j+variant))
   const base=-.27+.772*t+(variant===2?.246:.054*variant)*(1-t)+.018*cos(j*1.63)
-  const fall=(windward?.31:.192)+.089*sin(3.18*j)+(variant===2?-.138:.055*variant)-.24*t*t
-  const load=(variant===2?.86:1)*(.89+.28*t)*(.92+.17*sin(j*2))
+  const fall=(windward?.34:.18)+.089*sin(3.18*j)+(variant===2?-.138:.055*variant)-.24*t*t
+  const load=[1.09,.79,.69][variant]*(.89+.28*t)*(.92+.17*sin(j*2))
   spray(0,base,0,a,radius,fall,radius*.37,load,false)
+  if(t<.87&&sin(j*17+variant)>.08-.5*(load-.7))mantle(a,base,radius,fall,j,load)
+  if(t<.72&&j%2===0){
+   const u=.67+.1*sin(j*6.6),r=u*radius
+   const y=base-radius*(u*fall+.125*sin(PI*u)+.078*u*u)
+   const len=radius*(.34+.09*cos(j))
+   spray(r*cos(a),y,r*sin(a),a+.64*sin(j*3.77),len,fall+.46+.24*sin(j),len*.47,load*.86,true)
+  }
   if(t<.84&&j%3!==1)for(const side of [-1,1]){
    const u=.32+.14*sin(j*13+side),r=radius*u
    const y=base-radius*(u*fall+.125*sin(PI*u)+.078*u*u)
@@ -2608,6 +2763,11 @@ function crown(variant,windward=false){
   v.lerp(new T.Vector3(points[i*3]*2,.72,points[i*3+2]*2).normalize(),.48).normalize()
   n.setXYZ(i,v.x,v.y,v.z)
  }
+ const cap=new T.BufferGeometry()
+ cap.setAttribute('position',new T.Float32BufferAttribute(snow,3))
+ cap.setAttribute('color',new T.Float32BufferAttribute(tints,3))
+ cap.setIndex(faces);cap.computeVertexNormals()
+ g.userData.cap=cap
  return g
 }
 const forestCrowns=[crown(0),crown(1),crown(2),crown(0,true),crown(1,true),crown(2,true)]
@@ -2646,8 +2806,7 @@ const crags=[0,1,2].map(seed=>{
  g.setAttribute("shelf",new T.Float32BufferAttribute(shelves,1))
  return g
 })
-const pineTrunk=new T.CylinderGeometry(.006,.033,1,8)
-pineTrunk.setAttribute('color',new T.Float32BufferAttribute(Array.from({length:pineTrunk.attributes.position.count},()=>[.105,.059,.036]).flat(),3))
+const pineTrunk=spruceSkeleton(2)
 const granitePaint=new T.MeshLambertMaterial({vertexColors:true})
 granitePaint.onBeforeCompile=s=>{
  s.uniforms.grain={value:weatherNoise}
@@ -2755,10 +2914,10 @@ function treeSite(tx,td,i,trees){
   if(pick(2)>forest*thin||altitude>58+9*pick(8)+16*fringe)return null
   if(trees&&trees.some(t=>t.rock&&Math.hypot(X-t.X,D-t.D)<t.r-.66))return null
   const canopy=landNoise(X,D,51,81)
-  const kind=canopy>.62&&pick(3)<.83?2:pick(3)<.59?0:1
+  const kind=pick(3)<.09+.68*smoothEdge(canopy,.49,.75)?2:pick(10)<.52?0:1
   const birch=landNoise(X,D,61,17)>.604&&pick(4)<.77
   const h=(3.45+pick(5)*9.2+2.2*fringe)*(.73+.61*canopy+(kind===2?.21:0))
-  const w=Math.min(h*(birch?.74:.46+.29*pick(6)),(lane-2.3)*2.5),a=pick(7)*PI*2
+  const w=Math.min(h*(birch?.66+.22*pick(9):[.57,.37,.61][kind]+.24*pick(6)),(lane-2.3)*2.5),a=pick(7)*PI*2
   return {X,D,altitude,w,a,h,kind,birch,lane,pick}
 }
 // One low-poly crown per site beyond the detailed forest. Share the
@@ -2971,11 +3130,13 @@ function terrainTile(tx,td){
   // Interior trees keep a fixed radial crown, with full branches along
   // the sled lane. Never rotate a trunk or replace its mesh in view.
   const sparse=pick(4)<.88*smoothEdge(lane,11,25)
-  if(birch&&lane<19)plant(silverBirch,corePaint,X,Y+h*.49,D,w,h,a)
+  if(birch&&lane<19)plant(silverBirch[Math.floor(pick(6)*3)],corePaint,X,Y+h*.49,D,w,h,a)
   else if(birch||sparse)plant(sprays3D,firs[birch?6+Math.floor(pick(10)*3):Math.floor(pick(9)*6)],X,Y+h*.482,D,w,h,a)
   else{
    plant(kind===2?pineTrunk:woodCores[kind],corePaint,X,Y+h*.48,D,w,h,a)
-   plant(forestCrowns[kind+(pick(9)<.34?3:0)],branchPaint,X,Y+h*.48,D,w,h,a)
+   const canopy=forestCrowns[kind+(pick(9)<.34?3:0)]
+   plant(canopy,branchPaint,X,Y+h*.48,D,w,h,a)
+   plant(canopy.userData.cap,rimePaint,X,Y+h*.48,D,w,h,a)
   }
   // Irregular pockets of willow and young conifers in the openings.
   if(lane<21&&pick(10)<.38+.2*sin(D*.19+X*.26)){
@@ -3002,8 +3163,8 @@ function terrainTile(tx,td){
  for(const {geometry,material,items} of groups.values()){
   const mesh=new T.InstancedMesh(geometry,material,items.length)
   items.forEach((m,i)=>mesh.setMatrixAt(i,m))
-  mesh.receiveShadow=material===granitePaint||material===glacierPaint||material===branchPaint||material===corePaint
-  mesh.castShadow=true
+  mesh.receiveShadow=material===granitePaint||material===glacierPaint||material===branchPaint||material===corePaint||material===rimePaint
+  mesh.castShadow=material!==rimePaint
   node.add(mesh)
  }
  scene.add(node)
@@ -3011,9 +3172,9 @@ function terrainTile(tx,td){
 // The nearest unload boundary is 168 m from the sled, less the orbit
 // camera offset. Retire whole instances before the boundary in every
 // direction, including the corners and the upper edge of tall cliffs.
-for(const mat of [branchPaint,corePaint,granitePaint,glacierPaint]){
+for(const mat of [branchPaint,corePaint,granitePaint,glacierPaint,rimePaint]){
  const compile=mat.onBeforeCompile,cacheKey=mat.customProgramCacheKey()
- mat.customProgramCacheKey=()=>cacheKey+'-radial'
+ mat.customProgramCacheKey=()=>cacheKey+(mat===rimePaint?'-rime':'-radial')
  mat.transparent=true;mat.forceSinglePass=true
  mat.onBeforeCompile=function(shader,renderer){
   compile.call(this,shader,renderer)
@@ -3026,7 +3187,7 @@ for(const mat of [branchPaint,corePaint,granitePaint,glacierPaint]){
    #ifdef USE_FOG
     float air=smoothstep(min(fogNear,60.),fogFar,sceneryRange);
     gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,air*.91);
-    float visibility=1.-smoothstep(98.,147.,sceneryRange);
+    float visibility=1.-smoothstep(${mat===rimePaint?'27.,55.':'98.,147.'},sceneryRange);
     if(visibility<.004)discard;
     gl_FragColor.a*=visibility;
    #endif
@@ -3042,8 +3203,10 @@ function streamTerrain(X,D){
   const dx=Math.max(0,abs(X-(t.tx+.5)*spanMetres)-spanMetres*.5)
   const dd=Math.max(0,abs(D-(t.td+.5)*spanMetres)-spanMetres*.5)
   const visible=dx*dx+dd*dd<178*178
-  if(t.renderTrees!==visible){
-   for(const obj of t.node.children)if(obj.isInstancedMesh)obj.visible=visible
+  const near=dx*dx+dd*dd<85*85
+  if(t.renderTrees!==visible||t.nearTrees!==near){
+   for(const obj of t.node.children)if(obj.isInstancedMesh)obj.visible=obj.material===rimePaint?near:visible
+   t.nearTrees=near
    t.renderTrees=visible
   }
  }
