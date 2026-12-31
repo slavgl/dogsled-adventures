@@ -1231,6 +1231,7 @@ function snowLayer(count,radius,size,opacity,random=rand){
     float shutter=clamp(4.6*length(motion)/max(z,1.),0.,15.);
     float stretch=(.09+.57*smoothstep(.7,7.,length(motion)))*(1.-soft);
     stretch=mix(stretch,clamp(shutter/(diameter*.79+.83),.13,4.8),storm);
+    stretch*=1.-.78*smoothstep(.01,.58,flight);
     float glow=pow(max(0.,dot(normalize(p),lightDir)),14.);
     float glint=pow(max(0.,cos(2.16*t+seed)),24.)*(.28+.72*glow);
     float alpha=density*(.69+.26*variation.y+.14*roll+.15*swirl+.13*gust+.48*glint);
@@ -1872,34 +1873,23 @@ function panShot(on){
  autoPan=on;panBtn.setAttribute('aria-pressed',String(on));panBtn.textContent=on?'Stop orbit':'Orbit shot'
 }
 panBtn.onclick=()=>panShot(!autoPan)
-const views=$('#views')
-let angleMode=0
-function showAngles(open){
- views.hidden=!open
- driverBtn.setAttribute('aria-expanded',String(open))
- for(const [i,b] of Array.from(views.children).entries())b.setAttribute('aria-pressed',String(!teamView&&angleMode===i))
+driverBtn.onclick=()=>{
+ const next=!driverView
+ centerView();driverView=next
+ Object.assign(smooth,orbit);updateCameraButtons()
 }
-driverBtn.onclick=()=>showAngles(views.hidden)
-document.addEventListener('pointerdown',e=>{
- if(!views.hidden&&!views.contains(e.target)&&!driverBtn.contains(e.target))showAngles(false)
-})
-Array.from(views.children).forEach((b,i)=>b.onclick=()=>{
- centerView();angleMode=i;driverView=i===1
-
- Object.assign(smooth,orbit);updateCameraButtons();showAngles(false)
-})
 const cameraButton=$('#camera')
 cameraButton.hidden=!renderer.isWebGLRenderer
 const home=$('#home'),viewport=renderer.domElement,pointers=new Map()
 const orbit={yaw:0,pitch:0,zoom:1},smooth={...orbit}
 function updateCameraButtons(){
- driverBtn.setAttribute("aria-pressed",String(angleMode!==0))
- home.hidden=!angleMode&&!teamView&&abs(orbit.yaw)<.001&&abs(orbit.pitch)<.001&&abs(orbit.zoom-1)<.001
+ driverBtn.setAttribute("aria-pressed",String(driverView))
+ home.hidden=!driverView&&!teamView&&abs(orbit.yaw)<.001&&abs(orbit.pitch)<.001&&abs(orbit.zoom-1)<.001
  cameraButton.setAttribute('aria-pressed',String(teamView))
  cameraButton.title=teamView?'Return to sled':'See the team'
 }
 function centerView(){
- pointers.clear();angleMode=0;showAngles(false);teamView=false;driverView=false;panShot(false)
+ pointers.clear();teamView=false;driverView=false;panShot(false)
  Object.assign(orbit,{yaw:0,pitch:0,zoom:1})
  smooth.yaw=Math.atan2(sin(smooth.yaw),cos(smooth.yaw))
  updateCameraButtons()
@@ -2715,26 +2705,10 @@ function frame(now){
   camera.position.y+=.017*vibration
   camera.rotateZ(-.019*lean-.045*rollRisk*Math.sign(lean)+impactKick*.023*sin(time*34))
  }
- if(angleMode>=2){
-  const aerial=angleMode===3,at=follow(3.65)
-  const sweep=reduceMotion?0:sin(weatherTime.value*.165)
-  const yaw=camA+(aerial?.58*sweep:.58+.095*sweep)
-  const range=aerial?10.4:camera.aspect<.85?8.9:6.9
-  const X=at.x-range*sin(yaw),D=at.d-range*cos(yaw)
-  const h=groundAt(at.d,at.x)
-  // Sample the line of sight so a bank can't swallow the low lens.
-  let lift=aerial?12.3+1.5*sweep:1.04
-  for(let j=1;j<=6;j++){
-   const f=j/6
-   lift=Math.max(lift,(groundAt(at.d+(D-at.d)*f,at.x+(X-at.x)*f)-h+.26)/f)
-  }
-  camera.position.set(X,h+lift,-D)
-  camera.lookAt(at.x,h+.56,-at.d)
- }
  if(autoPan&&framing){orbit.yaw+=cameraDt*.24;updateCameraButtons()}
  let sightTarget
  const freeLook=teamView||!home.hidden||abs(smooth.yaw)>.002||abs(smooth.pitch)>.002
- const welcomeView=mode==='ready'&&!teamView&&!angleMode&&!framing
+ const welcomeView=mode==='ready'&&!teamView&&!driverView&&!framing
  if(renderer.isWebGLRenderer){
   const ease=1-Math.exp(-cameraDt*17)
   for(const k of ['yaw','pitch'])smooth[k]+=(orbit[k]-smooth[k])*ease
@@ -2754,8 +2728,8 @@ function frame(now){
    camera.position.z-=u*.43
    camera.lookAt((x+4.9*sin(viewYaw))*(1-u)+path(600)*u,.62+.16*u,-600-4.9*cos(viewYaw)*(1-u)-8.9*u)
   }
-  if(!welcomeView&&freeLook&&(!angleMode||travel>0||abs(smooth.yaw)+abs(smooth.pitch)>.0001)){
-   const at=teamView?trail.at(-1):follow(angleMode>=2?3.65:4.48)
+  if(!welcomeView&&freeLook&&(!driverView||travel>0||abs(smooth.yaw)+abs(smooth.pitch)>.0001)){
+   const at=teamView?trail.at(-1):follow(4.48)
    const pivot=new T.Vector3(at.x,groundAt(at.d,at.x)+(teamView?.65:camera.aspect<.85?.62:.34),-at.d)
    const offset=camera.position.clone().sub(pivot)
    const spherical=new T.Spherical().setFromVector3(offset)
@@ -2763,7 +2737,7 @@ function frame(now){
    if(!teamView)spherical.radius*=1+abs(sin(smooth.yaw))*clamp(.84/camera.aspect-.4,.15,1.42)
    spherical.radius+=travel
    // Bias the default pullback upward without imposing a high altitude floor.
-   const rise=T.MathUtils.smoothstep(travel,0,155)*(angleMode===3?.28:.77)
+   const rise=T.MathUtils.smoothstep(travel,0,155)*.77
    spherical.phi=clamp(spherical.phi-smooth.pitch-rise,.045,PI*.5-.012)
    camera.position.copy(pivot).add(offset.setFromSpherical(spherical))
    camera.lookAt(pivot)
@@ -2771,7 +2745,7 @@ function frame(now){
   }
   if(freeRoam&&!welcomeView&&(!driverView||sightTarget)){
    if(!sightTarget){
-    const at=follow(angleMode>=2?3.65:4.9)
+    const at=follow(4.9)
     sightTarget=new T.Vector3(at.x,groundAt(at.d,at.x)+.56,-at.d)
    }
    clearCamera(sightTarget,cameraDt)
@@ -2784,7 +2758,7 @@ function frame(now){
  winterPost.cameraShot(cameraDt)
  const sideAngle=abs(Math.atan2(sin(smooth.yaw),cos(smooth.yaw)))
  for(const dog of dogs){
-  const faceVisible=welcomeView||angleMode===2||teamView||sideAngle>.38||abs(dog.head.rotation.y)>.41||abs(dog.root.rotation.y+camA)>.43
+  const faceVisible=welcomeView||teamView||sideAngle>.38||abs(dog.head.rotation.y)>.41||abs(dog.root.rotation.y+camA)>.43
   dog.jaw.visible=faceVisible
   dog.jaw.userData.lower.morphTargetInfluences[0]=clamp01(-dog.jaw.rotation.x/.39)
  }

@@ -2,7 +2,8 @@
 const photoBtn=$('#photo'),snapBtn=$('#snap'),deliveryBtn=$('#delivery'),dogName=$('#dogName')
 let framing=false,photoReturn,photoTimer,petTap,petUntil=0
 if(renderer.isWebGLRenderer){
- $('#daylight').hidden=photoBtn.hidden=false
+ $('#daylight').hidden=false
+ photoBtn.disabled=true
  for(const b of $('#daylight').children)b.setAttribute('aria-pressed',String(b.id===skyMode))
  for(const b of $('#daylight').children)b.onclick=()=>{
   skyPicked=true;skyMode=b.id
@@ -520,12 +521,15 @@ function visit(dt,now){
    const kind=ice?.kind||nextSpecies(),large=kind==='moose'||kind==='bear'
    const event=ice||(large||kind==='fox'||kind==='hare'?clearing(large,69+Math.random()*10):winterLife.place(kind))
    if(event){
-    event.kind=kind;event.age=0;encounters.push(event);encounterNumber++
+    event.kind=kind;event.age=0;encounterNumber++
+    if(kind==='herd')winterLife.settleHerd(event)
+    else encounters.push(event)
     previousKind=kind;sinceAnimal=0;nextAnimal=158+Math.random()*144
    }else {sightings.push(kind);nextAnimal=sinceAnimal+23}
   }
  }
  winterLife.begin()
+ winterLife.visitHerds(dt,now)
  const front=trail.at(-1)
  for(const e of encounters){
   const {X,D,a,moose,sign,kind}=e
@@ -668,74 +672,8 @@ function flicker(now){
  flameLight.getWorldPosition(lanternWorld.value)
  lanternPower.value=flameLight.intensity
 }
-// Drifting surface powder is tied to the ground beneath each eddy.
-const spindrift=Array.from({length:18},(_,i)=>{
- const sprite=new T.Sprite(new T.SpriteMaterial({map:soft,transparent:true,color:0xf5f5ff,depthWrite:false}))
- sprite.scale.set(2.8+i%4,.24+.12*(i%3),1)
- sprite.material.rotation=.024*sin(i)
- scene.add(sprite)
- return sprite
-})
 const moosePuff=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xfef5e4,transparent:true,depthWrite:false}))
 neck.add(moosePuff)
-// Thin layers of windblown powder follow the actual snow surface. Use
-// the same advected coordinates on each layer so a plume rolls up from
-// the runners, shears off downwind, and thins out above the dogs.
-const groundBlow=(()=>{
- const n=38,step=1.5
- const geo=new T.PlaneGeometry(1,1,n,n),pos=geo.attributes.position
- const material=new T.ShaderMaterial({
-  uniforms:{windShift,weatherTime,storm,outbreak,flight,grain:{value:weatherNoise},lanternWorld},
-  transparent:true,depthWrite:false,side:T.DoubleSide,
-  vertexShader:`
-   varying vec3 field;varying float band;
-   void main(){
-    band=instanceMatrix[3].y;
-    field=position+vec3(0.,band,0.);
-    gl_Position=projectionMatrix*viewMatrix*vec4(field,1.);
-   }`,
-  fragmentShader:`
-   varying vec3 field;varying float band;
-   uniform float storm,windShift,weatherTime,outbreak,flight;
-   uniform vec3 lanternWorld;uniform sampler2D grain;
-   void main(){
-    vec3 ray=field-cameraPosition;
-    float dist=length(ray);
-    float edge=smoothstep(.44,2.3,dist)*(1.-smoothstep(13.,25.,dist));
-    if(edge<.004)discard;
-    // Stretch along the crosswind and bend the filaments around eddies.
-    vec2 p=vec2(field.x,field.z-.12*field.x);
-    p.x-=windShift*.95+weatherTime*.3+band*1.7;
-    vec2 eddy=texture2D(grain,p*vec2(.00062,.0022)+weatherTime*.00033).rg-.5;
-    p.y+=1.05*eddy.x+.21*sin(p.x*.56+weatherTime+band);
-    vec2 streak=texture2D(grain,p*vec2(.0012,.0078)+eddy*.005).rg;
-    float powder=texture2D(grain,p*vec2(.0027,.029)+streak*.003).b;
-    float tuft=.54*streak.x+.19*streak.y+.27*powder;
-    float cover=smoothstep(.435+.085*band-.11*outbreak,.83,tuft+.29*eddy.y);
-    float optical=cover*edge*(.25+.21*outbreak)*exp(-1.42*band);
-    vec3 lamp=lanternWorld-field;
-    vec3 tint=vec3(.821,.87,.91)+vec3(.27,.084,-.09)*exp(-dot(lamp,lamp)*.67);
-    gl_FragColor=vec4(tint,storm*(1.-flight)*optical);
-   }`
- })
- material.forceSinglePass=true
- const mesh=new T.InstancedMesh(geo,material,4)
- ;[.057,.176,.38,.73].forEach((height,i)=>mesh.setMatrixAt(i,new T.Matrix4().makeTranslation(0,height,0)))
- mesh.frustumCulled=false;mesh.renderOrder=6;scene.add(mesh)
- let prevX,prevD
- return ()=>{
-  mesh.visible=storm.value>.01&&flight.value<.99
-  if(!mesh.visible)return
-  const X=Math.round(camera.position.x/step)*step,D=Math.round(-camera.position.z/step)*step
-  if(X===prevX&&D===prevD)return
-  prevX=X;prevD=D
-  for(let j=0,k=0;j<=n;j++)for(let i=0;i<=n;i++,k++){
-   const px=X+(i-n/2)*step,pd=D+(j-n/2)*step
-   pos.setXYZ(k,px,worldSurface(px,pd),-pd)
-  }
-  pos.needsUpdate=true
- }
-})()
 // Integrate suspended powder in three depth-tested slices. Ray samples
 // stay in world space as the camera turns; distant trees disappear first.
 const blowingMist=(()=>{
@@ -778,19 +716,7 @@ function weather(dt,now){
  gust.value=(ridgeRun?.62+.59*breeze:(.19+.7*lakeWind+.19*(1-cos(s*.057)))*breeze)
  gust.value=Math.min(3.5,gust.value*(1-.67*storm.value)+winterLife.drift*1.2+storm.value*1.41+1.84*outbreak.value)
  windShift.value+=dt*gust.value*2.37
- groundBlow();blowingMist()
- for(let i=0;i<spindrift.length;i++){
-  const mist=spindrift[i],period=3.3+i%4*.58
-  const t=(now*.24+windShift.value*.42)/period+i*.683
-  const u=t%1
-  const d=((i*11.413+52-s)%38+38)%38
-  const lateral=11*(u-.5)
-  const at=s+d*cos(viewYaw)-lateral*sin(viewYaw)
-  const X=x+d*sin(viewYaw)+lateral*cos(viewYaw)
-  mist.position.set(X,surfaceHeight(X,at)+.07+.14*sin(i*45+u*6)**2+.21*T.MathUtils.smoothstep(abs(u-.5),.31,.5),-at)
-  mist.material.opacity=gust.value*(.24-.11*polar.value)*sin(PI*u)*T.MathUtils.smoothstep(d,3,11)*(1-T.MathUtils.smoothstep(d,28,38))
-  mist.visible=mist.material.opacity>.009
- }
+ blowingMist()
  if(bull.visible){
   const u=(now*.37)%1
   moosePuff.position.set(-1.35-.85*u,.092+.37*u,.12+.33*u)

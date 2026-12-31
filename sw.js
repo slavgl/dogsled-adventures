@@ -1,4 +1,4 @@
-const release='8D0BCC3F7C713CD5', files=["scene.js?v=3CAA9DDE58","run.js?v=DF35B1E96F","fallback.js?v=3792199EC5","journey.js?v=CA86D91131","encounters.js?v=E4CB343EB9","post.js?v=453844EE6C","three.js?v=13767D3750","trail-portrait.jpg","trail-wide.jpg","spruce.png","lunar.jpg","postmark.svg","paw.png","icon-192.png?paw=E1B42A7709","icon-512.png?paw=B47FDFB78C","maskable-512.png?paw=E6D0F3E081","apple-touch-icon.png","site.webmanifest"]
+const release='F415F8994C86922B', files=["scene.js?v=D093CA92DE","run.js?v=A8F57E37CC","fallback.js?v=3792199EC5","journey.js?v=44B0CE82F3","encounters.js?v=FA87F13D47","post.js?v=6CF5827445","three.js?v=13767D3750","trail-portrait.jpg","trail-wide.jpg","spruce.png","lunar.jpg","postmark.svg","paw.png","icon-192.png?paw=E1B42A7709","icon-512.png?paw=B47FDFB78C","maskable-512.png?paw=E6D0F3E081","apple-touch-icon.png","site.webmanifest"]
 // Only handle this game. Other GitHub Pages projects can share the origin.
 const keyPrefix='dogsled-adventures-'
 const cacheKey=keyPrefix+release

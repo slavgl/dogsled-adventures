@@ -1086,7 +1086,7 @@ const winterPost=(()=>{
  #postCard .stamps{display:flex;gap:5px;margin:8px 0}
  #postCard .stamps b{flex:1;height:5px;background:#c9b692;border-radius:6px}
  #postCard .stamps b.done{background:#be512e}
- body.inPost header,body.inPost section,body.inPost footer,body.inPost>button,body.inPost #views{visibility:hidden}
+ body.inPost header,body.inPost section,body.inPost footer,body.inPost>button{visibility:hidden}
  @media(max-height:520px){#postHud{top:52px;width:195px;grid-template-columns:56px auto}}
  `
  document.head.append(css)
@@ -1196,7 +1196,7 @@ const winterPost=(()=>{
   if(!dialog){
    returnMode=mode
    if(mode==='running')setMode('paused')
-   valley.openMap(false);showAngles(false);dialog=true
+   valley.openMap(false);dialog=true
    document.body.classList.add('inPost')
   }
   box.hidden=false;box.setAttribute('aria-label',title)

@@ -17,6 +17,7 @@ const winterLife=(()=>{
  }
  function reset(){
   begin()
+  if(cache.has('herd'))cache.get('herd').root.visible=false
   for(const dog of dogs){dog.attention=0;dog.noticed=null;dog.turnTo=0}
  }
  function notice(e,p,up=0){
@@ -119,11 +120,41 @@ const winterLife=(()=>{
    }
   }
  }
+ // Resident herds are independent of the temporary encounter slot.
+ // Keep their crossing and progress even when their terrain is unloaded.
+ const herdKey='paws.residentHerds.v1'
+ let residents=[]
+ try{
+  const saved=JSON.parse(localStorage.getItem(herdKey)||'[]')
+  if(Array.isArray(saved))residents=saved.filter(e=>e?.kind==='herd'&&[e.X,e.D,e.t,e.a,e.sign].every(Number.isFinite))
+ }catch{}
+ function saveHerds(){
+  try{localStorage.setItem(herdKey,JSON.stringify(residents,['kind','X','D','a','sign','crossing','t','age']))}catch{}
+ }
+ window.addEventListener('pagehide',saveHerds)
+ function settleHerd(e){
+  residents.push(e);saveHerds()
+ }
+ function visitHerds(dt,now){
+  const rig=cache.get('herd')
+  if(rig)rig.root.visible=false
+  for(const e of residents){
+   const range=Math.hypot(e.X-x,e.D-s)
+   // Only the model is culled, beyond even the wide camera's fog.
+   if(range>350)continue
+   const previous=e.t
+   e.age=Math.min(2,e.age+dt)
+   update(e,dt,now,range)
+   if(Math.floor(previous)!==Math.floor(e.t))saveHerds()
+   break
+  }
+ }
  function iceVisit(last){
   if(iceGap>0){iceGap--;return}
   if(lakeMargin(x+69*sin(heading),s+69*cos(heading))>.94)return
   const kind=lastIce==='herd'?'fisher':lastIce==='fisher'?'herd':iceKinds[Math.floor(Math.random()*2)]
-  const e=place(kind)||place('fisher')
+  const occupied=residents.some(e=>Math.hypot(e.X-x,e.D-s)<800)
+  const e=place(occupied?'fisher':kind)||place('fisher')
   if(e&&last!==e.kind){lastIce=e.kind;iceGap=1;return e}
  }
  function birdScene(root,owl){
@@ -414,12 +445,29 @@ const winterLife=(()=>{
   const pack=Array.from({length:herd?24:4},(_,i)=>runner(root,herd?'herd':'wolves',i))
   const upload=herd?herdInstances(root,pack):null
   return (e,t,now)=>{
-   const run=ease(t,0,.65),dist=(t<.65?.65*((t/.65)**3-.5*(t/.65)**4):t-.325)*(herd?6.7:5.9)
+   let run=ease(t,0,.65),dist=(t<.65?.65*((t/.65)**3-.5*(t/.65)**4):t-.325)*(herd?6.7:5.9)
+   if(herd){
+    // Scout ahead once. Slow to a standstill on the last safe stretch
+    // of the crossing, leaving the whole group on the ice.
+    if(e.crossing===undefined){
+     let far=38
+     while(far<142&&[-9,0,9].every(z=>lakeMargin(...world(e,-e.sign*(far+4),z))<.91))far+=4
+     e.crossing=far+15
+    }
+    const brake=clamp((dist-e.crossing+8)/16,0,1)
+    if(brake>0){
+     dist=e.crossing-8+16*(brake-brake**3+.5*brake**4)
+     run=1-ease(brake,0,1)
+    }
+    e.closest=Infinity
+   }
    pack.forEach(({g,pose},i)=>{
     if(herd){
-     const u=e.sign*(20-dist+(i%6)*3.17+1.12*sin(i*41)+1.79*sin(3.8*Math.floor(i/6))+.52*cos(dist*.16+i)),z=(Math.floor(i/6)-1.5)*4+1.41*cos(i*1.8)+.42*sin(now*1.8+i)
+     const u=e.sign*(20-dist+(i%6)*3.17+1.12*sin(i*41)+1.79*sin(3.8*Math.floor(i/6))+.52*cos(dist*.16+i)),z=(Math.floor(i/6)-1.5)*4+1.41*cos(i*1.8)+.42*run*sin(now*1.8+i)
      g.visible=true
-     g.position.set(u,floor(e,clamp(u,-38,38),z),z);g.rotation.y=e.sign===1?0:PI
+     const [X,D]=world(e,u,z),range=Math.hypot(X-x,D-s)
+     if(range<e.closest){e.closest=range;e.lookX=X;e.lookD=D}
+     g.position.set(u,surfaceHeight(X,D),z);g.rotation.y=e.sign===1?0:PI
     }else{
      const z=clamp(15-dist+i*2.88,-24,24),u=e.path[0].u+1.19*cos(i*4)+.39*sin(i+dist*.23)
      g.visible=true
@@ -795,7 +843,7 @@ const winterLife=(()=>{
     const low=i%3===0,b=(now*(low?.136:.065)+i*.618)%1
     p.material.color.copy(scene.fog.color)
     const u=125*(b-.5),z=front+21*sin(i*26+.07*now)
-    p.material.opacity=(low?.66:.39)*sin(b*PI)*e.fade*(.87+.13*cos(i*3.2+now*2))
+    p.material.opacity=(low?0:.24)*sin(b*PI)*e.fade*(.87+.13*cos(i*3.2+now*2))
     p.material.rotation=low?.05:.21*sin(i*11+now*.34)
     p.position.set(u,low?floor(e,u,z)+.51:y+5+5*cos(i*34+now*.24),z)
     p.scale.set(low?37:79,low?3.3+sin(now+i):32,1)
@@ -814,13 +862,21 @@ const winterLife=(()=>{
  }
  function update(e,dt,now,range){
   if(!cache.has(e.kind))cache.set(e.kind,build(e.kind))
-  active=cache.get(e.kind)
-  const {root,presence,animate}=active
+  const rig=cache.get(e.kind)
+  if(e.kind!=='herd')active=rig
+  const {root,presence,animate}=rig
   root.visible=true;root.position.set(e.X,0,-e.D);root.rotation.y=-e.a
   const trigger={owl:23,grouse:15,post:Math.max(32,v*4.7),wolves:Math.max(36,v*4.4),herd:Math.max(46,v*4.55),fisher:28,squall:52}
   if(e.t<0&&range<(trigger[e.kind]||128))e.t=0
   if(e.t>=0)e.t+=dt
-  const end=({wolves:6.64,herd:8.58,post:7.48,owl:6,grouse:4.5,squall:18})[e.kind]||1e8
+  if(e.kind==='herd'){
+   animate(e,Math.max(0,e.t),now)
+   e.t=Math.min(e.t,25)
+   presence.value=ease(e.age,0,1.58)
+   if(e.closest<50)notice(e,new T.Vector3(e.lookX,0,-e.lookD))
+   return
+  }
+  const end=({wolves:6.64,post:7.48,owl:6,grouse:4.5,squall:18})[e.kind]||1e8
   e.fade=ease(e.age,0,1.58)*(1-ease(range,91,127))*(1-ease(e.t,end-1.23,end))
   if(e.t>=end){root.visible=false;e.expired=true;return}
   presence.value=e.fade
@@ -828,5 +884,5 @@ const winterLife=(()=>{
   const p=obj.getWorldPosition(new T.Vector3())
   notice(e,p,up)
  }
- return {begin,reset,place,iceVisit,update,react,notice,get drift(){return drift}}
+ return {begin,reset,place,iceVisit,settleHerd,visitHerds,update,react,notice,get drift(){return drift}}
 })()
