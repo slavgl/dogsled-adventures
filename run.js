@@ -1579,7 +1579,7 @@ function makeMusher(){
    const shoulder=rider.worldToLocal(coat.localToWorld(new T.Vector3(.223*side,.441,0)))
    const k=knee.position.lerpVectors(hip,ankle,.505)
    const bend=Math.sqrt(Math.max(.003,.428**2-hip.distanceToSquared(ankle)*.25))
-   k.z-=bend;k.y-=(ankle.z-hip.z)*bend/.8
+   k.z-=bend;k.y+=(ankle.z-hip.z)*bend/.8
    k.x+=side*.009+.062*weight+(side>0?.052*step.out:0)
    const e=elbow.position.lerpVectors(shoulder,grip,.52)
    const fold=Math.sqrt(Math.max(.009,.343**2-shoulder.distanceToSquared(grip)*.25))
@@ -1615,57 +1615,97 @@ function makeMusher(){
  rider.traverse(o=>{if(o.material===enamelPaint)o.material=weave})
  casts(rider)
  let weight=0,hips=0,braking=0,ankle=0,look=0,load=0,previous=0
- let start=-10,plant=null,release=-10,travel=0
+ let across=0,grade=0,cushion=0
+ let launchStep=null
  function begin(){
-  start=time;plant=null;release=-10;travel=0
-  weight=hips=braking=ankle=look=load=previous=0
+  if(time===0)weight=hips=braking=ankle=look=load=previous=across=grade=cushion=0
+  launchStep={index:0,age:0,contact:0,returning:false,stroke:0,finish:false}
+ }
+ function kick(dt,brake){
+  const step=launchStep
+  if(!step)return {out:0,air:0,drive:0,heel:0,reach:0}
+  const smooth=t=>T.MathUtils.smoothstep(t,0,1)
+  // The first push starts on the deck. Keep the boot outboard through
+  // the following recoveries and shorten each sweep as speed builds.
+  let out=0,air=0,drive=0,heel=0,reach=0
+  for(let left=dt;left>0;left-=.01){
+   const h=Math.min(.01,left)
+   step.age+=h
+   if(brake||ride?.air||v>8.1||time-treeStop<.25)step.finish=true
+   const size=1-.095*step.index
+   if(!step.returning){
+    const t=step.index?1:smooth(step.age/.24)
+    out=t;reach=t*size;air=.185*sin(PI*t)
+    if(t===1){
+     step.contact+=h
+     step.stroke=Math.min(.63*size,step.stroke+v*h)
+     drive=step.stroke
+     heel=smooth((drive/size-.255)/.375)
+     if(step.finish||step.stroke>=.63*size||step.contact>.44){
+      step.finish||=step.index>=2||v>6.1
+      step.returning=true;step.age=0
+      step.duration=step.finish?.43:.355-.025*step.index
+      step.final=step.finish
+     }
+    }
+   }else{
+    const u=Math.min(1,step.age/step.duration),t=smooth(u)
+    const next=step.final?0:size-.095
+    out=step.final?1-smooth((u-.21)/.79):1
+    drive=step.stroke*(1-t)
+    reach=size+(next-size)*t
+    heel=smooth((step.stroke/size-.255)/.375)*(1-smooth(u/.76))
+    air=(step.final?.204:.15)*sin(PI*t)
+    if(u===1){
+     if(step.final){launchStep=null;break}
+     step.index++;step.age=step.contact=step.stroke=0;step.returning=false
+    }
+   }
+  }
+  if(dt===0)return step.pose||{out:0,air:0,drive:0,heel:0,reach:0}
+  return step.pose={out,air,drive,heel,reach}
  }
  function pose(dt,driver,jolt){
   rider.visible=!driver
   if(mode!=='running')dt=0
   const followRate=k=>1-Math.exp(-dt*k)
-  const elapsed=time-start
   const smooth=T.MathUtils.smoothstep
   const brake=keys.ArrowDown||brakeTap>0
   const moving=smooth(v,0,3)
-  const push=elapsed>=0&&elapsed<1.45
-  if(push&&release<start){
-   if(elapsed>=.21&&!plant){
-    plant={length:trail.at(-1).length}
-   }
-   if(plant)travel=Math.min(.65,trail.at(-1).length-plant.length)
-   if(travel>=.65||elapsed>.81||brake)release=time
-  }
-  const recovery=release<start?0:time-release
-  const returning=smooth(recovery,0,.39)
-  const out=push?smooth(elapsed,.034,.21)*(1-smooth(recovery,.105,.35)):0
-  const heel=out*smooth(travel,.23,.65)*(1-smooth(recovery,.02,.34))
-  const air=push?.181*sin(PI*smooth(elapsed,0,.21))+.222*sin(PI*returning):0
-  const reach=push?smooth(elapsed,.025,.215)*(1-returning):0
-  const drive=push?travel*(1-returning):0
-  const kickPose={out,air,drive,heel,reach}
-  const loadLeg=out*(1-.46*heel)
+  const kickPose=kick(dt,brake)
+  const {out,heel,reach,drive,air}=kickPose
+  const loadLeg=out*(1-.38*heel-.33*clamp01(air/.16))
   const steer=clamp(lean,-1,1)*moving
   const arc=clamp(angleGap(follow(5.6).a,follow(8).a)*v/2.65,-1,1)
   const accel=dt?clamp((v-previous)/dt,-6,5):0
   previous=v
   load+=(accel*.16-load)*followRate(6)
-  look+=(steer-look)*followRate(12)
-  weight+=(clamp(.44*steer+.62*arc,-1,1)-weight)*followRate(7.1)
-  hips+=(weight-hips)*followRate(5.7)
+  const turn=clamp(.35*steer+.6*arc,-1,1)
+  look+=(steer-look)*followRate(6)
+  weight+=(turn*smooth(abs(turn),.025,.13)-weight)*followRate(4.9)
+  hips+=(weight-hips)*followRate(5.2)
+  // Balance about the boots. Fast runner movement passes under the
+  // torso while sustained side slopes shift the hips uphill.
+  const roll=clamp(sled.rotation.z,-.39,.39)
+  const pitch=clamp(sled.rotation.x,-.42,.42)
+  across+=(roll-across)*followRate(6)
+  grade+=(pitch-grade)*followRate(5)
+  cushion+=((ride?.landing||0)-cushion)*followRate(14)
   ankle+=(Number(brake&&!out&&v>.03)-ankle)*followRate(brake?12:5)
   braking+=(ankle-braking)*followRate(brake?8:4)
   const brace=clamp01(v/10)
-  const balance=.009*sin(time*2.31)+moving*.011*sin(phase*.49)
-  const compress=.078*(ride?.landing||0)+.072*abs(hips)+.136*braking+.14*loadLeg+.027*Math.max(0,load)
-  coat.position.set(.159*hips+balance-.075*loadLeg-.058*ankle,
-    1.054-compress-.045*brace+.009*jolt+.007*sin(time*2.33),
-    1.17+.124*braking-.042*brace-.053*load+.033*heel)
-  coat.rotation.set(-.197-.154*brace+.084*braking-.106*load-.13*loadLeg+.012*jolt,
-    -.226*weight-.033+.134*reach-.16*drive,-.245*weight-balance+.077*loadLeg,'YXZ')
-  hood.rotation.set(.154+.13*brace+.12*load-.01*jolt,-.39*look+.071*sin(time*.91),.158*weight)
+  const balance=.004*sin(time*1.47)*(1-.82*moving)
+  const compress=.095*cushion+.056*abs(hips)+.136*braking+.137*loadLeg+.027*Math.max(0,load)
+    +.12*abs(grade)+.09*abs(across)+.24*abs(roll-across)
+  coat.position.set(.12*hips+balance-.049*loadLeg-.045*ankle+.41*roll+.14*across,
+    1.054-compress-.045*brace+.003*jolt+.005*sin(time*2.33),
+    1.17+.124*braking-.042*brace-.053*load+.033*heel-.21*pitch-.12*grade)
+  coat.rotation.set(-.197-.154*brace+.084*braking-.106*load-.11*loadLeg+.005*jolt-.74*pitch+.26*grade,
+    -.18*weight-.033+.094*reach-.13*drive,-.22*weight-balance+.055*loadLeg-.87*roll+.19*across,'YXZ')
+  hood.rotation.set(.154+.13*brace+.12*load-.19*grade,-.34*look+.046*sin(time*.91),.14*weight-.2*across)
   for(const update of limbs)update(hips,ankle,kickPose)
  }
+ pose.cancel=()=>{launchStep=null}
  pose.begin=begin
  return pose
 }
@@ -2639,12 +2679,12 @@ function frame(now){
  }
  if(autoPan&&framing){orbit.yaw+=cameraDt*.24;updateCameraButtons()}
  const freeLook=teamView||!home.hidden||abs(smooth.yaw)>.002||abs(smooth.pitch)>.002
- const villageView=mode==='ready'&&!teamView&&!angleMode&&!framing
+ const welcomeView=mode==='ready'&&!teamView&&!angleMode&&!framing
  if(renderer.isWebGLRenderer){
   const ease=1-Math.exp(-cameraDt*17)
   for(const k of ['yaw','pitch','zoom'])smooth[k]+=(orbit[k]-smooth[k])*ease
   fovLift+=((reduceMotion||teamView?0:3.5*T.MathUtils.smoothstep(v,4,14))-fovLift)*(1-Math.exp(-dt*3.7))
-  const fov=villageView?Math.max(50,2*Math.atan(.395/camera.aspect)*180/PI):(camera.aspect<.85?74:56)+fovLift
+  const fov=welcomeView?Math.max(52,2*Math.atan(.38/camera.aspect)*180/PI):(camera.aspect<.85?74:56)+fovLift
   const targetFov=2*Math.atan(Math.tan(fov*PI/360)/smooth.zoom)*180/PI
   if(abs(camera.fov-targetFov)>.001){camera.fov=targetFov;camera.updateProjectionMatrix()}
   if(!freeRoam&&mode==='done'&&!framing&&!freeLook&&!reduceMotion){
@@ -2653,7 +2693,7 @@ function frame(now){
    camera.position.z-=u*.43
    camera.lookAt((x+4.9*sin(viewYaw))*(1-u)+path(600)*u,.62+.16*u,-600-4.9*cos(viewYaw)*(1-u)-8.9*u)
   }
-  if(!villageView&&freeLook&&(!angleMode||abs(smooth.yaw)+abs(smooth.pitch)>.0001)){
+  if(!welcomeView&&freeLook&&(!angleMode||abs(smooth.yaw)+abs(smooth.pitch)>.0001)){
    const at=teamView?trail.at(-1):follow(angleMode>=2?3.65:4.48)
    const pivot=new T.Vector3(at.x,groundAt(at.d,at.x)+(teamView?.65:camera.aspect<.85?.62:.34),-at.d)
    const offset=camera.position.clone().sub(pivot)
@@ -2666,14 +2706,14 @@ function frame(now){
    camera.lookAt(pivot)
   }
  }
- if(villageView){
-  camera.position.set(13.54,1.96,-3.64)
-  camera.lookAt(0,1.44,-3.31)
+ if(welcomeView){
+  camera.position.set(-2.55,2.34,6.06)
+  camera.lookAt(0,1.11,-3.31)
  }
  winterPost.cameraShot(cameraDt)
  const sideAngle=abs(Math.atan2(sin(smooth.yaw),cos(smooth.yaw)))
  for(const dog of dogs){
-  const faceVisible=villageView||angleMode===2||teamView||sideAngle>.38||abs(dog.head.rotation.y)>.41||abs(dog.root.rotation.y+camA)>.43
+  const faceVisible=welcomeView||angleMode===2||teamView||sideAngle>.38||abs(dog.head.rotation.y)>.41||abs(dog.root.rotation.y+camA)>.43
   dog.jaw.visible=faceVisible
   dog.jaw.userData.lower.morphTargetInfluences[0]=clamp01(-dog.jaw.rotation.x/.39)
  }
@@ -2751,13 +2791,11 @@ function frame(now){
  trackSun(x,s)
  updateShafts()
  updateFlare()
- renderer.render(scene,camera);requestAnimationFrame(frame)
+ renderer.render(scene,camera)
+ if(document.body.classList.contains('starting')){
+  document.body.classList.remove('starting')
+  go.disabled=false
+  window.onerror=null
+ }
+ requestAnimationFrame(frame)
 }
-
-
-hint.innerHTML='Explore the valley with your team.<br>Hold Hike to run · Haw and Gee to steer'
-go.textContent='Free roam →'
-go.disabled=false
-window.onerror=null
-
-

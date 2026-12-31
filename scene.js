@@ -98,7 +98,7 @@ let eyeAdapt=0
 const daylight=new T.Vector3(.082,.194,-1).normalize()
 const weatherTime={value:0},polar={value:0},torchPos={value:new T.Vector3()},torchAim={value:new T.Vector2(0,-1)}
 let skyMode=routeParams.get('sky')==='cycle'?'cycle':routeParams.get('sky')==='aurora'||(lakeRun&&!routeParams.has('sky'))?'aurora':'sunset'
-polar.value=Number(skyMode==='aurora')
+polar.value=1
 const lunarAxis=new T.Vector3(.096,.227,-1).normalize()
 const lanternWorld={value:new T.Vector3()},lanternPower={value:0}
 const bounceDay=new T.Color(0xa5bce1),bounceNight=new T.Color(0x697db8)
@@ -110,11 +110,12 @@ const fixedSun=daylight.clone(),sunPath=new T.Vector3()
 let solarTime=0
 function updateLight(dt,x,s,yaw){
  // Eight minutes from first light back to dawn. Freeze on pause and in photos.
- const cycling=skyMode==='cycle'
+ const preview=mode==='ready'&&!document.getElementById('preferences')?.open
+ const cycling=!preview&&skyMode==='cycle'
  if(cycling&&mode==='running')solarTime=(solarTime+dt)%480
  const phase=solarTime*PI/240+.12,altitude=sin(phase)
  const blend=1-Math.exp(-dt*2.6)
- const night=cycling?1-T.MathUtils.smoothstep(altitude,-.16,.105):Number(skyMode==='aurora')
+ const night=cycling?1-T.MathUtils.smoothstep(altitude,-.16,.105):Number(preview||skyMode==='aurora')
  noon.value+=((cycling?T.MathUtils.smoothstep(altitude,.16,.84):0)-noon.value)*blend
  if(cycling)sunPath.set(-.62*cos(phase),Math.max(.028,.55*altitude),-1).normalize()
  daylight.lerp(cycling?sunPath:fixedSun,blend).normalize()

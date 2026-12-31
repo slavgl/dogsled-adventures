@@ -67,7 +67,7 @@
  })
 })()
 </script>
-<meta name="release" content="0FEE709A503BAD84"><title>Paws of Hope</title>
+<meta name="release" content="4463D01E5DCB2968"><title>Paws of Hope</title>
 
 
 <style>
@@ -194,6 +194,8 @@ section:has(#routes:not([hidden])){gap:10px}
 .framing #views{top:72px}
 @media(max-width:400px){#daylight button{padding:9px 10px;gap:4px}}
 
+.welcome section:has(#getApp:not([hidden])):has(#newStory:not([hidden])){padding-bottom:max(2svh,env(safe-area-inset-bottom));gap:6px}
+.welcome section:has(#getApp:not([hidden])) #choices{gap:6px}
 .welcome #choices #getApp{order:3;justify-content:center;min-height:34px;font:600 13px system-ui;padding:5px;background:transparent;border:0;box-shadow:none}
 body:not(.welcome) #newStory{display:none}
 .welcome>canvas{pointer-events:none;cursor:default}
@@ -202,7 +204,6 @@ body:not(.welcome) #newStory{display:none}
 .welcome #stamp{width:clamp(46px,9svh,84px);filter:drop-shadow(0 3px 6px #0c1a36)}
 .welcome header small{display:none}
 .welcome h1{font-size:min(13vw,9svh,86px);letter-spacing:-.045em;text-shadow:0 3px 2px #1e243c80,0 5px 22px #11213f}
-.welcome h1:after{content:"LONG LAKE  ·  WINTER POST";display:block;font:700 clamp(10px,1.4svh,14px) system-ui;letter-spacing:.24em;margin-top:14px;color:#ffdda6}
 .welcome :is(#readout,#hint,#roam),.welcome>button{display:none!important}
 .welcome section{display:flex;flex-direction:column;justify-content:center;gap:10px;padding:9svh 12px max(6svh,env(safe-area-inset-bottom));background:linear-gradient(transparent,#11233ec4 53%,#091931f2)}
 .welcome #choices{flex-direction:column;gap:10px}
@@ -226,10 +227,16 @@ body:not(.welcome) #newStory{display:none}
  .welcome #go,.welcome #choices button{width:min(29vw,192px);font-size:17px}
  .welcome #stamp{width:10svh}
  .welcome #choices #getApp{position:fixed;right:8px;top:6px;width:auto;font-size:12px}
- .welcome h1:after{margin-top:5px;font-size:9px}
  #preferences{padding:10px}#preferences #mute{margin:8px auto}#preferences h2{margin-bottom:8px}
 }
+body.starting{background:linear-gradient(#162745,#455685 47%,#b88382 74%,#152842)}
+.starting section,.starting>canvas{visibility:hidden}
+body.starting:after{content:"";position:fixed;bottom:12%;left:50%;width:24px;height:24px;margin-left:-12px;border:2px solid #fff3;border-top-color:#ffdfa5;border-radius:50%;animation:waiting 1s linear infinite}
+@keyframes waiting{to{transform:rotate(360deg)}}
+.welcome.failed #hint{display:block!important}
+.failed #choices{display:none}
 </style>
+<body class="welcome starting">
 <header><div>
 <img id="stamp" src="paw.png" alt="">
 <div><small>Long Lake · Winter post</small><h1>Paws of Hope</h1></div></div>
@@ -260,10 +267,10 @@ body:not(.welcome) #newStory{display:none}
 <div><svg viewBox="0 0 64 40"><path d="M3 34h58M14 19l18-14 18 14-3 2L32 10 17 21ZM18 21v13h28V21M28 34V22h8v12M42 13V5h4v11M21 23h4v4h-4Zm18 0h4v4h-4ZM8 34V12l-5 9h10l-5-9M5 21l-4 7h13l-4-7m46 13V14l-5 9h10l-5-9m-3 9-3 6h12l-3-6"/></svg>Birch Lodge</div>
 </div><div id="hint">Hold Hike to run. Release to slow down. Steer with Haw and Gee.</div><button id="go" disabled>Open in Chrome with JavaScript enabled</button><div id="choices"><button id="roam">Free roam</button><button id="mute" aria-pressed="true">Sound off</button><button id="restart" hidden>Back to cabin</button></div></section>
 <script>
-window.onerror=function(message){document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
+window.onerror=function(message){document.body.classList.remove('starting');document.body.classList.add('failed');document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
 document.getElementById('go').textContent='Loading trail…'
 </script>
-<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=F236852F34"></script><script src="run.js?v=79D3F8A5F3"></script><script src="journey.js?v=49CB991256"></script><script src="encounters.js?v=E4CB343EB9"></script><script src="post.js?v=B07ABE1E32"></script></html>
+<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=2716C0EC5C"></script><script src="run.js?v=C733AA6265"></script><script src="journey.js?v=49CB991256"></script><script src="encounters.js?v=E4CB343EB9"></script><script src="post.js?v=AF33462ABA"></script></html>
 
 
 

@@ -29,6 +29,17 @@ const winterPost=(()=>{
    for(const [a,b] of knots)for(let r=1;r<=5;r++){
     c.beginPath();c.ellipse(a,b,r*4,r*1.6,.02,0,2*PI);c.strokeStyle='#582713aa';c.stroke()
    }
+   // Silvered grain, deep checks and old water streaks along each log.
+   for(let i=0;i<38;i++){
+    const x=rand()*n,y=rand()*128
+    c.fillStyle=i%3?'#bfc1b21c':'#291a1629'
+    c.beginPath();c.ellipse(x,y,25+rand()*153,1+rand()*6,.015*sin(i),0,PI*2);c.fill()
+   }
+   for(let i=0;i<5;i++){
+    const x=rand()*n,y=21+rand()*85
+    c.fillStyle='#301a16a1';c.beginPath();c.moveTo(x-81,y+2);c.lineTo(x,y-2)
+    c.lineTo(x+118,y+3);c.lineTo(x+12,y+1);c.fill()
+   }
    c.fillStyle='rgba(48,19,15,'+(j*.068)+')';c.fillRect(0,0,n,128);c.restore()
   }
   for(let i=0;i<4;i++){
@@ -56,7 +67,7 @@ const winterPost=(()=>{
   }
   return geo
  })
- const pineFinish=[0xffedda,0xe8c6ae,0xffdeb5,0xcfb9b0].map(color=>new T.MeshLambertMaterial({color,map:pine,emissiveMap:pine,emissive:0xffffff,emissiveIntensity:.14}))
+ const pineFinish=[0xffedda,0xe8c6ae,0xffdeb5,0xcfb9b0].map(color=>new T.MeshLambertMaterial({color,map:pine,emissiveMap:pine,emissive:0xffffff,emissiveIntensity:.075}))
  const panes=new T.MeshBasicMaterial({map:texture(128,(c,n)=>{
   const light=c.createRadialGradient(67,91,2,65,72,83)
   light.addColorStop(0,'#fffddd');light.addColorStop(.52,'#ffce72');light.addColorStop(1,'#b34415')
@@ -65,6 +76,41 @@ const winterPost=(()=>{
    c.fillStyle='#86290845';c.beginPath();c.moveTo(0,0);c.lineTo(36-j*7,0);c.quadraticCurveTo(29,55,10,83);c.lineTo(24,128);c.lineTo(0,128);c.fill();c.translate(n,0);c.scale(-1,1)
   }
  })})
+ // Use the local height for snow-line staining and world space to
+ // stagger worn patches across houses that share a timber texture.
+ function patina(material,boards){
+  material.customProgramCacheKey=()=>boards?'paintedWood':'logWood'
+  material.onBeforeCompile=shader=>{
+   shader.uniforms.patina={value:weatherNoise}
+   shader.vertexShader='varying vec4 woodPos; varying float localBoard;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    localBoard=position.x; woodPos=vec4((modelMatrix*vec4(position,1.)).xyz,position.y);
+   `)
+   shader.fragmentShader='varying vec4 woodPos; varying float localBoard; uniform sampler2D patina;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+    #include <color_fragment>
+    vec2 p=vec2(woodPos.x+.81*woodPos.z,woodPos.w);
+    float damp=1.-smoothstep(.1,1.05,p.y);
+    float wash=texture2D(patina,p*vec2(.018,.007)).r;
+    float fleck=texture2D(patina,p*vec2(.084,.16)).g;
+    float grain=texture2D(patina,p*vec2(.026,.49)).b;
+    float worn=smoothstep(.58,.87,.57*wash+.26*fleck+.17*grain);
+    float exposed=1.-smoothstep(.52,.78,diffuseColor.b);
+    vec3 wood=diffuseColor.rgb;
+    ${boards?`
+    float scraped=(1.-smoothstep(.18,.78,abs(localBoard)))*(1.-smoothstep(.2,.42,p.y));
+    wood=mix(wood,vec3(.33,.17,.086),.72*worn+.42*scraped);
+    wood*=.75+.27*grain+.15*fleck;
+    `:`
+    wood=mix(wood,vec3(dot(wood,vec3(.3,.55,.15))),.17+.48*wash);
+    wood*=.94+.14*grain;
+    `}
+    diffuseColor.rgb=mix(diffuseColor.rgb,wood*(1.-.42*damp-.21*wash),exposed);
+   `)
+  }
+  return material
+ }
+ const oldPaint=patina(enamelPaint.clone(),true)
+ pineFinish.forEach(m=>patina(m,false))
  function izba(town,id,k,dx,dd,yaw){
   const X=town.X+dx,D=town.D+dd
   const h=group(town.root,dx,surfaceHeight(X,D),-dd)
@@ -204,7 +250,19 @@ const winterPost=(()=>{
    for(let i=0;i<8;i++)b(snow,q*3.53,2.76,i*.8-2.8,.37,.22+.095*sin(i*5+k),1.2,ball)
   }
   b(snow,0,5.56,0,.69,.39,6.5,ball)
+  // Worn tread edges and a patch of snow left at either end.
+  const front=k%2?3.556:4.796
+  b(0x986b48,0,k%2?.117:.145,front,1.71,.029,.032)
+  for(const side of [-1,1]){
+   b(snow,.755*side,k%2?.123:.155,front-.145,.35,.087,.3,ball)
+   for(let i=0;i<3;i++){
+    const y=.64+i*.65
+    b(0x251d19,side*.52,y,2.785,.029,.029,.018,ball)
+   }
+   if(side>0)b(0x422a1d,side*.35,1.31,2.761,.092,.246,.022)
+  }
   finishScenery(h)
+  for(const part of h.children)if(part.material===enamelPaint)part.material=oldPaint
   if(k%2===0)block(X+3.91*h.scale.z*sin(yaw),D-3.91*h.scale.z*cos(yaw),1.53)
   for(const a of [-2.25,0,2.25])for(const z of [-1.68,0,1.68])
    block(X+a*cos(yaw)+z*sin(yaw),D+a*sin(yaw)-z*cos(yaw),2.17)
@@ -278,23 +336,48 @@ const winterPost=(()=>{
   map.anisotropy=4
   return map
  }
- function villager(t,id,u,d,extra=false){
+ const homespun=enamelPaint.clone()
+ homespun.onBeforeCompile=shader=>{
+  shader.uniforms.yarn={value:weatherNoise}
+  shader.vertexShader='varying vec3 woolPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nwoolPos=position;')
+  shader.fragmentShader='varying vec3 woolPos;uniform sampler2D yarn;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec2 uvKnit=vec2(woolPos.x+.62*woolPos.z,woolPos.y);
+   vec3 thread=texture2D(yarn,uvKnit*.86).rgb;
+   float fold=texture2D(yarn,uvKnit*vec2(.05,.15)).r;
+   diffuseColor.rgb*=.66+.29*fold+.33*thread.b;
+   diffuseColor.rgb+=vec3(.052,.045,.038)*smoothstep(.73,.96,thread.r)*max(0.,vNormal.y);
+  `)
+ }
+ function villager(t,id,u,d,extra=false,role=''){
+  const child=role==='child',elder=role==='elder',artist=role==='artist'
+  const local=towns.indexOf(t)
   const man=id===2||id===4,skin=[0xefb895,0xf3bc99,0xda997b,0xde9974,0xe3ad89][id]
-  const wool=[0xe8c698,0xf0b447,0xcc5231,0x216965,0xc8a766][id],coat=extra?[0x416453,0x935235,0x55435c,0x526079,0x715340][id]:t.color
-  const hair=hairTones[id],dark=0x322732
+  const wool=[0xe8c698,0xf0b447,0xcc5231,0x216965,0xc8a766][id],coat=child?[0xf5ab32,0xda5151,0x35a5b5,0xdd6952,0x82ad49][local]:artist?0x365471:elder?0x644359:extra?[0x416453,0x935235,0x55435c,0x526079,0x715340][id]:t.color
+  const hair=child?[0x774839,0xae7845,0x422b20,0x653229,0xa97a50][local]:elder?0xd1c6bc:hairTones[id],dark=0x322732
   const root=group(t.root,u,surfaceHeight(t.X+u,t.D+d),-d)
   const body=group(root,0,.78,0),head=group(body,0,.73,.033)
   const limbs=[],boots=[]
   const round=(o,c,x,y,z,w,h,d)=>part(o,c,x,y,z,w,h,d,ball)
-  const scale=[.95,.99,1.07,.97,1.03][id]*(extra?.96:1)
-  root.scale.setScalar(scale)
+  const scale=[.95,.99,1.07,.97,1.03][id]*(child?.64:elder?.91:extra?.96:1)
+  root.scale.set(scale*[1,.92,1.09,.96,.99][id],scale,scale)
+  head.scale.set(1,1+.045*(id-2),1)
+  if(child)head.scale.setScalar(1.29)
+  if(elder)body.rotation.x=.16
   // Profiled jaw, cheeks, forehead, winter flush and hand-painted eyes.
   const face=tailored(head,[[-.141,.038,.057,.047,skin],[-.122,.078,.098,.024,skin],[-.078,.119,.13,.01,skin],[-.021,.141,.151,0,skin],[.058,.139,.149,-.003,skin],[.126,.113,.119,-.009,skin],[.168,.042,.074,0,skin]],36,0)
   face.material=new T.MeshLambertMaterial({map:faceMap(id)})
-  round(head,0xe49473,0,-.008,.149,.043,.047,.039)
+  tailored(head,[[-.028,.008,.01,.15,skin],[-.019,.02,.017,.157,skin],[-.007,.018,.021,.16,skin],[.014,.012,.015,.149,skin],[.051,.009,.008,.14,skin]],14,0)
+  for(const q of [-1,1]){
+   round(head,skin,q*.014,-.016,.157,.019,.016,.022)
+   round(head,0x874838,q*.01,-.021,.166,.008,.005,.009)
+  }
   round(head,hair,0,.02,-.058,.327,.345,.266)
   for(const q of [-1,1]){
-   round(head,hair,.126*q,.042,.052,.058,.205,.094)
+   for(let i=0;i<4;i++){
+    const lock=round(head,i===1&&id===0?0xbfb1a0:hair,q*(.112+.009*i),.042+.007*i,.076-.019*i,.044,.14+.025*cos(i+id),.052)
+    lock.rotation.x=.34-.14*i;lock.rotation.z=q*.12
+   }
    round(head,skin,.132*q,-.022,.011,.058,.087,.052)
    if(id===0||id===3){
     const lens=part(head,0x593521,.063*q,.022,.146,1,1,1,new T.TorusGeometry(.042,.0035,6,28))
@@ -305,18 +388,25 @@ const winterPost=(()=>{
     round(head,hair,.037*q,-.038,.14,.096,.039,.039).rotation.z=-.24*q
     for(let j=0;j<7;j++)round(head,hair,q*(.029+.014*j),-.09+.01*j,.095-.009*j,.059,.133-.009*j,.065)
    }
-   if(id===1)for(let j=0;j<11;j++)round(body,hair,.148*q+.012*sin(j*3),.718-j*.034,.087+.014*j,.071-j*.002,.073,.07)
+   if(id===1&&(!child||local%2))for(let j=0;j<11;j++)round(body,hair,.148*q+.012*sin(j*3),.718-j*.034,.087+.014*j,.071-j*.002,.073,.07)
   }
   if(id===0||id===3)beam(head,0x593521,[-.025,.027,.157],[.025,.027,.157],.006)
   if(man)round(head,hair,0,-.109,.066,.204,id===4?.17:.113,.129)
-  const hat=man?dark:id===1?0x903935:coat
+  const hat=artist?0x9b3031:child?[0x207685,0xffbe67,0x8e2e2a,0x452f5c,0x426098][local]:man?dark:id===1?0x903935:coat
   tailored(head,[[.071,.162,.175,-.006,hat],[.083,.182,.191,-.009,hat],[.132,.182,.185,-.016,hat],[.14,.168,.161,-.018,hat],[.19,.15,.146,-.04,hat],[.227,.112,.111,-.059,hat],[.241,.036,.036,-.076,hat],[.245,0,0,-.08,hat]],24)
-  for(let i=0;i<36;i++){
-   const a=2*PI*i/36
-   round(head,man?0x62493b:id===0?0xecd5b0:hat,.165*sin(a),.1+.005*cos(5*a),-.008+.173*cos(a),.059,.071+.012*sin(i*3),.059)
+  const rib=man?0x62493b:id===0?0xecd5b0:hat
+  tailored(head,[[.067,.176,.188,-.008,rib],[.075,.186,.194,-.009,rib],[.126,.186,.195,-.011,rib],[.137,.174,.179,-.014,rib]],40,.001)
+  for(let i=0;i<44;i++){
+   const a=2*PI*i/44
+   round(head,rib,.184*sin(a),.102,-.01+.192*cos(a),.017,.066+.004*sin(i*3),.015)
   }
   if(man)for(const q of [-1,1])round(head,0x4d3831,.16*q,.02,-.026,.071,.212,.174)
-  else round(head,wool,0,.253,-.087,.115,.11,.113)
+  else if(artist){
+   round(head,hat,.035,.177,-.021,.45,.137,.403).rotation.z=-.18
+   round(head,hat,.048,.241,-.022,.047,.044,.049)
+  }else round(head,wool,0,.253,-.087,.115,.11,.113)
+  if(child)for(const q of [-1,1])round(head,0xffe4bb,q*.152,.008,-.006,.09,.141,.149)
+  if(elder)round(head,hair,0,.034,-.143,.23,.224,.218)
   // Fur-lined parka with separate placket, woven bands and brass toggles.
   const bottom=man?-.147:-.29
   tailored(body,[[bottom,.26,.191,0,stock],[bottom+.014,.288,.202,0,wool],[bottom+.038,.289,.204,0,wool],[bottom+.06,.288,.204,0,coat],[.036,.24,.178,0,coat],[.091,.227,.175,0,coat],[.125,.237,.185,0,coat],[.29,.246,.186,0,coat],[.45,.26,.17,0,coat],[.501,.24,.162,0,coat],[.54,.17,.14,0,coat],[.566,.127,.107,0,wool]],24,.0045)
@@ -327,13 +417,15 @@ const winterPost=(()=>{
   }
   for(const q of [-1,1]){
    const boot=group(root,.124*q,.77,0)
-   boots.push(boot)
-   tapered(boot,0x353343,[0,0,0],[0,-.51,0],.102,.079)
-   tapered(boot,stock,[0,-.396,0],[0,-.709,0],.102,.085)
-   part(boot,0x987459,0,-.444,0,.207,.048,.21,pole)
-   round(boot,0x412925,0,-.697,.037,.204,.166,.323)
-   round(boot,0x221e22,0,-.746,.039,.207,.055,.336)
-   finishScenery(boot)
+   const shin=group(boot,0,-.354,0)
+   boot.shin=shin;boots.push(boot)
+   tailored(boot,[[-.42,.067,.076,0,dark],[-.373,.087,.09,.005,dark],[-.326,.092,.09,0,dark],[-.29,.084,.083,0,dark],[-.11,.105,.11,0,dark],[.055,.099,.11,0,dark]],14)
+   round(shin,dark,0,-.018,.008,.168,.158,.183)
+   tapered(shin,stock,[0,-.044,0],[0,-.355,0],.099,.081)
+   part(shin,0x987459,0,-.09,0,.204,.04,.205,pole)
+   round(shin,0x412925,0,-.343,.037,.195,.155,.307)
+   round(shin,0x221e22,0,-.392,.039,.201,.056,.322)
+   finishScenery(boot);finishScenery(shin)
    const upper=group(body,q*.214,.438,0),lower=group(upper,q*.058,-.281,0)
    limbs.push({upper,lower,q})
    round(upper,coat,q*.031,-.129,0,.185,.406,.218)
@@ -342,7 +434,14 @@ const winterPost=(()=>{
    round(lower,stock,-q*.054,-.312,.041,.053,.093,.071)
    finishScenery(upper);finishScenery(lower)
   }
-  for(let j=0;j<3;j++)round(body,j===1?0xf6d8a3:wool,0,.494+j*.043,.023,.476-j*.036,.101,.418-j*.018).rotation.z=.11*(j-1)
+  // Wrapped scarf, folded pockets and a line of contrasting stitching.
+  tailored(body,[[.45,.192,.168,.02,wool],[.471,.23,.206,.025,wool],[.51,.224,.199,.019,wool],[.518,.219,.191,.021,0xf6d8a3],[.527,.226,.195,.022,wool],[.566,.216,.192,.02,wool],[.573,.197,.171,.019,wool],[.612,.18,.16,.02,wool],[.62,.127,.105,.02,wool]],30,.002).rotation.z=.055
+  for(const q of [-1,1]){
+   const flap=part(body,coat,q*.149,.094,.15,.124,.048,.037,pack)
+   flap.rotation.y=q*.5;flap.rotation.z=q*.26
+   seam(body,stock,.005,[q*.09,.054,.18],[q*.14,.069,.163],[q*.20,.091,.121])
+   if(q>0)for(let i=0;i<7;i++)part(body,wool,.039,.135+.043*i,.192,.005,.018,.006)
+  }
   part(body,wool,.132,.329,.188,.105,.299,.045).rotation.z=.19
   for(let j=0;j<4;j++)part(body,stock,.16,.192+j*.023,.213,.107,.006,.009).rotation.z=.19
   if(!id||id===2||id===3){
@@ -350,32 +449,104 @@ const winterPost=(()=>{
    part(body,0x83432b,.216,.018,.109,.191,.19,.119,pack)
    part(body,brass,.213,.042,.174,.036,.04,.008)
   }
+  if(artist){
+   // A small landscape facing the road on a folding wooden easel.
+   const stand=group(root,.68,0,.32)
+   stand.rotation.y=-.5
+   for(const q of [-1,1])beam(stand,0x98603a,[q*.285,.01,0],[q*.075,1.39,0],.026)
+   beam(stand,stock,[0,0,-.47],[0,1.24,0],.025)
+   part(stand,0xa67446,0,.83,.025,.72,.044,.13)
+   const canvas=texture(128,(c,n)=>{
+    c.fillStyle=local===0?'#eba785':'#789fbb';c.fillRect(0,0,n,n)
+    c.fillStyle='#ffe8a2';c.beginPath();c.arc(83,40,16,0,PI*2);c.fill()
+    for(let i=0;i<3;i++){
+     c.fillStyle=['#bdb2be','#7a8293','#fbebcd'][i]
+     c.beginPath();c.moveTo(0,128)
+     for(let x=0;x<=128;x+=4)c.lineTo(x,62+18*i+12*sin(x*.053+3*i)+4*sin(x*.182))
+     c.lineTo(128,128);c.fill()
+    }
+    c.fillStyle='#274450'
+    for(const x of [12,32,44,103,114])for(let j=0;j<3;j++){
+     const y=44+24*sin(x)+j*14
+     c.beginPath();c.moveTo(x,y);c.lineTo(x-10,y+36);c.lineTo(x+9,y+36);c.fill()
+    }
+   })
+   const panel=new T.Mesh(new T.PlaneGeometry(.62,.48),new T.MeshLambertMaterial({map:canvas}))
+   panel.position.set(0,1.095,.068);stand.add(panel)
+   part(stand,stock,0,1.095,.03,.65,.51,.062)
+   finishScenery(stand)
+   const hand=limbs[1].lower
+   beam(hand,0xbb8540,[0,-.49,0],[0,-.118,.224],.012)
+   beam(hand,brass,[0,-.142,.208],[0,-.08,.247],.014)
+   round(hand,0xc15729,0,-.069,.254,.033,.058,.032).rotation.x=.53
+   const palette=limbs[0].lower
+   round(palette,0xc4925c,0,-.328,.056,.296,.046,.218)
+   for(let j=0;j<5;j++)round(palette,[0xb3412e,0xffd659,0x438284,0x3859a4,snow][j],.102*cos(j),-.353,.056+.074*sin(j),.043,.017,.033)
+   finishScenery(hand);finishScenery(palette)
+  }
+  if(elder){
+   const staff=limbs[1].lower
+   beam(staff,0x694531,[0,-.264,.008],[0,-1.212,.007],.021)
+   beam(staff,0x9c7542,[0,-.271,-.09],[0,-.271,.077],.024)
+   finishScenery(staff)
+  }
   finishScenery(body);finishScenery(head)
+  root.traverse(o=>{if(o.material===enamelPaint)o.material=homespun})
   shadow(root,.85,.65,.43)
   const breath=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xfff3e9,depthWrite:false,transparent:true}))
   head.add(breath)
-  return {root,head,body,boots,limbs,breath,extra,u,d,id}
+  return {root,head,body,boots,limbs,breath,extra,u,d,id,role}
  }
  function greet(actor,t,now,range){
   const {root,head,body,boots,limbs,breath,extra,u,d,id}=actor
   root.visible=range<78
   if(!root.visible)return
+  const child=actor.role==='child',elder=actor.role==='elder',artist=actor.role==='artist'
   const w=now+id*2.347+u
-  const stride=extra?sin(.39*w):0
-  const walking=extra?T.MathUtils.smoothstep(abs(cos(.39*w)),.05,.38):0
+  const stride=actor.parent?(actor.parent.root.position.x-actor.parent.u)/1.81:extra&&!artist&&!elder?sin(.39*w):0
+  const walking=T.MathUtils.smoothstep(Math.sqrt(Math.max(0,1-stride*stride)),.05,.38)*Number(extra&&!elder&&!artist)
   root.position.x=u+stride*1.81
-  const yaw=extra?Math.atan2(cos(.39*w),.12):Math.atan2(x-t.X-root.position.x,t.D-d-s)
+  if(extra)root.position.y=surfaceHeight(t.X+root.position.x,t.D+d)
+  const footPhase=(child?27:18)*stride
+  const shift=walking*.031*cos(footPhase)+.012*sin(w*1.25)
+  body.position.x=shift
+  const yaw=artist?Math.atan2(-u,-d):actor.parent?actor.parent.root.rotation.y:walking||actor.role==='parent'?Math.atan2(cos(.39*w),.12):Math.atan2(x-t.X-root.position.x,t.D-d-s)
   root.rotation.y+=angleGap(yaw,root.rotation.y)*.1
   const wave=(1-T.MathUtils.smoothstep(range,15,42))*(extra?0:T.MathUtils.smoothstep(sin(w*1.48),-.54,.11))
-  body.rotation.z=.026*sin(w*1.71)+wave*.042
-  body.position.y=.78+.006*sin(w*2.7)+walking*.017*abs(sin(w*5.3))
+  body.rotation.z=-shift*.67+wave*.042
+  body.rotation.y=.084*walking*sin(footPhase)+.06*wave
+  body.position.y=.78+.006*sin(w*2.7)+walking*.018*abs(cos(footPhase))
   head.rotation.set(.047*cos(w*2.1),.19*sin(w*1.22)*(.5+walking),.043*sin(w*.91)-.066*wave)
   for(const [i,{upper,lower,q}] of limbs.entries()){
-   const hi=i?0:wave,step=walking*q*sin(12*stride)
-   boots[i].rotation.x=.35*step
-   boots[i].position.y=.77+.044*walking*Math.max(0,q*cos(12*stride))
-   upper.rotation.set(-.095-.39*step-.55*hi,0,q*(.13+.055*cos(w*2)+1.67*hi))
-   lower.rotation.set(-.38-.15*sin(w*1.4+i)-.41*hi,0,q*(.98+.36*sin(6*w))*hi)
+   const hi=i?0:wave,step=walking*q*sin(footPhase)
+   const swing=walking*Math.max(0,-q*cos(footPhase)*Math.sign(sin(root.rotation.y)))
+   const boot=boots[i],shin=boot.shin
+   const flex=.075+.53*swing*swing
+   boot.rotation.x=.235*step-.5*flex
+   shin.rotation.x=flex
+   boot.position.y=.77-.02*step*step+.034*swing
+   boot.rotation.z=-q*.022+.028*sin(w*1.25)
+   upper.rotation.set(-.14-.29*step-.49*hi,0,q*(.135+.027*cos(w*2)+1.52*hi))
+   lower.rotation.set(-.47-.105*sin(w*1.4+i)-.32*hi+.19*step,0,q*(1.22+.33*sin(6*w))*hi)
+  }
+  if(child){
+   head.rotation.x=-.23+.096*sin(w*2)
+   head.rotation.y=.38*sin(.82*w)
+   body.position.y+=.042*abs(sin(footPhase))
+  }
+  if(elder){
+   body.position.z=.058
+   head.rotation.x-=.12
+   limbs[1].upper.rotation.set(-.46,0,.18)
+   limbs[1].lower.rotation.set(.30,0,-.18)
+  }
+  if(artist){
+   const dab=.5+.5*sin(w*1.6)
+   head.rotation.x=.14+.19*dab
+   limbs[0].upper.rotation.set(-.28,0,-.13)
+   limbs[0].lower.rotation.set(-1.22,0,.26)
+   limbs[1].upper.rotation.set(-.52-.24*dab,0,.09)
+   limbs[1].lower.rotation.set(-1.19+.65*dab,-.31,-.56-.31*dab)
   }
   const puff=(w*.45)%1
   breath.position.set(.061*puff,.04+.18*puff,.24+.46*puff)
@@ -627,9 +798,14 @@ const winterPost=(()=>{
   const resident=[-119,22,-13,-22,11][id]*PI/180
   t.actor=villager(t,id,7.7*sin(resident),7.7*cos(resident))
   const spot=t.sites[id===1?3:1]
-  t.neighbour=villager(t,(id+2)%5,spot.u*.63,spot.d*.63,true)
+  const parentId=[1,2,1,2,1][id]
+  t.neighbour=villager(t,parentId,spot.u*.63,spot.d*.63,true,'parent')
+  t.child=villager(t,1,spot.u*.63,spot.d*.63+.74,true,'child')
+  t.child.parent=t.neighbour
   const lane=t.sites[2]
-  t.helper=villager(t,(id+4)%5,lane.u*.61,lane.d*.61,true)
+  const studio=id===0||id===3
+  t.helper=villager(t,studio?3:id===2?0:4,lane.u*.54,lane.d*.54,true,studio?'artist':'elder')
+  block(t.X+t.helper.u,t.D+t.helper.d,.66)
   block(t.X+t.actor.u,t.D+t.actor.d,1.18)
   t.lit=group(plinth,0,3.1,0)
   part(t.lit,brass,0,0,0,.51,.87,.52,pole).material=flagGlass
@@ -648,7 +824,7 @@ const winterPost=(()=>{
    if(!o.isMesh)return
    const m=o.material
    if(!t.paints.has(m)){
-    const copy=m.clone();copy.transparent=true;copy.forceSinglePass=true
+    const copy=m.clone();copy.onBeforeCompile=m.onBeforeCompile;copy.customProgramCacheKey=m.customProgramCacheKey;copy.transparent=true;copy.forceSinglePass=true
     t.paints.set(m,copy)
    }
    o.material=t.paints.get(m)
@@ -1057,7 +1233,7 @@ const winterPost=(()=>{
   if(resume===true&&checkpoint){
    trail=checkpoint.map(f=>({...f}))
    x=trail[30].x;s=trail[30].d;heading=trail.at(-1).a;viewYaw=trail[30].a
-   streamTerrain(x,s);pushTime=0;launch=false;stopped=true
+   streamTerrain(x,s);pushTime=0;launch=false;stopped=true;poseMusher.cancel()
   }else {cleared=0;save()}
   lastRing=-10;paintedAt=-1
   $('#restart').textContent='Back to post'
@@ -1273,6 +1449,7 @@ const winterPost=(()=>{
    if(!ceremony||id!==4)t.halo.material.opacity=(.54+.07*sin(now*4+id))*fade
    greet(t.actor,t,now,range)
    greet(t.neighbour,t,now,range)
+   greet(t.child,t,now,range)
    greet(t.helper,t,now+1.8,range)
    t.smoke.forEach((m,i)=>{
     const u=(now*.157+i*.213)%1
