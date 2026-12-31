@@ -1096,7 +1096,7 @@ const winterPost=(()=>{
  hud.innerHTML='<canvas width="192" height="192" aria-hidden="true"></canvas><div><strong></strong><span></span></div>'
  document.body.append(hud,box)
  const mini=hud.firstChild,goal=hud.querySelector('strong'),line=hud.querySelector('span')
- const region=$('#stamp + div small'),roam=$('#roam')
+ const roam=$('#roam')
  function flatPortrait(i){
   const cloth=['#a13e2d','#24736d','#356181','#b46a29','#5c4367'][i]
   const hair=['#d6c6a7','#682f22','#8c472b','#412c30','#ddd3bd'][i]
@@ -1238,7 +1238,6 @@ const winterPost=(()=>{
   lastRing=-10;paintedAt=-1
   $('#restart').textContent='Back to post'
   roam.textContent='Free roam'
-  $('h1').textContent='The Fifth Light'
   messageOnTrail(to.name)
  }
  function intro(){
@@ -1366,7 +1365,6 @@ const winterPost=(()=>{
  const normalMap=$('#mapToggle').onclick
  $('#mapToggle').onclick=()=>active?atlas(close):normalMap()
  function plainTitle(){
-  $('h1').textContent=routeTitle
   $('#restart').textContent='Back to cabin'
   roam.textContent=step?'Winter post':'The Fifth Light'
  }
@@ -1458,9 +1456,6 @@ const winterPost=(()=>{
    })
   }
   hud.hidden=!active||framing||mode!=='running'||dialog
-  let nearby=towns.findIndex(t=>distance(t)<20)
-  if(nearby>=0)region.textContent='Long Lake · '+towns[nearby].name
-  else if(active&&region.textContent.endsWith('Free roam'))region.textContent='Long Lake · Winter post'
   if(hud.hidden)showGate(null)
   if(!active)return
   if(mode==='running'&&!dialog&&time-lastSave>9)saveTrip()

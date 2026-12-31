@@ -1488,7 +1488,6 @@ function makeValley(){
   }
   ctx.drawImage(reliefMap,150+mapX-x-extent,160+s-mapD-extent,336,336)
  }
- const region=$('#stamp + div small')
  function regionName(){
   const flow=drainage(x,s),y=worldSurface(x,s)
   if(flow&&flow.gorge>.22&&flow.edge<18)return 'Ice Canyon'
@@ -1581,7 +1580,6 @@ function makeValley(){
    if(!panel.hidden)drawMap()
    $('#cue').textContent=retreat>0?'Backing up · Hold Haw or Gee':time-treeStop<2?'Hold Haw or Gee to walk around':time<expires&&feedback?feedback:stopped?'Hike to go · Haw or Gee to turn':''
   }
-  if(region)region.textContent='Long Lake · '+regionName()
   routeLabel.textContent='Distance'
   $('#meters').textContent=mileage>=1000?(mileage/1000).toFixed(2)+' km':Math.floor(mileage)+' m'
  }
