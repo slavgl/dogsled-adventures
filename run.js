@@ -1657,7 +1657,7 @@ function makeMusher(){
   braking+=(ankle-braking)*followRate(brake?8:4)
   const brace=clamp01(v/10)
   const balance=.009*sin(time*2.31)+moving*.011*sin(phase*.49)
-  const compress=.072*abs(hips)+.136*braking+.14*loadLeg+.027*Math.max(0,load)
+  const compress=.078*(ride?.landing||0)+.072*abs(hips)+.136*braking+.14*loadLeg+.027*Math.max(0,load)
   coat.position.set(.159*hips+balance-.075*loadLeg-.058*ankle,
     1.054-compress-.045*brace+.009*jolt+.007*sin(time*2.33),
     1.17+.124*braking-.042*brace-.053*load+.033*heel)
@@ -1744,8 +1744,8 @@ function soundFrame(){
  wheels.level.setTargetAtTime(passing*joint*.111,t,.042)
  wind.level.setTargetAtTime(.036+.003*v+.013*sin(time*.69)+.055*gust.value,t,.18)
  wind.filter.frequency.setTargetAtTime(225+gust.value*155+v*16+40*sin(time*.38),t,.17)
- rail.level.setTargetAtTime(v*.0045*(deep?.74:1),t,.06)
- rumble.level.setTargetAtTime(v*(braking?.007:.0025)*(1+.2*sin(phase)),t,.075)
+ rail.level.setTargetAtTime(ride?.air?0:v*.0045*(deep?.74:1),t,.06)
+ rumble.level.setTargetAtTime(ride?.air?0:v*(braking?.007:.0025)*(1+.2*sin(phase)),t,.075)
  rumble.filter.frequency.setTargetAtTime((deep?445:920)+v*47,t,.08)
 }
 function setMode(m){
@@ -1854,6 +1854,7 @@ function centerView(){
 home.onclick=centerView
 
 function zoomBy(factor){
+ if(mode==='ready')return
  orbit.zoom=clamp(orbit.zoom*factor,.74,2.65)
  updateCameraButtons()
 }
@@ -1863,7 +1864,7 @@ function gap(){
 }
 if(renderer.isWebGLRenderer){
  viewport.onpointerdown=e=>{
-  if(e.button!==0||pointers.size>=2)return
+  if(mode==='ready'||e.button!==0||pointers.size>=2)return
   panShot(false)
   viewport.setPointerCapture(e.pointerId)
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY})
@@ -1883,8 +1884,9 @@ if(renderer.isWebGLRenderer){
  }
  viewport.onpointerup=viewport.onpointercancel=viewport.onlostpointercapture=e=>pointers.delete(e.pointerId)
  viewport.onwheel=e=>{e.preventDefault();zoomBy(Math.exp(-clamp(e.deltaY,-240,240)*.0014))}
- viewport.ondblclick=centerView
+ viewport.ondblclick=()=>{if(mode!=='ready')centerView}
  addEventListener('keydown',e=>{
+  if(mode==='ready')return
   if(e.code==='Equal'||e.code==='NumpadAdd')zoomBy(1.13)
   if(e.code==='Minus'||e.code==='NumpadSubtract')zoomBy(1/1.13)
   if(e.code==='KeyR'||e.code==='Digit0')centerView()
@@ -1952,7 +1954,54 @@ function trailCue(front,returning){
  return ''
 }
 let treeStop=-10,retreat=0,reverseSpeed=0,walkingTurn=false,clearanceWalk=0
+// The runners bridge short ripples. Track the launch slope separately
+// from the slower attitude of the loaded sled and rider.
+let ride=null
+function runnerMotion(dt,speed,front,mid,rear,crossSlope,braking){
+ const slope=(front-rear)/1.96
+ const support=.64*(front-.85*slope)+.36*mid
+ if(!ride){
+  ride={y:support,ground:support,pitch:Math.atan(slope),bank:crossSlope,
+   rise:0,air:false,vy:0,landing:0,cooldown:0}
+ }
+ const r=ride
+ if(!dt)return r
+ const ease=k=>1-Math.exp(-dt*k)
+ const groundSpeed=(support-r.ground)/dt
+ r.cooldown=Math.max(0,r.cooldown-dt)
+ r.landing*=Math.exp(-dt*10)
+ // Compare incoming rise with the snow under the bow. A uniform
+ // incline, a tiny seam or a depression alone cannot throw the sled.
+ const rolloff=(mid-rear)/1.11-(front-mid)/.85
+ if(!r.air&&!r.cooldown&&!braking&&speed>7&&r.rise>.21&&rolloff>.034){
+  const impulse=Math.min(1.24,(rolloff-.014)*speed*1.65)*T.MathUtils.smoothstep(speed,7,12)
+  if(impulse>.31){
+   r.air=true
+   r.y=r.ground
+   r.vy=Math.min(3.9,groundSpeed+.58+.63*impulse+.32*clamp(r.rise-groundSpeed,0,1))
+  }
+ }
+ if(r.air){
+  // A taut gangline pulls the bow down on steep drop-offs.
+  const gravity=9.81+38*Math.max(0,r.y-r.ground-.22)
+  r.y+=dt*(r.vy-.5*gravity*dt)
+  r.vy-=gravity*dt
+  if(r.y<=support){
+   r.landing=clamp01((groundSpeed-r.vy)*.35)
+   r.air=false;r.cooldown=.43;r.y=support
+  }
+ }else{
+  // Follow sustained climbs immediately but absorb centimetre-scale chatter.
+  r.y=clamp(r.y+(support-r.y)*ease(16),support-.023,support+.025)
+ }
+ r.pitch+=((r.air?Math.atan2(r.vy,Math.max(speed,4))*.58:Math.atan(slope))-r.pitch)*ease(r.air?6:12)
+ r.bank+=(crossSlope-r.bank)*ease(r.air?2:8)
+ r.rise+=(clamp(slope*speed,-4,4)-r.rise)*ease(16)
+ r.ground=support
+ return r
+}
 function resetTrail(){
+ ride=null
  for(const f of junctions)f.chosen=0
  roughAt=-20;tipTimer=0;retreat=reverseSpeed=clearanceWalk=0;walkingTurn=false
  selectedLane.value=slip=rollRisk=impactKick=cleanTurns=turnIndex=expires=0
@@ -2244,14 +2293,13 @@ function frame(now){
  const fl=sampleRunner(-.395,.85),fr=sampleRunner(.395,.85)
  const rl=sampleRunner(-.395,-1.11),rr=sampleRunner(.395,-1.11)
  const midHeight=sampleRunner(0,0),mean=(fl+fr+rl+rr)*.25
- const pitch=Math.atan((fl+fr-rl-rr)/3.92)
- const bank=Math.atan((fr+rr-fl-rl)/1.58)
- const height=.48*midHeight+.52*mean+.067*pitch
+ const suspension=runnerMotion(dt,v,(fl+fr)*.5,midHeight,(rl+rr)*.5,Math.atan((fr+rr-fl-rl)/1.58),brakeLoad)
+ const {y:height,pitch,bank,air,landing}=suspension
  sled.position.set(cx,height,-cd)
  sled.rotation.set(pitch,-base.a,bank+runnerRoll,'YXZ')
- const vibration=reduceMotion?0:stride*(.43*sin(phase*1.82)+.24*sin(phase*3.24)+clamp((midHeight-mean)*8,-.62,.62))
+ const vibration=reduceMotion||air?0:stride*(.16*sin(phase*1.82)+.09*sin(phase*3.24)+clamp((midHeight-mean)*3,-.24,.24))
  poseMusher(cameraDt,driverView,vibration)
- const load=clamp((midHeight-mean)*14,-1,1)
+ const load=air?0:clamp((midHeight-mean)*6-landing,-1,1)
  cargo.position.y=.007*vibration+.004*abs(load)
  cargo.rotation.z=runnerRoll*.47+.009*vibration
  cargo.rotation.x=.012*vibration-.018*load
@@ -2566,8 +2614,8 @@ function frame(now){
   camera.lookAt(front.x,groundAt(front.d,front.x)+.65,-front.d)
  }
  if(driverView){
-  camera.position.copy(sled.localToWorld(new T.Vector3(.035*lean,1.51+.024*vibration,1.13)))
-  camera.lookAt(x+6*sin(viewYaw),groundAt(s+6*cos(viewYaw),x+6*sin(viewYaw))+.58,-6*cos(viewYaw)-s)
+  camera.position.copy(sled.localToWorld(new T.Vector3(.035*lean,1.51+.012*vibration-.035*landing,1.13)))
+  camera.lookAt(x+6*sin(viewYaw),cameraGround(s+6*cos(viewYaw),x+6*sin(viewYaw))+.58,-6*cos(viewYaw)-s)
   camera.rotateZ(viewRoll-.022*lean)
  }else if(!teamView&&!reduceMotion){
   camera.position.y+=.017*vibration
@@ -2619,14 +2667,8 @@ function frame(now){
   }
  }
  if(villageView){
-  // Orbit from the village portrait itself, keeping the team in the clearing.
-  const a=smooth.yaw+.02437, tilt=clamp(smooth.pitch,-.085,1.12)
-  const radius=(9.65+3.895*Math.pow(cos(a),2))*cos(tilt)
-  const X=radius*cos(a),Z=-3.31-radius*sin(a)
-  const h=Math.max(surfaceHeight(X,-Z)+.92,1.96+12*sin(tilt))
-  camera.position.set(X,h,Z)
-  camera.lookAt(0,1.44-.62*Math.min(1,abs(sin(a))+.7*Math.max(0,smooth.zoom-1)),-3.31)
-  document.body.classList.toggle('exploring',!home.hidden)
+  camera.position.set(13.54,1.96,-3.64)
+  camera.lookAt(0,1.44,-3.31)
  }
  winterPost.cameraShot(cameraDt)
  const sideAngle=abs(Math.atan2(sin(smooth.yaw),cos(smooth.yaw)))
@@ -2641,11 +2683,12 @@ function frame(now){
  skyClock.value+=framing?0:cameraDt*(reduceMotion?.28:1)
  powder.visible=mode!=='ready'
 
- if(mode==='running'&&v+reverseSpeed>.1){
+ if(air)impressions.liftRunners()
+ else if(mode==='running'&&v+reverseSpeed>.1){
   impressions.runners(cx,cd,base.a,glaze*abs(driftYaw))
   for(let side of [-1,1]){
    const point=new T.Vector3(side*.401,0,-.95).applyAxisAngle(T.Object3D.DEFAULT_UP,-base.a).add(sled.position)
-   const carve=Math.max(0,side*lean)+Number(!!keys.ArrowDown)+glaze*abs(driftYaw)*4
+   const carve=landing+Math.max(0,side*lean)+Number(!!keys.ArrowDown)+glaze*abs(driftYaw)*4
    kick(point,base.a,1+Math.round(3*carve),Math.min(1.16,.21+.024*v+.38*carve),side)
   }
  }
@@ -2697,7 +2740,7 @@ function frame(now){
   o.scale.setScalar(.62+u*2.7)
   o.material.opacity=.49*(1-u)
  })
- mountains.position.set(x,.45*height,-s)
+ mountains.position.set(x,.45*suspension.ground,-s)
  streamTerrain(x,s)
  moveFog(x,s)
  updateContactMesh(x,s)

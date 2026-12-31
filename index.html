@@ -67,7 +67,7 @@
  })
 })()
 </script>
-<meta name="release" content="A66EBB18DD4D7437"><title>Paws of Hope</title>
+<meta name="release" content="BA0E3390D05B838A"><title>Paws of Hope</title>
 
 
 <style>
@@ -194,10 +194,9 @@ section:has(#routes:not([hidden])){gap:10px}
 .framing #views{top:72px}
 @media(max-width:400px){#daylight button{padding:9px 10px;gap:4px}}
 
-.welcome.exploring #home:not([hidden]){display:grid!important;top:max(16px,env(safe-area-inset-top));right:14px;place-items:center}
-.welcome:not(.exploring) section:before{content:"Drag to orbit   ·   Pinch to zoom";font-size:12px;letter-spacing:.04em;text-shadow:0 1px 4px #11213e;position:absolute;top:3svh}
 .welcome #choices #getApp{order:3;justify-content:center;min-height:34px;font:600 13px system-ui;padding:5px;background:transparent;border:0;box-shadow:none}
 body:not(.welcome) #newStory{display:none}
+.welcome>canvas{pointer-events:none;cursor:default}
 .welcome header{justify-content:center;text-align:center;padding-top:max(5svh,env(safe-area-inset-top));background:linear-gradient(#081b36ba,transparent);padding-bottom:8vh}
 .welcome header>div:first-child{flex-direction:column;gap:12px}
 .welcome #stamp{width:clamp(46px,9svh,84px);filter:drop-shadow(0 3px 6px #0c1a36)}
@@ -227,8 +226,6 @@ body:not(.welcome) #newStory{display:none}
  .welcome #go,.welcome #choices button{width:min(29vw,192px);font-size:17px}
  .welcome #stamp{width:10svh}
  .welcome #choices #getApp{position:fixed;right:8px;top:6px;width:auto;font-size:12px}
- .welcome:not(.exploring) section:before{top:1svh}
- .welcome.exploring #choices #getApp{display:none}
  .welcome h1:after{margin-top:5px;font-size:9px}
  #preferences{padding:10px}#preferences #mute{margin:8px auto}#preferences h2{margin-bottom:8px}
 }
@@ -266,7 +263,7 @@ body:not(.welcome) #newStory{display:none}
 window.onerror=function(message){document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
 document.getElementById('go').textContent='Loading trail…'
 </script>
-<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=341035923B"></script><script src="run.js?v=4EAA0FCFF2"></script><script src="journey.js?v=013CD26B3A"></script><script src="encounters.js?v=E4CB343EB9"></script><script src="post.js?v=8A05687EE1"></script></html>
+<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=F236852F34"></script><script src="run.js?v=79D3F8A5F3"></script><script src="journey.js?v=013CD26B3A"></script><script src="encounters.js?v=E4CB343EB9"></script><script src="post.js?v=8A05687EE1"></script></html>
 
 
 

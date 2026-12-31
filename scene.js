@@ -1458,7 +1458,7 @@ const impressions=(()=>{
   }
   prev={x,d,a}
  }
- return {map,distant,historyOrigin,center,prepare,paw,passage,runners,reset,depthAt}
+ return {map,distant,historyOrigin,center,prepare,paw,passage,runners,liftRunners(){prev=null},reset,depthAt}
 })()
 const selectedLane={value:0}
 // One filtered texture for snow at boot scale. RG stores surface slopes,
