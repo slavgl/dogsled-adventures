@@ -8,7 +8,6 @@ function tube(color,radius,...coords){
  const curve=new T.CatmullRomCurve3(coords.map(v=>new T.Vector3(...v)))
  return part(sled,color,0,0,0,1,1,1,new T.TubeGeometry(curve,20,radius,7,false))
 }
-const sledShade=shadow(sled,1.49,2.97,.35)
 for(let a of [-1,1]){
  let X=a*.395
  const ski=tube(ash,.038,[X,.06,1.68],[X,.06,-.73],[X,.09,-1.14],[X*.95,.22,-1.41],[X*.9,.47,-1.55])
@@ -1013,7 +1012,6 @@ function rigBack(body,brush=false){
 }
 for(let i=0;i<6;i++){
  let root=group(scene),body=group(root,0,.61,0),legs=[],fur=[0x111722,0xa6acb7,0x895744,0x151519,0x435569,0xd3c7ae][i]
- const dogShade=shadow(root,1.02,1.66,.47)
 
  // Cross sections from breastbone to tail. Keep the topline almost
  // level behind the withers and draw the flank up behind the last rib.
@@ -1066,7 +1064,7 @@ for(let i=0;i<6;i++){
  pelt(tail,[[0,0,.048,.047],[.066,.054,.074,.079],[.15,.116,.081,.09],[.236,.15,.098,.097],[.34,.157,.086,.089],[.446,.133,.062,.066],[.523,.096,.026,.035],[.564,.071,.002,.002]],fur,true)
  batchParts(body);batchParts(head)
  
- dogs.push({dogShade,sink:0,brushMeshes:rigBack(tail,true),backMeshes:rigBack(body),root,body,head,legs,tail,tug,eyes,ears,jaw,tongue,throat,shape,steps:[.48,4.07,2.02,5.36,3.82,1.15][i],breathing:i*.83,speed:0,effort:0,lope:0,bracing:0,reach:0,load:0,cantering:false})
+ dogs.push({sink:0,brushMeshes:rigBack(tail,true),backMeshes:rigBack(body),root,body,head,legs,tail,tug,eyes,ears,jaw,tongue,throat,shape,steps:[.48,4.07,2.02,5.36,3.82,1.15][i],breathing:i*.83,speed:0,effort:0,lope:0,bracing:0,reach:0,load:0,cantering:false})
 }
 // A broken-edged vapor texture, shared across the whole team.
 const vapor=texture(96,c=>{
@@ -1751,6 +1749,7 @@ function soundFrame(){
  rumble.filter.frequency.setTargetAtTime((deep?445:920)+v*47,t,.08)
 }
 function setMode(m){
+ document.body.classList.remove('welcome')
  document.body.classList.toggle('running',m==='running')
  for(let b of document.querySelectorAll('[data-k]'))b.classList.remove('on')
  nudge=nudgeLeft=brakeTap=0
@@ -2246,7 +2245,6 @@ function frame(now){
  const pitch=Math.atan((fl+fr-rl-rr)/3.92)
  const bank=Math.atan((fr+rr-fl-rl)/1.58)
  const height=.48*midHeight+.52*mean+.067*pitch
- sledShade.position.y=.026+surfaceHeight(cx,cd)-height
  sled.position.set(cx,height,-cd)
  sled.rotation.set(pitch,-base.a,bank+runnerRoll,'YXZ')
  const vibration=reduceMotion?0:stride*(.43*sin(phase*1.82)+.24*sin(phase*3.24)+clamp((midHeight-mean)*8,-.62,.62))
@@ -2335,7 +2333,6 @@ function frame(now){
  }
  root.position.y=freeRoam?surfaceHeight(root.position.x,-root.position.z):root.position.y+driveY(-root.position.z)
  root.position.y-=dog.sink
- dog.dogShade.position.y=.026+dog.sink/root.scale.y
  alignToSlope(root,-root.position.z,angle)
  const cornerBank=-clamp(.024*sweeping*dog.speed,-.22,.22)
  dog.bank=((dog.bank||0)+(cornerBank-(dog.bank||0))*filter(.112))

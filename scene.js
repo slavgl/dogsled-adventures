@@ -1245,7 +1245,7 @@ float winterVisibility(){
   separation=max(separation,(z-obstacle)*187.5);
   ray=vec2(-ray.y,ray.x);
  }
- float width=2.25+8.25*smoothstep(.19,8.,separation);
+ float width=1.12+4.35*smoothstep(3.,14.,separation);
  float amount=0.;
  vec2 tap=vec2(.281,.032);
  for(int i=0;i<13;i++){
@@ -1255,7 +1255,7 @@ float winterVisibility(){
   tap=mat2(-.73737,.67549,-.67549,-.73737)*tap;
   if(i==0)tap=vec2(-.719,.695);
  }
- return mix(.105+.092*smoothstep(.5,14.,separation),1.,amount/13.);
+ return mix(.025+.14*smoothstep(3.,14.,separation),1.,amount/13.);
  #else
  return 1.;
  #endif
@@ -1803,13 +1803,14 @@ packedMaterial.onBeforeCompile=shader=>{
     *smoothstep(4.,19.,length(ground-cameraPosition))*(.65+gust);
   }
   #endif
+  outgoingLight*=1.-shadeAmount*vec3(.23,.19,.13);
   if(postCircle.w>0.){
    vec2 relative=ground.xz-postCircle.xy;
    float edgeDist=length(relative)-postCircle.z;
    if(abs(edgeDist)<4.){
     float band=abs(edgeDist);
-    float line=1.-smoothstep(.36,.86,band);
-    float bloom=exp(-.41*band*band);
+    float line=1.-smoothstep(.12,.32,band);
+    float bloom=exp(-2.8*band*band);
     vec3 gold=mix(vec3(1.15,.38,.025),vec3(1.43,.99,.38),line);
     outgoingLight=mix(outgoingLight,gold,(.68*bloom+.29*line)*postCircle.w);
    }

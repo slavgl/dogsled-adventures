@@ -723,9 +723,9 @@ const winterPost=(()=>{
   return winterWays.find(w=>w.i===Math.min(a,b)&&w.j===Math.max(a,b))
  }
  function formatDist(n){return n>=1000?(n/1000).toFixed(2)+' km':Math.ceil(n)+' m'}
- // A crossing is a sequence of map-only gates. Interpolate by trail
+ // A crossing is a sequence of numbered gates. Interpolate by trail
  // distance so reversed deliveries present the same gates in reverse.
- const radius=49
+ const radius=9
  let cleared=0,lastRing=-10,paintedAt=-1
  function gates(){
   const way=postalWay()
@@ -760,7 +760,7 @@ const winterPost=(()=>{
   }))
   return seals.get(n)
  }
- const ringSteps=400,columns=new T.PlaneGeometry(1,1,ringSteps,1)
+ const ringSteps=128,columns=new T.PlaneGeometry(1,1,ringSteps,1)
  const veil=new T.Mesh(columns,new T.ShaderMaterial({
   transparent:true,depthWrite:false,side:T.DoubleSide,
   uniforms:{clock:weatherTime,zone:postCircle},
@@ -768,7 +768,7 @@ const winterPost=(()=>{
   fragmentShader:`uniform float clock;uniform vec4 zone;varying vec2 st;
    void main(){
     float glow=pow(1.-st.y,2.);
-    float rays=pow(max(0.,cos(st.x*628.31853)),18.);
+    float rays=pow(max(0.,cos(st.x*150.79645)),18.);
     float flutter=.5+.5*sin(clock*2.+st.x*87.965);
     gl_FragColor=vec4(1.,.71+.21*glow,.24+.24*glow,zone.w*glow*(.56+.43*rays*flutter));
    }`
@@ -1072,12 +1072,12 @@ const winterPost=(()=>{
     [['Resume the crossing',()=>launchPost(true)],['Start again from '+towns[origin()].name,launchPost],['Back',close]])
   }
   if(step===5)return show('The winter post',person(0)+'<p>“You can stay for tea. But if you’re heading out, there’s a parcel on the bench.”</p><div class="note">Five lights lit · '+rounds+' extra deliveries</div>',
-    [['Continue the errands',()=>dispatch(true)],['Replay The Fifth Light',()=>show('Start a new story?','<p>This will replace your completed route and errand count on this device.</p>',[['Keep progress',intro],['Start again',()=>{step=rounds=0;west=true;save();go.textContent='The Fifth Light →';hint.textContent='Carry the winter post across Echo Lake.';intro()}]])],['Back',close]])
+    [['Continue the errands',()=>dispatch(true)],['Replay The Fifth Light',()=>show('Start a new story?','<p>This will replace your completed route and errand count on this device.</p>',[['Keep progress',intro],['Start again',()=>{step=rounds=cleared=0;west=true;save();$('#newStory').hidden=true;go.textContent='New Game';hint.textContent='Carry the winter post across Echo Lake.';intro()}]])],['Back',close]])
   if(step)return dispatch(true)
   show('The Fifth Light',person(0)+
    '<p>“My husband used to steer the last ferry home by five lights. One in each village. The ferry’s gone now, and last night I counted just four.”</p>'+
    '<div class="note">Vera packs a tin of medicine for Anya’s island clinic. Visit both numbered checkpoints in order, then brake at the clinic. Choose your own way between them.<br>Gull Isle · '+formatDist(postalWay().metres)+' · about '+Math.round(postalWay().metres/690)+' min</div>',
-   [['Take the medicine →',launchPost],['See the five villages',()=>atlas(intro)],['Back',close]])
+   [['Take the medicine →',launchPost],['See the five villages',()=>atlas(intro)],...(mode==='ready'?[['Free roam',()=>{close();startFree()}]]:[]),['Back',close]])
  }
  function dispatch(resume=false){
   const id=origin(),to=target(),from=towns[id]
@@ -1199,11 +1199,44 @@ const winterPost=(()=>{
   if(mode!=='ready')mode='done'
   startRun()
  }
- go.onclick=()=>mode==='ready'?intro():startRun()
+ // Share the same settings controls between the title and pause menus.
+ const settings=document.createElement('dialog')
+ settings.id='preferences'
+ settings.setAttribute('aria-labelledby','settingsTitle')
+ settings.innerHTML='<h2 id="settingsTitle">Settings</h2><small>Sky</small><button id="doneSettings">Done</button>'
+ document.body.append(settings)
+ const done=$('#doneSettings')
+ done.before($('#daylight'),muteButton)
+ done.onclick=()=>settings.close()
+ const choices=$('#choices')
+ choices.insertAdjacentHTML('afterbegin','<button id="newStory">New Game</button><button id="settings">Settings</button>')
+ $('#settings').onclick=()=>settings.showModal()
+ try{
+  const prefs=JSON.parse(localStorage.getItem('dogsled.preferences'))
+  if(prefs?.sound===true&&muted)muteButton.click()
+  if(!routeParams.has('sky')&&['sunset','aurora','cycle'].includes(prefs?.sky))$('#'+prefs.sky).click()
+ }catch{}
+ settings.addEventListener('click',()=>{
+  try{localStorage.setItem('dogsled.preferences',JSON.stringify({sky:skyMode,sound:!muted}))}catch{}
+ })
+ const stored=!!checkpoint||step>0
+ function newGame(){
+  show('New Game','<p>Starting The Fifth Light again replaces your saved deliveries. Free roam keeps your progress.</p>',
+   [['Restart The Fifth Light',()=>{step=rounds=cleared=0;west=true;save();$('#newStory').hidden=true;go.textContent='New Game';intro()}],['Free roam',()=>{close();startFree()}],['Back',close]])
+ }
+ $('#newStory').onclick=newGame
+ $('#newStory').hidden=!stored
+ document.body.classList.add('welcome')
+ go.onclick=()=>{
+  if(mode!=='ready')return startRun()
+  if(checkpoint)return launchPost(true)
+  intro()
+ }
  roam.onclick=()=>mode==='ready'||active?startFree():intro()
  $('#restart').onclick=()=>active?launchPost():startFree()
  const keyboard=window.onkeydown
  window.onkeydown=e=>{
+  if(settings.open)return
   if(dialog){
    if(e.code==='Escape'&&returnMode==='running'&&box.querySelector('canvas'))close()
    return
@@ -1214,7 +1247,7 @@ const winterPost=(()=>{
   }
   keyboard(e)
  }
- go.textContent=checkpoint?'Resume post →':step===5?'Village errands →':step?'Continue post →':'The Fifth Light →'
+ go.textContent=stored?'Resume':'New Game'
  hint.innerHTML=checkpoint?'Your team is waiting on the road to '+target().name+'.':step===5?'Five lights are burning. The post is open.':step?'Your next parcel is waiting in '+towns[origin()].name+'.':'Five villages. One lamp gone dark.<br>Carry the winter post across Echo Lake.'
 
  function update(dt){

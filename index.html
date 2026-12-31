@@ -67,7 +67,7 @@
  })
 })()
 </script>
-<meta name="release" content="E694AA53E6F35C1B"><title>Paws of Hope</title>
+<meta name="release" content="EE1A016642A9FDB3"><title>Paws of Hope</title>
 
 
 <style>
@@ -193,6 +193,39 @@ section:has(#routes:not([hidden])){gap:10px}
 #views button[aria-pressed=true]{color:#182236;background:#ffdda8}
 .framing #views{top:72px}
 @media(max-width:400px){#daylight button{padding:9px 10px;gap:4px}}
+
+body:not(.welcome) #newStory{display:none}
+.welcome header{justify-content:center;text-align:center;padding-top:max(5svh,env(safe-area-inset-top));background:linear-gradient(#081b36ba,transparent);padding-bottom:8vh}
+.welcome header>div:first-child{flex-direction:column;gap:12px}
+.welcome #stamp{width:clamp(46px,9svh,84px);filter:drop-shadow(0 3px 6px #0c1a36)}
+.welcome header small{display:none}
+.welcome h1{font-size:min(13vw,9svh,86px);letter-spacing:-.045em;text-shadow:0 3px 2px #1e243c80,0 5px 22px #11213f}
+.welcome h1:after{content:"ECHO LAKE  ·  WINTER POST";display:block;font:700 clamp(10px,1.4svh,14px) system-ui;letter-spacing:.24em;margin-top:14px;color:#ffdda6}
+.welcome :is(#readout,#hint,#roam),.welcome>button{display:none!important}
+.welcome section{display:flex;flex-direction:column;justify-content:center;gap:10px;padding:9svh 12px max(6svh,env(safe-area-inset-bottom));background:linear-gradient(transparent,#11233ec4 53%,#091931f2)}
+.welcome #choices{flex-direction:column;gap:10px}
+.welcome #go,.welcome #choices button,#preferences #doneSettings{width:min(66vw,253px);min-width:0;min-height:clamp(44px,7svh,56px);border-radius:6px;padding:8px 12px;font:700 20px Georgia;letter-spacing:.015em;border:1px solid #ffebbf96;background:#10253deb;outline:none;box-shadow:0 5px 14px #08152844,inset 0 1px #fff2}
+.welcome #go,#preferences #doneSettings{background:linear-gradient(#ffe6b4,#ffce83);color:#192940;border-color:#fff2cf}
+.welcome #go:before{content:"";display:inline-block;border:7px solid transparent;border-left:10px solid currentColor;margin-right:6px}
+.welcome #choices button:active,.welcome #go:active{transform:translateY(2px)}
+#preferences{background:linear-gradient(145deg,#203c53f7,#101f37fa);color:var(--cream);border:1px solid #ffdca288;border-radius:16px;text-align:center;padding:24px 12px;width:min(86vw,350px);box-shadow:0 16px 60px #08112280}
+#preferences::backdrop{background:#0713245c}
+#preferences h2{font:italic bold 32px Georgia;margin:0 0 20px}
+#preferences small{margin-bottom:10px}
+#preferences #daylight{margin:auto;width:fit-content}
+#preferences #daylight button{padding:12px min(2vw,10px);gap:4px}
+#preferences #mute{color:var(--cream);font:600 15px system-ui;margin:20px auto;display:flex;justify-content:space-between;align-items:center;background:none;box-shadow:none;border:0;width:85%;padding:8px 0}
+#preferences #mute:after{content:"";width:45px;height:26px;border-radius:18px;background:radial-gradient(circle at 32px 13px,#153249 9px,transparent 10px),#ffdb9c}
+#preferences #mute[aria-pressed=true]:after{background:radial-gradient(circle at 13px 13px,#fff4dd 9px,transparent 10px),#4c6075}
+#preferences #doneSettings{font-size:17px}
+@media(max-height:540px) and (orientation:landscape){
+ .welcome header>div:first-child,.welcome section,.welcome #choices{flex-direction:row}
+ .welcome #choices,.welcome section{gap:7px}
+ .welcome #go,.welcome #choices button{width:min(29vw,192px);font-size:17px}
+ .welcome #stamp{width:10svh}
+ .welcome h1:after{margin-top:5px;font-size:9px}
+ #preferences{padding:10px}#preferences #mute{margin:8px auto}#preferences h2{margin-bottom:8px}
+}
 </style>
 <header><div>
 <img id="stamp" src="paw.png" alt="">
@@ -227,7 +260,7 @@ section:has(#routes:not([hidden])){gap:10px}
 window.onerror=function(message){document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
 document.getElementById('go').textContent='Loading trail…'
 </script>
-<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=3F6D8F3AF4"></script><script src="run.js?v=58DE967BB1"></script><script src="journey.js?v=013CD26B3A"></script><script src="encounters.js?v=E4CB343EB9"></script><script src="post.js?v=DCC3C62B0A"></script></html>
+<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=341035923B"></script><script src="run.js?v=BC83EC2B47"></script><script src="journey.js?v=013CD26B3A"></script><script src="encounters.js?v=E4CB343EB9"></script><script src="post.js?v=8A05687EE1"></script></html>
 
 
 
