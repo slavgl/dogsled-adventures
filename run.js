@@ -3173,8 +3173,9 @@ function frame(now){
  else winterLife.react(dog,i,angle,lateralX,lateralD,stepDt)
  if(dt&&shake>.36)scatterPowder(root.position.x,root.position.y+.64,root.position.z,.21,2,.84)
  // Diagonal trot becomes a staggered lope. Stance travels at ground speed.
- pawCenters[i].set(root.position.x,root.position.z,cos(angle),sin(angle))
+ pawCenters[i].set(root.position.x,root.position.z,dog.napping?0:cos(angle),dog.napping?0:sin(angle))
  for(let {leg,shin,paw,foot,contact,a,z} of legs){
+  if(mode==='home'&&dog.napping){contact.w=0;continue}
   const rear=z>0
   const [upperLength,lowerLength,pastern]=rear?hindBones:foreBones
   const lead=a*preferred<0

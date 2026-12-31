@@ -2207,6 +2207,10 @@ packedMaterial.onBeforeCompile=shader=>{
     vec4 baseDog=pawCenters[d];
     vec2 gap=ground.xz-baseDog.xy;
     if(dot(gap,gap)>1.6)continue;
+    if(dot(baseDog.zw,baseDog.zw)<.01){
+     contactShade=max(contactShade,.62*(1.-smoothstep(.055,.321,dot(gap,gap))));
+     continue;
+    }
     if(dot(yard,yard)<170.){
      vec2 body=vec2(dot(gap,baseDog.zw),dot(gap,vec2(-baseDog.w,baseDog.z)))*vec2(2.05,1.24);
      contactShade=max(contactShade,.29*exp(-dot(body,body)));

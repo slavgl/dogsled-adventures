@@ -88,33 +88,75 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
   }
   part(solid,0x3a2923,0,0,0,1,1,1,new T.TubeGeometry(new T.CatmullRomCurve3(pts),24,.016,5))
  }
- garland([-6.8,3.42,-2.9],[2.4,3.19,-4.42],14)
- for(const q of [-1,1]){
-  const X=q*6.8,Z=-2.9
+ garland([-6.43,2.26,-3.8],[2.4,3.19,-4.42],14)
+ {
+  const X=2.4,Z=-4.42
   part(solid,wood,X,1.71,Z,.17,3.6,.17,pole)
   part(solid,snow,X,3.55,Z,.29,.14,.29,snowLip(6))
   block(X,homeD-Z,1.27)
  }
- // Six individually painted, snow-capped dog houses and bowls.
- const beds=[]
- for(let i=0;i<6;i++){
-  const a=-.25+i*.245,X=-7.28+3.75*(1-cos(a)),Z=3.6-8.8*sin(a)
-  const g=group(root,X,0,Z);g.rotation.y=PI*.5-a*.66
-  const tint=[paint,0x763a29,0x374d66,0x805236,0x823529,paint][i]
-  for(let k=0;k<7;k++)part(g,k%2?wood:cedar,0,k*.14+.07,0,1.43,.147,1.37,pack)
-  for(const q of [-1,1]){
-   part(g,tint,q*.76,.49,0,.09,.98,1.53)
-   part(g,tint,q*.45,1.18,0,1.09,.14,1.78).rotation.z=-q*.51
-   part(g,snow,q*.45,1.28,0,1.15,.16,1.85,pack).rotation.z=-q*.51
-   part(g,cream,q*.345,.35,.724,.065,.65,.074)
+ // Six individually painted houses beneath an open-front timber snow shed.
+ // Keep the eave behind the little gables for a clear view from the yard.
+ const beds=[],shelter=group(root,-7.05,0,0)
+ shelter.rotation.y=PI/2
+ part(shelter,wood,0,2.15,.51,11.68,.186,.189)
+ part(shelter,cedar,0,2.085,-.38,11.95,.143,2.31).rotation.x=-.18
+ part(shelter,snow,0,2.207,-.39,12.03,.166,2.37,pack).rotation.x=-.18
+ for(let k=0;k<=6;k++){
+  const u=(k-3)*1.9
+  for(const z of [-1.19,.53]){
+   const h=z<0?1.88:2.18
+   part(shelter,wood,u,h*.5,z,.144,h,.148)
+   for(const q of [-1,1])if(k+q>=0&&k+q<=6)
+    beam(shelter,cedar,[u,h-.47,z],[u+.49*q,h-.056,z],.087)
   }
-  part(g,0x20181c,0,.37,.7,.67,.73,.061,pack)
-  part(g,0x262123,0,.095,1.3,.38,.17,.38,pole)
-  part(g,0x93a3ad,0,.18,1.3,.4,.044,.4,pole)
-  part(g,0x483329,0,.212,1.3,.32,.038,.32,pole)
-  sign(g,teamNames[i],0,.914,.835,1.08,.314)
+  if(k%2===0||k===3){
+   part(shelter,wood,u,2.106,.83,.088,.091,.55)
+   lantern(shelter,u,1.882,1.064)
+  }
+ }
+ join(shelter)
+ for(let i=0;i<6;i++){
+  const X=-7.05,Z=(2.5-i)*1.9
+  const g=group(root,X,0,Z);g.rotation.y=PI/2
+  const tint=[0x236764,0x973e35,0x285479,0xb4772f,0x345943,0x733c50][i]
+  const trim=[0xe8ba67,cream,0xf2d2a1,0x274b4f,0xf5c77c,0xf2c69b][i]
+  // Hollow doorway, low sill and a plaid bed deep in the shadow of the box.
+  part(g,0x21191c,0,.699,-.725,1.55,1.41,.11)
+  part(g,0x392529,0,.019,.036,1.64,.083,1.66)
+  part(g,0x9e3828,0,.095,.082,1.28,.114,1.17,pack)
+  for(let k=0;k<4;k++)part(g,k%2?trim:tint,0,.138,.555+.027*k,1.14,.026,.022)
+  for(const q of [-1,1]){
+   part(g,tint,q*.777,.598,0,.093,1.23,1.55)
+   for(let k=0;k<8;k++)part(g,k%2?wood:cedar,q*.615,.075+.148*k,.731,.378,.144,.134)
+   part(g,tint,q*.79,.566,.828,.11,1.17,.095)
+   part(g,trim,q*.439,.527,.818,.073,1.018,.11)
+   beam(g,trim,[q*.44,.804,.818],[q*.22,1.041,.818],.069,.102)
+   // Painted gable fascia, pale carved edge, and a rolled white overhang.
+   beam(g,tint,[0,1.747,.063],[q*.914,1.124,.063],.125,1.943)
+   beam(g,trim,[0,1.733,1.056],[q*.929,1.105,1.056],.084,.061)
+   part(g,snow,q*.45,1.519,.078,1.128,.123,2.031,pack).rotation.z=-q*.598
+   for(let k=0;k<3;k++)part(g,trim,q*.61,.39+k*.168,.816,.072,.072,.027).rotation.z=.785
+  }
+  for(let k=0;k<7;k++)part(g,tint,0,1.071+.095*k,.74,Math.min(1.602,1.97-.276*k),.096,.143)
+  part(g,trim,0,1.04,.824,.963,.079,.093)
+  part(g,wood,0,1.211,.898,1.074,.295,.069)
+  sign(g,teamNames[i],0,1.211,.936,1.042,.261)
+  // A different painted motif on the crest of each house.
+  const mark=texture(128,c=>{
+   c.fillStyle='#fce1a2';c.textAlign='center';c.textBaseline='middle'
+   c.font='bold 104px Georgia';c.fillText(['\u2605','\u263d','\u2660','\u2665','\u2726','\u2600'][i],64,64)
+  })
+  const crest=new T.Mesh(new T.PlaneGeometry(.27,.248),new T.MeshBasicMaterial({map:mark,alphaTest:.44}))
+  crest.position.set(0,1.475,.822);g.add(crest)
+  // Enamel rim around a flared bowl, tucked clear of the doorway.
+  const bx=.665
+  part(g,tint,bx,.095,1.32,1,.98,1,new T.CylinderGeometry(.19,.148,.183,16))
+  part(g,cream,bx,.187,1.32,.39,.025,.39,pole)
+  part(g,0x573831,bx,.205,1.32,.351,.021,.351,pole)
+  for(let j=0;j<9;j++)part(g,j%2?0x78472d:0x8d6036,bx+.094*sin(4*j),.219,1.32+.099*cos(4*j),.061,.053,.069,ball)
   block(X,homeD-Z,1.73)
-  beds.push({x:X+2.05*sin(g.rotation.y),z:Z+2.05*cos(g.rotation.y),yaw:g.rotation.y-PI})
+  beds.push({x:X+2.05,z:Z,yaw:-PI/2})
   join(g)
  }
  // Open-front sled workshop, board walls, workbench and spare runners.
@@ -200,6 +242,7 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
  for(const q of [-1,1])for(let i=0;i<33;i++){
   const z=4.5+terrainRandom(i,q,421)*11
   const x=q*(3.6+terrainRandom(i,q,883)*5.8+Math.max(0,8-z)*1.03)
+  if(q<0&&z<7.6)continue
   const scale=.51+terrainRandom(i,q,32)*1.68
   if(i%3===0)shrubList.push([x,z,.5+scale*.62])
  }
@@ -552,11 +595,37 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
  const deskLight=new T.PointLight(0xffb05a,3,5,1.6)
  deskLight.position.set(.66,1.66,-1.52);inside.add(deskLight)
  inside.visible=false
- const biscuit=part(root,0xb66826,0,0,0,.11,.057,.084,ball)
+ // The treat sits on the open palm. Local +Z runs from the fingers to the elbow.
+ const biscuit=group(root),mitten=group(biscuit),salmon=group(biscuit)
+ biscuit.userData.salmon=salmon
+ const palm=0x75442d,welt=0xcb9863,knit=0x213444,parka=0x9e3924
+ part(mitten,knit,0,-.043,.073,.139,.075,.223,pack)
+ part(mitten,welt,0,-.025,.066,.143,.028,.213,pack)
+ part(mitten,palm,0,-.019,.063,.138,.034,.209,pack)
+ part(mitten,palm,.067,-.004,.079,.061,.066,.119,pack).rotation.x=.42
+ for(const side of [-1,1])for(let j=0;j<8;j++)
+  part(mitten,welt,side*.062,-.009,.006+j*.013,.003,.003,.007,ball)
+ // Ribbed wool cuff and stitched storm sleeve.
+ const arm=group(mitten,0,-.048,.146)
+ arm.rotation.x=.49
+ for(let j=0;j<8;j++)
+  part(arm,j===1||j===5?welt:knit,0,0,j*.012,.151,.016,.139,pole).rotation.x=PI*.5
+ part(arm,parka,0,0,.976,1,1,1,new T.CylinderGeometry(.16,.095,1.8,18)).rotation.x=PI*.5
+ for(let j=0;j<3;j++)
+  part(arm,j===1?0x70291d:parka,0,0,.117+j*.036,.208,.063,.207,pack).rotation.x=PI*.5
+ part(arm,knit,0,.101,.313,.048,.012,.26,pack).rotation.x=-.04
+ part(arm,brass,0,.11,.216,.021,.007,.021,pole)
+ batchParts(arm);batchParts(mitten)
+ part(salmon,0x813e21,0,.003,0,.064,.013,.096,pack)
+ part(salmon,0xe17643,0,.014,0,.063,.022,.095,pack)
+ for(let j=0;j<4;j++)for(const side of [-1,1])
+  part(salmon,0xffc186,side*.012,.025,j*.018-.027,.028,.003,.004,ball).rotation.y=side*.42
+ batchParts(salmon)
  biscuit.visible=false
- return {beds,root,flag,inside,biscuit,update(t,indoors){
+ return {beds,root,flag,inside,biscuit,update(t,indoors,overview){
   const near=Math.hypot(x,s-homeD)<167
   root.visible=near;solid.visible=shop.visible=fire.visible=box.visible=!indoors
+  if(overview)shop.visible=box.visible=false
   cabin.root.visible=near&&!indoors
   inside.visible=indoors
   for(const mesh of posts)mesh.visible=near
@@ -638,6 +707,63 @@ function makeHome(post){
   equipment.push(d.tug)
  }
  let place='yard',selected=0,action='',started=0,skip=null,saveIn=0,weatherKey='',current=forecast(winter.minutes)
+ // Wrap the original double coat round the tucked legs. The brush
+ // follows the outside of the haunch and crosses the muzzle.
+ function sleepingCoat(dog){
+  const bed=group(dog.root)
+  for(const brush of [false,true])for(const src of brush?dog.brushMeshes:dog.backMeshes){
+   if(src.userData.strap||src.material===webbing||src.geometry.attributes.position.count<450)continue
+   const g=src.geometry.clone(),p=g.attributes.position,n=g.attributes.normal
+   g.morphAttributes={}
+   for(let j=0;j<p.count;j++){
+    const x=p.getX(j),y=p.getY(j),z=p.getZ(j)
+    const a=brush?1.73+z*3.22:(z+.03)*3.98
+    const c=cos(a),s=sin(a),radius=(brush?.313+.12*z:.215)-x*(brush?1.36:x>0?1.24:1.1)
+    const height=brush?.134+1.19*y-.137*sin(4.44*z):.168+.97*y
+    p.setXYZ(j,radius*s,height,radius*c)
+    if(n){
+     const nx=n.getX(j),nz=n.getZ(j)
+     n.setXYZ(j,-nx*s+nz*c,n.getY(j),-nx*c-nz*s)
+    }
+   }
+   // Preserve the feathery tip without stretching guard hairs round the bend.
+   if(brush&&!g.index)for(let j=2;j<p.count;j+=3){
+    for(let axis=0;axis<3;axis++){
+     const k=j*3+axis,base=(p.array[k-3]+p.array[k-6])*.5
+     p.array[k]=base+.44*(p.array[k]-base)
+    }
+   }
+   g.computeBoundingSphere()
+   const mesh=new T.Mesh(g,src.material)
+   mesh.castShadow=src.castShadow;mesh.receiveShadow=true;bed.add(mesh)
+  }
+  // The tucked haunch fills the hollow between chest and flank.
+  for(const src of dog.backMeshes){
+   if(src.material!==hairMaterial)continue
+   const thigh=new T.Mesh(src.geometry,src.material)
+   thigh.scale.set(.83,.58,.405)
+   thigh.rotation.set(.12,1.17,-.29)
+   thigh.position.set(.082,.067,-.027)
+   bed.add(thigh)
+  }
+  bed.visible=false
+  return bed
+ }
+ const sleepers=dogs.map((d,i)=>i===0||i===4?sleepingCoat(d):null)
+ function curl(dog,i,sleeping){
+  const coat=sleepers[i]
+  if(!coat)return
+  coat.visible=sleeping;dog.napping=sleeping
+  for(const m of dog.body.children){
+   if(m!==dog.head&&m!==dog.tug&&m.material!==webbing&&!m.userData.strap)m.visible=!sleeping
+  }
+ }
+
+ const awakeUntil=dogs.map(()=>0)
+ const toy=group(yard.root)
+ part(toy,0xb13f21,0,0,0,.181,.181,.181,ball)
+ for(const q of [-1,1])part(toy,0xeeb952,0,q*.034,0,.169,.022,.169,new T.CylinderGeometry(.51,.51,1,20))
+ toy.visible=false
  let look=0,tilt=0,drag=null
  let cameraInit=false,roadPanel=false,locked=false,viewTime=0
  const live=()=>mode==='home'||post.active()
@@ -727,6 +853,10 @@ function makeHome(post){
  }
  function interact(kind){
   action=kind;started=weatherTime.value
+  if(kind!=='pet'||awakeUntil[selected]>started){
+   if(sleepers[selected]?.visible&&!reduceMotion)viewport.animate([{opacity:.26},{opacity:1}],{duration:390})
+   awakeUntil[selected]=started+32
+  }
   nav.querySelector('.caption').textContent=teamNames[selected]+' · '+({pet:'Leans in for a scratch',play:'Ready to play!',treat:'A little salmon treat'})[kind]
  }
  function showPlace(type){
@@ -830,12 +960,12 @@ function makeHome(post){
    target(-2.35,.86,-1.38,.111,.124,sleepMenu)
   }else if(place==='kennel'){
    yard.beds.forEach(({x,z,yaw},i)=>{
-    for(const [offset,height] of [[0,.45],[.4,.73],[-1.74,.84]])
+    for(const [offset,height] of [[0,.32],[.4,.73],[-1.74,.84],[-1.45,1.41]])
      target(x-offset*sin(yaw),height,z-offset*cos(yaw),.06,.065,()=>visitDog(i))
    })
   }else if(place==='dog'){
-   const {x,z}=yard.beds[selected]
-   target(x,.77,z,.28,.31,()=>interact('pet'))
+   const pt=dogs[selected].head.getWorldPosition(new T.Vector3()).sub(yard.root.position)
+   target(pt.x,pt.y,pt.z,.28,.31,()=>interact('pet'))
   }else target(7.9,1.32,1.8,.26,.26,()=>nav.querySelector('button').click())
   hit?.()
  })
@@ -847,6 +977,10 @@ function makeHome(post){
   roadPanel=true;setMode('paused');ui.hidden=false;$('#homeHead').hidden=true;forecastSheet()
  }
  function equip(home){
+  if(!home){
+   for(const [i,dog] of dogs.entries())curl(dog,i,false)
+   toy.visible=false
+  }
   webbing.visible=!home
   for(const o of equipment)o.visible=!home
   for(const r of ropes)if(r)r.mesh.visible=!home
@@ -863,14 +997,51 @@ function makeHome(post){
  }
  function placeDog(root,i){
   const bed=yard.beds[i]
-  root.position.set(bed.x,0,bed.z-homeD)
-  return -bed.yaw
+  const t=weatherTime.value
+  const play=i===2||i===3
+  const sit=i===1||i===5
+  const watch=place==='dog'&&selected===i
+  const inset=sit?(i===1?1.06:.51):0
+  const run=play&&!watch?.14*sin(t*2.65+i):0
+  root.position.set(bed.x-inset+run,0,bed.z-homeD+(play&&!watch?(i===2?-1:1)*(.134+.078*cos(t*2.65+i)):0))
+  return -bed.yaw+(watch?0:play?(i===2?-.82:.84):.12*sin(i*5))
  }
  function greet(dog,i){
   const t=weatherTime.value-started
-  if(i!==selected||place!=='dog')return
   const {head,tail,body}=dog
-  head.rotation.y*=.24
+  const now=weatherTime.value,watch=place==='dog'&&selected===i
+  const nap=sleepers[i]&&now>=awakeUntil[i]&&!(watch&&awakeUntil[i]>0&&awakeUntil[i]>=now-viewTime)
+  const play=i===2||i===3,sit=i===1||i===5
+  curl(dog,i,!!nap)
+  head.rotation.y*=watch?.24:.58
+  if(nap){
+   const breath=sin(now*1.83+i)
+   body.position.set(0,0,0);body.rotation.set(0,0,0)
+   sleepers[i].scale.y=1+.026*breath
+   head.position.set(-.186,.212+.006*breath,-.183)
+   head.rotation.set(-.19,-.884,-.13,'YXZ')
+   dog.eyes.x=1;dog.jaw.rotation.x=0
+   dog.ears[0].rotation.x+=.18+.13*Math.pow(Math.max(0,cos(now*2.6+i)),19)
+   dog.ears[1].rotation.x+=.21
+  }else if(sit){
+   body.position.set(0,.384+.006*sin(now*2+i),.022)
+   body.rotation.set(.706,0,.012*sin(now+i))
+   head.rotation.x=-.51+.05*cos(now*2+i)
+   head.position.y=.145
+   dog.throat.rotation.x=.16
+   tail.rotation.set(.03,1.53+.14*sin(now*3+i),0)
+   if(!watch)head.rotation.y=.53*sin(now*.78+i)
+  }else if(play&&!watch){
+   const bow=.5+.5*sin(now*2.65+i*2.55)
+   body.rotation.x=-.43*bow
+   body.position.y=.62-.14*bow
+   head.rotation.x=.25*bow
+   head.rotation.y=.12*sin(now*4.7)
+   head.position.y-=.095*bow
+   tail.rotation.x=-.27;tail.rotation.y=.69*sin(now*7.4+i)
+   dog.jaw.rotation.x=-.22
+  }
+  if(!watch)return
   if(!action||t>2.5){
    if(action){action='';nav.querySelector('.caption').textContent=teamNames[i]+' · '+(i+1)+' / 6'}
    return
@@ -885,11 +1056,32 @@ function makeHome(post){
    body.rotation.x-=.31*bow;body.position.y-=.085*bow;tail.rotation.x-=.55*beat
    dog.jaw.rotation.x-=.23*beat;dog.tongue.scale.z+=.52*beat
   }else{
-   head.rotation.x+=.31*beat;dog.jaw.rotation.x-=beat*(.14+.13*sin(t*19))
-   if(t<1.18){
-    yard.biscuit.visible=true
-    const pt=head.localToWorld(new T.Vector3(0,-.13,-.43-.27*(1-t/1.18)))
-    yard.biscuit.position.copy(yard.root.worldToLocal(pt))
+   const ease=T.MathUtils.smoothstep
+   const offer=ease(t,0,.91)*(1-ease(t,1.19,2.03))
+   const reach=ease(t,.41,1.06)*(1-ease(t,1.19,1.78))
+   const bite=ease(t,.79,1.03)*(1-ease(t,1.12,1.29))
+   const chew=ease(t,1.25,1.42)*(1-ease(t,1.86,2.27))
+   body.position.z-=.043*reach
+   head.position.z-=.031*reach
+   head.rotation.y+=.105*offer
+   head.rotation.x+=-.205*reach+.148*chew
+   dog.jaw.rotation.x-=.31*bite+.078*chew*(1+sin(t*18))
+   dog.tongue.scale.z+=.24*chew*(1+cos(t*18))
+   dog.eyes.x+=(1-dog.eyes.x)*.74*chew
+   if(t<2.03){
+    const hand=yard.biscuit,food=hand.userData.salmon
+    hand.visible=true
+    const p=head.localToWorld(new T.Vector3(0,-.095,-.388))
+    const target=dog.root.worldToLocal(p)
+    target.x-=.96*(1-offer)
+    target.y-=.78*(1-offer)+.045*(1-reach)
+    target.z-=.61*(1-offer)
+    hand.position.copy(yard.root.worldToLocal(dog.root.localToWorld(target)))
+    hand.rotation.set(.045+.22*(1-offer),dog.root.rotation.y-2.07,-.09,'YXZ')
+    const take=ease(t,1.02,1.23)
+    food.visible=take<1
+    food.position.set(-take*.044,take*.042,-take*.047)
+    food.scale.setScalar(1-take*.96)
    }
   }
  }
@@ -901,16 +1093,17 @@ function makeHome(post){
   const narrow=camera.aspect<.95
   let angle=narrow?64:51
   if(place==='kennel'){
-   if(narrow){
-    eye.set(-2.52,7.18,11.6);aim.set(-6.72,-.23,1.44);angle=clamp(2*Math.atan(.393/camera.aspect)*180/PI,68,97)
-   }else{
-    eye.set(3.62,4.62,3.22);aim.set(-5.47,.48,1.09);angle=clamp(2*Math.atan(.718/camera.aspect)*180/PI,49,83)
-   }
+   const dist=narrow?15.6:11.2
+   eye.set(-6.4+dist,3.48,0);aim.set(-6.4,.45,0)
+   angle=Math.max(39,Math.atan(6.37/(camera.aspect*dist))*360/PI)
   }else if(place==='dog'){
-   const {x,z,yaw}=yard.beds[selected]
-   const r=narrow?2.32:2.61
-   eye.set(x-r*sin(yaw+.33),.91,z-r*cos(yaw+.33))
-   aim.set(x+.129,.664,z+.09);angle=narrow?54:40
+   const {yaw}=yard.beds[selected]
+   const dog=dogs[selected],x=dog.root.position.x,z=dog.root.position.z+homeD
+   const asleep=sleepers[selected]?.visible
+   const r=asleep?(narrow?2.12:1.83):narrow?2.32:2.61
+   const offset=asleep?-.23:.33
+   eye.set(x-r*sin(yaw+offset),asleep?1.49:.91,z-r*cos(yaw+offset))
+   aim.set(x+(asleep?0:.129),asleep?.204:.625,z+.04);angle=narrow?54:40
   }else if(place==='cabin'){
    eye.set(-.4,1.52,2.27)
    aim.set(-.4+5*sin(look),1.18+5*Math.tan(tilt),2.27-5*cos(look))
@@ -970,7 +1163,12 @@ function makeHome(post){
  let wasHome=false
  function render(){
   const home=atHome(),indoor=home&&place==='cabin'
-  yard.update(weatherTime.value,indoor)
+  const overview=home&&(place==='kennel'||place==='dog'||place==='yard'&&homeEye.x>3.2)
+  yard.update(weatherTime.value,indoor,overview)
+  toy.visible=home&&!indoor&&place!=='dog'
+  const bounce=sin(weatherTime.value*2.65+2.35)
+  toy.position.set(-4.36,.099+.046*abs(sin(bounce*PI*2)),bounce*.36)
+  toy.rotation.x=bounce*6
   yard.flag.rotation.z=unread().length||!post.hasTrip()&&available().length?0:-1.45
   if(home!==wasHome){equip(home);wasHome=home}
   if(home){for(const cord of ropes)if(cord)cord.mesh.visible=false}
