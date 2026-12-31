@@ -2110,7 +2110,7 @@ packedMaterial.onBeforeCompile=shader=>{
    vec2 hearth=yard-vec2(-2.17,1.8);
    vec2 porch=yard-vec2(4.1,-2.95);
    vec2 gate=vec2(abs(yard.x)-2.48,yard.y-8.05);
-   float fire=exp(-dot(hearth,hearth)*.54)*(.92+.08*sin(weatherTime*6.));
+   float fire=exp(-dot(hearth,hearth)*.54)*(.94+.119*sin(weatherTime*5.9+.67*sin(weatherTime*9.))+.056*sin(weatherTime*13.7)+.08*cos(weatherTime*2.26));
    float glow=fire+exp(-dot(porch,porch)*.22)*.64+.57*exp(-dot(gate,gate)*.72);
    float path=min(abs(yard.x+.26*sin(yard.y*1.16)),abs(yard.y+.52*yard.x+.36*sin(yard.x*2.)));
    float walking=(1.-smoothstep(.27,.68,path+.24*(grain.g-.5)))*(1.-smoothstep(5.,10.,length(yard)));

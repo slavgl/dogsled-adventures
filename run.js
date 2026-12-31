@@ -3192,7 +3192,9 @@ function frame(now){
   const recovery=-span*.5*cos(PI*swing)-(.079+(.077+.024*extension)*gallop)*sin(2*PI*swing)
     +gallop*lift*(rear?-.054:.055)
   let reach=(cycle<=duty?planted:recovery)*stride+relaxed*((rear?-.048:.015)+.035*sin(i*2+a+z*5))
-  const prance=!rear&&a===pawSide?dance:0
+  const invite=mode==='home'?dog.playPose:null
+  const prance=invite?invite.hop*.43+(!rear&&a===(i===2?1:-1)?invite.paw:0):!rear&&a===pawSide?dance:0
+  if(invite&&!rear)reach+=invite.bow*.213+invite.paw*.048
   reach+=.069*prance
   const track=foot.userData
   // Hind paws pass outside the forelegs as the spine gathers.

@@ -212,18 +212,163 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
  part(flag,red,.129,.583,0,.246,.15,.035)
  block(2.36,homeD-2.04,1.42,true)
  join(box)
- // Hearth stones, split firewood, snow-covered seat and warm pool of light.
- const fire=group(root,-2.17,0,1.8),flames=[]
- for(let i=0;i<13;i++){
-  const a=i*2*PI/13
-  part(fire,0x504644,.59*cos(a),.113,.59*sin(a),.37,.27+.07*sin(a*3),.33,ball)
-  const flame=part(fire,cream,.27*cos(a),.32,.27*sin(a),.169,.5,.203,cone)
-  flame.material=new T.MeshBasicMaterial({color:i%2?0xff9a31:0xffdf7d})
-  flame.userData.moving=true;flames.push(flame)
+ // The hearth shares the weather clock with the snow and the stove.
+ const fire=group(root,-2.17,0,1.8)
+ block(-2.17,homeD-1.8,1.69,true)
+ const randFire=i=>terrainRandom(i,17,611)
+ const rock=new T.IcosahedronGeometry(.5,2)
+ const stoneVerts=rock.attributes.position
+ for(let j=0;j<stoneVerts.count;j++){
+  const a=stoneVerts.getX(j),b=stoneVerts.getY(j),c=stoneVerts.getZ(j)
+  const r=1+.142*sin(9*a+4*b)*cos(13*c-3*b)+.074*sin(16*b+c)
+  stoneVerts.setXYZ(j,a*r,.83*b*r,c*r)
  }
- for(let j=0;j<5;j++)part(fire,wood,0,.146+.049*j,0,.13,1.03,.13,pole).rotation.set(PI/2,0,j*1.8)
- halo(fire,0,.48,0,2.63);block(-2.17,homeD-1.8,1.69,true);join(fire)
- const embers=new T.PointLight(0xff8b38,6,5,1.7);fire.add(embers);embers.position.y=.91
+ for(let i=0;i<15;i++){
+  const a=i*2*PI/15,r=.634+.056*sin(19*i)
+  const m=part(fire,[0x504c50,0x433e3f,0x675956,0x443c39][i%4],r*cos(a),.082,r*sin(a),.27+.092*randFire(i),.234+.158*randFire(i+33),.304,rock)
+  m.rotation.set(.21*sin(13*i),-a,.24*cos(7*i))
+ }
+ part(fire,0x211d21,0,.045,0,1.28,.097,1.28,pole)
+ for(let i=0;i<81;i++){
+  const a=i*2.4,r=.505*Math.sqrt(i/81),size=.088+.09*randFire(97+i)
+  const m=part(fire,i%5<3?0x2c2427:i%5===3?0x9d2810:0xfe5b12,r*cos(a),.093+.032*randFire(i+67),r*sin(a),size,size*.64,size,rock)
+  m.rotation.y=a
+ }
+ join(fire)
+ const heatUniforms={clock:weatherTime,noiseField:{value:weatherNoise},wind:gust}
+ const burnGLSL=`
+  uniform sampler2D noiseField;
+  uniform float clock,wind;
+  float billow(vec3 q){
+   vec3 f=fract(q),i=floor(q);
+   f=f*f*(3.-2.*f);
+   vec2 uv=i.xy+f.xy+i.z*vec2(37.,17.)+.5;
+   return mix(texture2D(noiseField,uv/256.,-6.).r,texture2D(noiseField,(uv+vec2(37.,17.))/256.,-6.).r,f.z);
+  }
+  vec3 spectrum(float h){
+   vec3 reds=mix(vec3(.55,.018,.001),vec3(1.4,.243,.006),smoothstep(.0,.38,h));
+   return mix(reds,vec3(1.6,1.11,.53),smoothstep(.28,.96,h));
+  }
+  float plume(vec3 p){
+   vec3 flow=p*vec3(7.9,2.42,7.9)-vec3(.31,2.27,.25)*clock;
+   float curl=billow(flow)-.5;
+   flow.y-=clock*.54;
+   return curl+.39*(billow(flow*2.18+curl)-.5)+.14*(billow(flow*4.37)-.5);
+  }
+ `
+ const emberWood=new T.ShaderMaterial({
+  uniforms:heatUniforms,
+  vertexShader:`varying vec3 logPos;void main(){
+   logPos=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+  }`,
+  fragmentShader:burnGLSL+`
+   varying vec3 logPos;
+   void main(){
+    vec3 p=logPos;
+    float grain=billow(p*vec3(6.,3.,6.));
+    float glow=1.-smoothstep(.13,.5,abs(p.y)+.13*(grain-.5));
+    float crack=1.-smoothstep(.015,.088,abs(grain-.48));
+    float ash=billow(21.*p);
+    vec3 charred=mix(vec3(.013,.008,.007),vec3(.115,.069,.048),ash*ash);
+    float spark=glow*(.72+.28*sin(clock*2.8+grain*14.+p.y*7.));
+    gl_FragColor=vec4(charred+vec3(1.,.133,.01)*spark*(crack+.22*ash),1.);
+    #include <colorspace_fragment>
+   }`
+ })
+ const logs=new T.CylinderGeometry(.42,.52,1,11)
+ for(let j=0;j<6;j++){
+  const a=j*2.4,r=j<3?.305:.239
+  const log=part(fire,wood,r*cos(a),.179+j*.036,r*sin(a),.145,.9-.035*j,.145,logs)
+  log.rotation.set(0,-a,0);log.rotateX(PI*.5+.27*sin(13*j))
+  log.material=emberWood;log.castShadow=true
+ }
+ // Sample the rising fuel in world space, from the front face of a
+ // small volume. A low fixed step count bounds cost on mobile.
+ const flameMat=new T.ShaderMaterial({
+  uniforms:heatUniforms,transparent:true,depthWrite:false,
+  vertexShader:`varying vec3 entry,ray;
+   void main(){
+    entry=position;
+    ray=(modelMatrix*vec4(position,1.)).xyz-cameraPosition;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+   }`,
+  fragmentShader:burnGLSL+`
+   varying vec3 entry,ray;
+   void main(){
+    vec3 dir=normalize(ray);
+    vec3 stop=(vec3(.75,.635,.69)-sign(dir)*entry)/max(abs(dir),vec3(.00001));
+    float stepSize=min(min(stop.x,stop.y),stop.z)/16.;
+    vec3 sum=vec3(0.);
+    float opacity=0.;
+    for(int i=0;i<16;i++){
+     vec3 p=entry+dir*stepSize*(float(i)+.5);
+     p.y+=.635;
+     float h=p.y;
+     p.x-=h*h*(.067+min(.18,.085*wind))+.079*h*sin(clock*3.1-h*6.);
+     p.z+=.061*h*cos(4.2*clock-7.*h);
+     float r=length(p.xz);
+     if(r>.59-.21*h)continue;
+     float n=plume(p);
+     float core=.59-1.42*r-.62*h;
+     float split=.16*cos(p.x*23.+1.16*sin(clock*2.8-h*5.)+n*2.)*cos(p.z*18.+h*2.);
+     float fuel=core+split+.68*n;
+     float density=smoothstep(-.018,.067,fuel)*smoothstep(.085,.238,h)*(1.-smoothstep(.91,1.22,h));
+     float heat=clamp(2.13*fuel+.12*(1.-h)+.24*n,0.,1.);
+     float a=(1.-exp(-density*stepSize*8.1))*(1.-opacity);
+     sum+=a*spectrum(heat);
+     opacity+=a;
+    }
+    if(opacity<.012)discard;
+    gl_FragColor=vec4(sum/opacity,opacity);
+    #include <colorspace_fragment>
+   }`
+ })
+ const plume=new T.Mesh(new T.BoxGeometry(1.5,1.27,1.38),flameMat)
+ plume.position.y=.734;fire.add(plume)
+ const embers=new T.PointLight(0xff8836,6,4.9,1.8)
+ fire.add(embers)
+ halo(fire,0,.467,0,2.22,0xff7426)
+ const smokePuffs=[]
+ const soot=texture(128,(c,n)=>{
+  for(let i=0;i<105;i++){
+   const a=2.4*i,r=Math.sqrt(randFire(i+100))*.344*n
+   const x=n/2+r*cos(a),y=n/2+r*sin(a)
+   const g=c.createRadialGradient(x,y,0,x,y,18)
+   g.addColorStop(0,'#ffffff4d');g.addColorStop(1,'#ffffff00')
+   c.fillStyle=g;c.fillRect(x-18,y-18,36,36)
+  }
+ })
+ for(let i=0;i<11;i++){
+  const puff=new T.Sprite(new T.SpriteMaterial({map:soot,color:0x968e91,transparent:true,depthWrite:false}))
+  fire.add(puff);smokePuffs.push(puff)
+ }
+ const sparks=new T.BufferGeometry(),flecks=new Float32Array(26*3)
+ sparks.setAttribute('position',new T.BufferAttribute(flecks,3))
+ sparks.setAttribute('color',new T.BufferAttribute(new Float32Array(flecks.length),3))
+ const cinders=new T.Points(sparks,new T.PointsMaterial({size:.025,vertexColors:true,map:soft,transparent:true,depthWrite:false,blending:T.AdditiveBlending}))
+ cinders.frustumCulled=false;fire.add(cinders)
+ function burn(t){
+  const breeze=Math.min(1,.18+.34*gust.value),flutter=sin(5.9*t+.67*sin(9*t))+.47*sin(13.7*t)
+  embers.position.set(.054*sin(4.7*t),.669+.043*flutter,.066*cos(t*4.1))
+  embers.intensity=4.52+.61*flutter+.42*cos(t*2.26)
+  plume.visible=cinders.visible=Math.hypot(x+2.17,s-homeD+1.8)<80
+  for(const [i,puff] of smokePuffs.entries()){
+   const u=(i/11+t*.303)%1
+   const radius=.49+u*1.89
+   puff.position.set(breeze*(.154+u*u*3)+.172*sin(t*2-u*6+i),.74+u*2.61,.153*cos(3*u+i))
+   puff.scale.set(radius,radius*1.19,1)
+   puff.material.rotation=.45*t+i
+   puff.material.opacity=.138*sin(PI*u)*(1-.73*u)
+  }
+  for(let i=0;i<sparks.attributes.position.count;i++){
+   const u=(i*.618+t*(.51+.09*cos(i*8)))%1
+   const a=i*79+u*4,r=.063+.219*randFire(i)+u*.22
+   const fade=sin(PI*u)**.7*(.78+.22*sin(i+21*t))
+   sparks.attributes.color.setXYZ(i,fade,fade*.41*(1-u),.05*fade)
+   sparks.attributes.position.setXYZ(i,r*cos(a)+breeze*u*u,.28+u*(.69+1.39*randFire(i+217)),r*sin(a))
+  }
+  sparks.attributes.position.needsUpdate=sparks.attributes.color.needsUpdate=true
+ }
  // Stagger the gate rails to frame the departure trail.
  for(const side of [-1,1]){
   const edge=k=>[side*(2.48+.87*k),8.05-.31*k]
@@ -338,18 +483,20 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
  part(room,brass,-1.95,.676,-1.208,.85,.696,.043,pack)
  part(room,iron,-1.95,.676,-1.167,.795,.627,.048,pack)
  const fireGlass=new T.ShaderMaterial({
-  uniforms:{clock:weatherTime},
+  uniforms:heatUniforms,
   vertexShader:'varying vec2 p;void main(){p=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader:`
-   uniform float clock;varying vec2 p;
+  fragmentShader:burnGLSL+`
+   varying vec2 p;
    void main(){
-    float y=p.y,t=clock*3.8;
-    float x=p.x+.051*sin(8.*y-t)+.024*sin(14.*y-1.6*t);
-    float flame=.47+.22*sin(x*17.+sin(t))+.16*cos(x*36.-t)+.09*sin(x*47.+2.*t);
-    float heat=1.-smoothstep(flame-.26,flame+.15,y);
-    vec3 glow=mix(vec3(.19,.014,.002),vec3(1.,.18,.017),heat);
-    glow+=vec3(1.,.66,.19)*heat*(1.-smoothstep(.09,.52,y));
-    gl_FragColor=vec4(glow*(.64+.36*sin(3.142*p.x)),1.);
+    vec3 col=vec3(.046,.009,.003);
+    for(int i=0;i<4;i++){
+     float n=plume(vec3(p.x,p.y*.78,float(i)*.193));
+     float h=.53-p.y*.72+n*.87-.31*abs(p.x-.5);
+     col+=spectrum(h+.19)*smoothstep(-.04,.123,h)*.42;
+    }
+    float coal=billow(vec3(p.x*12.,p.y*9.,.17*clock));
+    col=mix(col,vec3(.29,.022,.003)+vec3(.9,.12,.004)*coal,smoothstep(.1,.16,.19-p.y+.13*coal));
+    gl_FragColor=vec4(col*(.56+.44*sin(3.142*p.x)),1.);
     #include <colorspace_fragment>
    }`
  })
@@ -630,11 +777,10 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
   inside.visible=indoors
   for(const mesh of posts)mesh.visible=near
   if(!near)return
-  embers.intensity=4+1.4*sin(t*7)+.53*cos(t*21)
+  if(!indoors)burn(t)
   candle.intensity=1.32+.1*sin(t*7.3)
   deskLight.intensity=3.9+.17*sin(t*5.3)+.09*cos(t*11)
   stove.intensity=8.5+1.2*sin(t*4.61)+.69*cos(t*11)
-  flames.forEach((m,i)=>{m.scale.y=.46+.21*sin(7*t+i)+.16*cos(9*t+4*i);m.position.y=.16+.5*m.scale.y;m.rotation.z=.16*sin(t*6+i)})
   lights.forEach((m,j)=>m.material.opacity=(.33+.44*polar.value+.04*cos(t*3+j)))
   cabin.smoke.forEach((m,i)=>{
    const u=(t*.12+i/5)%1;m.position.set(1.31+u*u*(1.4+gust.value),5.82+u*4,-1+.35*sin(6*u+t))
@@ -760,10 +906,6 @@ function makeHome(post){
  }
 
  const awakeUntil=dogs.map(()=>0)
- const toy=group(yard.root)
- part(toy,0xb13f21,0,0,0,.181,.181,.181,ball)
- for(const q of [-1,1])part(toy,0xeeb952,0,q*.034,0,.169,.022,.169,new T.CylinderGeometry(.51,.51,1,20))
- toy.visible=false
  let look=0,tilt=0,drag=null
  let cameraInit=false,roadPanel=false,locked=false,viewTime=0
  const live=()=>mode==='home'||post.active()
@@ -979,7 +1121,6 @@ function makeHome(post){
  function equip(home){
   if(!home){
    for(const [i,dog] of dogs.entries())curl(dog,i,false)
-   toy.visible=false
   }
   webbing.visible=!home
   for(const o of equipment)o.visible=!home
@@ -995,23 +1136,38 @@ function makeHome(post){
   document.body.classList.remove('atHome');ui.hidden=true;panel.hidden=true
   roadPanel=false;equip(false);yard.biscuit.visible=false
  }
+ // Take turns inviting a chase. A bow keeps the rear feet planted,
+ // then a little backward hop gives the other dog room to answer.
+ function playPair(i,t){
+  const phase=(t+(i===2?0:6))%12
+  const pulse=(a,b,c,d)=>T.MathUtils.smoothstep(phase,a,b)*(1-T.MathUtils.smoothstep(phase,c,d))
+  const bow=pulse(.25,.84,1.59,2.16)+.72*pulse(7.47,7.86,8.38,8.92)
+  const hop=pulse(2.04,2.36,2.39,2.71)+.72*pulse(8.77,9.08,9.13,9.47)
+  const paw=pulse(5.93,6.26,6.7,7.19)+.86*pulse(3.16,3.42,3.54,3.91)
+  const tip=pulse(4.16,4.63,5.18,5.72)
+  const approach=pulse(.32,.93,1.87,2.59)+.7*pulse(6.87,7.52,8.53,9.25)
+  const partnerLow=pulse(6.25,6.84,7.59,8.16)+.72*pulse(1.47,1.86,2.38,2.92)
+  return {bow,hop,paw,tip,approach,partnerLow}
+ }
  function placeDog(root,i){
-  const bed=yard.beds[i]
-  const t=weatherTime.value
-  const play=i===2||i===3
-  const sit=i===1||i===5
-  const watch=place==='dog'&&selected===i
-  const inset=sit?(i===1?1.06:.51):0
-  const run=play&&!watch?.14*sin(t*2.65+i):0
-  root.position.set(bed.x-inset+run,0,bed.z-homeD+(play&&!watch?(i===2?-1:1)*(.134+.078*cos(t*2.65+i)):0))
-  return -bed.yaw+(watch?0:play?(i===2?-.82:.84):.12*sin(i*5))
+  const bed=yard.beds[i],dog=dogs[i],watch=place==='dog'&&selected===i
+  const sit=i===1||i===5,inset=sit?(i===1?1.06:.51):0
+  const play=!watch&&(i===2||i===3)?playPair(i,weatherTime.value):null
+  dog.playPose=play
+  const side=i===2?-1:1
+  root.position.set(bed.x-inset,0,bed.z-homeD)
+  if(play){
+   root.position.z+=side*.08
+   return -bed.yaw+side*(1.03+.048*play.approach-.039*play.tip)
+  }
+  return -bed.yaw+(watch?0:.12*sin(i*5))
  }
  function greet(dog,i){
   const t=weatherTime.value-started
   const {head,tail,body}=dog
   const now=weatherTime.value,watch=place==='dog'&&selected===i
   const nap=sleepers[i]&&now>=awakeUntil[i]&&!(watch&&awakeUntil[i]>0&&awakeUntil[i]>=now-viewTime)
-  const play=i===2||i===3,sit=i===1||i===5
+  const play=dog.playPose,sit=i===1||i===5
   curl(dog,i,!!nap)
   head.rotation.y*=watch?.24:.58
   if(nap){
@@ -1031,15 +1187,20 @@ function makeHome(post){
    dog.throat.rotation.x=.16
    tail.rotation.set(.03,1.53+.14*sin(now*3+i),0)
    if(!watch)head.rotation.y=.53*sin(now*.78+i)
-  }else if(play&&!watch){
-   const bow=.5+.5*sin(now*2.65+i*2.55)
-   body.rotation.x=-.43*bow
-   body.position.y=.62-.14*bow
-   head.rotation.x=.25*bow
-   head.rotation.y=.12*sin(now*4.7)
-   head.position.y-=.095*bow
-   tail.rotation.x=-.27;tail.rotation.y=.69*sin(now*7.4+i)
-   dog.jaw.rotation.x=-.22
+  }else if(play){
+   const {bow,hop,paw,tip,approach,partnerLow}=play,side=i===2?-1:1
+   body.rotation.x=-.456*bow+.104*paw+.07*hop
+   body.position.y=.632-.15*bow-.061*paw+.078*hop+.007*sin(now*3+i)
+   body.position.x=side*.046*paw
+   body.position.z=-.076*approach+.051*hop
+   head.rotation.x=.52*bow-.11*paw+.057*hop-.26*partnerLow
+   head.rotation.y=-side*(.46-.048*approach+.047*sin(now*2.3+i))
+   head.rotation.z=side*(.29*tip+.091*paw)
+   head.position.y-=.075*bow
+   tail.rotation.x=-.104+.095*sin(3*now+i)-.26*bow
+   tail.rotation.y=(.38+.41*bow+.31*hop)*sin(now*(i===2?7.5:6.4)+i)
+   dog.jaw.rotation.x=-.128-.12*bow-.097*hop+.07*tip
+   dog.ears[i%2].rotation.x+=.32*tip
   }
   if(!watch)return
   if(!action||t>2.5){
@@ -1165,10 +1326,6 @@ function makeHome(post){
   const home=atHome(),indoor=home&&place==='cabin'
   const overview=home&&(place==='kennel'||place==='dog'||place==='yard'&&homeEye.x>3.2)
   yard.update(weatherTime.value,indoor,overview)
-  toy.visible=home&&!indoor&&place!=='dog'
-  const bounce=sin(weatherTime.value*2.65+2.35)
-  toy.position.set(-4.36,.099+.046*abs(sin(bounce*PI*2)),bounce*.36)
-  toy.rotation.x=bounce*6
   yard.flag.rotation.z=unread().length||!post.hasTrip()&&available().length?0:-1.45
   if(home!==wasHome){equip(home);wasHome=home}
   if(home){for(const cord of ropes)if(cord)cord.mesh.visible=false}
