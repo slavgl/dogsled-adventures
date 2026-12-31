@@ -21,7 +21,10 @@ const winterLife=(()=>{
   for(const dog of dogs){dog.attention=0;dog.noticed=null;dog.turnTo=0}
  }
  function notice(e,p,up=0){
-  focus={e,X:p.x,D:-p.z,up}
+  // Keep the team's attention on the nearest visible encounter.
+  const front=trail.at(-1)
+  const distance=Math.hypot(p.x-front.x,-p.z-front.d)
+  if(!focus||distance<focus.distance)focus={e,X:p.x,D:-p.z,up,distance}
  }
  // Wheel, team and lead pairs. Delay, head turn, ear lift, wag, duration.
  const traits=[[.46,.68,.33,.65,2.35],[.72,.91,.28,.17,2.82],[.28,.56,.49,.12,1.69],

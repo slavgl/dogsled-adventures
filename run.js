@@ -204,6 +204,17 @@ batchParts(hut)
 const dogs=[],ropes=[]
 // Mass, preferred cadence and lead are independent of the dog's slot.
 // Different up/down thresholds avoid switching gait on every small hill.
+// Wheel dogs brace under load, the middle pair investigate scents,
+// and the leaders watch farther into bends. Independent breathing,
+// ear and cadence responses keep the pairs from moving in unison.
+const temperaments=[
+ {focus:.38,scent:.35,spring:.78,drive:1.17},
+ {focus:.57,scent:.62,spring:1.05,drive:1.09},
+ {focus:.42,scent:1,spring:1.12,drive:.92},
+ {focus:.48,scent:.83,spring:.89,drive:.97},
+ {focus:1,scent:.25,spring:1.06,drive:1.01},
+ {focus:.87,scent:.52,spring:.96,drive:1.05}
+]
 const runningStyles=[
  // response, lope speed, lead, hind lag, separation, suspension, tail
  [.19,5.52, 1,.47,.108,.84,-.12],
@@ -228,10 +239,13 @@ function line(i,a,b,dt){
   mesh.frustumCulled=false;scene.add(mesh)
   cord=ropes[i]={mesh,positions,y:0,vy:0,x:0,vx:0}
  }
- const tension=i<6?dogs[i].load:Math.min(1,v*.29)
+ const pair=i<6?i&~1:(i-6)*2
+ const draft=i<6?dogs[i].load:(dogs[pair].load+dogs[pair+1].load)*.5
+ const stretch=T.MathUtils.smoothstep(a.distanceTo(b),i<6?.83:1.52,i<6?1.06:2.09)
+ const tension=clamp01(draft*(.67+.33*stretch))
  const slack=1-tension,brake=keys.ArrowDown?.057:0
  const sag=-.019-slack*(i<6?.141:.19)-brake+(i<6?.018*cos(dogs[i].steps+.3)*tension:.007*sin(phase*2+i))
- const sway=clamp((heading-follow(7.4).a)*.063,-.08,.08)+.016*sin(phase+i)*Math.min(1,v/4)
+ const sway=clamp(angleGap(heading,follow(7.4).a)*.075,-.085,.085)*(.36+.64*slack)+.011*sin(phase+i)*Math.min(1,v/4)+.018*slack*sin(weatherTime.value*2.6+i)
  for(let t=dt;t>0;t-=.012){
   const h=Math.min(t,.012)
   cord.vy+=((sag-cord.y)*125-13*cord.vy)*h;cord.y+=cord.vy*h
@@ -239,7 +253,7 @@ function line(i,a,b,dt){
  }
  let radius=i<6?.009:.014,dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz)||1
  for(let j=0;j<=12;j++){
-  let u=j/12,f=4*u*(1-u),X=a.x+u*dx+f*cord.x,Y=a.y+u*(b.y-a.y)+f*cord.y,Z=a.z+u*dz
+  let u=j/12,f=4*u*(1-u),X=a.x+u*dx+f*cord.x*dz/len,Y=a.y+u*(b.y-a.y)+f*cord.y,Z=a.z+u*dz-f*cord.x*dx/len
   for(let k=0;k<4;k++){
    let n=(j*4+k)*3,side=radius*cos(k*PI/2)
    cord.positions[n]=X+dz/len*side;cord.positions[n+1]=Y+radius*sin(k*PI/2);cord.positions[n+2]=Z-dx/len*side
@@ -379,11 +393,12 @@ const hairMaterial=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSid
 // Tufts use the outward normal of the underlying coat on either side.
 hairMaterial.onBeforeCompile=shader=>{
  shader.uniforms.fibres={value:weatherNoise}
+ shader.uniforms.coatStorm=storm
  shader.uniforms.coatNight=polar
  shader.uniforms.keyDir={value:lightAxis}
- shader.fragmentShader='uniform float coatNight;uniform vec3 keyDir;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',softKeyGLSL)
- shader.vertexShader='varying vec3 hidePoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nhidePoint=position;')
- shader.fragmentShader='varying vec3 hidePoint;uniform sampler2D fibres;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+ shader.fragmentShader='uniform float coatStorm,coatNight;uniform vec3 keyDir;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',softKeyGLSL)
+ shader.vertexShader='varying vec3 strandDir; varying vec3 hidePoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nhidePoint=position;strandDir=normalMatrix*vec3(.02,-.28,1.);')
+ shader.fragmentShader='varying vec3 strandDir; varying vec3 hidePoint;uniform sampler2D fibres;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
    vec2 comb=vec2(hidePoint.x+hidePoint.y*.7,hidePoint.z-.26*hidePoint.y);
    vec3 fibre=texture2D(fibres,comb*vec2(.91,.19)).rgb;
    float sheen=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),3.);
@@ -400,7 +415,15 @@ hairMaterial.onBeforeCompile=shader=>{
    vec3 tint=mix(vec3(1.,.568,.295),vec3(.28,.53,.96),coatNight);
    vec3 sky=mix(vec3(.084,.125,.217),vec3(.04,.085,.19),coatNight);
    vec3 halfDir=normalize(keyDir+eyeWorld);
+   // Broad anisotropic sheen across the guard hairs, broken up by
+   // darker locks. Frost sticks primarily to the upward-facing coat.
+   vec3 hairAxis=normalize(strandDir+vec3(.14*(strand-.5),0.,0.));
+   float alongHair=dot(hairAxis,mat3(viewMatrix)*halfDir);
    float silvery=pow(max(0.,dot(nWorld,halfDir)),8.)*(.44+.56*fibre.b);
+   float satin=pow(max(0.,1.-alongHair*alongHair),9.)*smoothstep(.06,.64,sunSide)*up;
+   float frost=smoothstep(.65,.88,fibre.g*.57+strand*.43)*smoothstep(.32,.96,nWorld.y);
+   outgoingLight+=mix(vec3(.14,.17,.22),vec3(.039,.075,.14),coatNight)
+      *(satin*exposure*(.36+.64*sheen)+frost*(.45+1.65*coatStorm));
    float scatter=smoothstep(.08,.98,-dot(eyeWorld,keyDir));
    float lightThrough=sheen*(.37+.63*up)*(.43+.65*fibre.g);
    outgoingLight*=mix(vec3(.68,.756,.91),vec3(1.04,1.015,1.),.32*up+.68*wrap);
@@ -1023,7 +1046,8 @@ function rigBack(body,brush=false){
    // A sliding shoulder blade raises the coat just behind the withers.
    const load=scapula[x<0?0:1]
    const blade=Math.exp(-((z+.278-.32*y)**2)*81-((y-.113)**2)*39)*clamp01(abs(x)*7)
-   load[k]=Math.sign(x)*.019*blade
+   const triceps=Math.exp(-((z+.21)**2)*102-((y+.053)**2)*84)*clamp01(abs(x)*8)
+   load[k]=Math.sign(x)*(.024*blade-.012*triceps)
    load[k+1]=.023*blade
    load[k+2]=-.042*blade
    const hips=T.MathUtils.smoothstep(z,-.24,.34)
@@ -1784,7 +1808,7 @@ for(const dog of dogs){
  })
 }
 let nudge=0,nudgeLeft=0,brakeTap=0
-let pushTime=0,launch=false,stopped=false, mode='ready',s=0,x=0,v=0,dx=0,time=0,phase=0,keys={},audio
+let pushTime=0,stopped=true, mode='ready',s=0,x=0,v=0,dx=0,time=0,phase=0,keys={},audio
 const hint=$('#hint'),go=$('#go'),pause=$('#pause'),instructions=hint.textContent
 
 // Procedural foley. Short grains follow actual contacts; the continuous
@@ -1879,15 +1903,14 @@ function command(key){
  }
 }
 function callTeam(){
- if(mode==='running'){if(stopped&&v===0&&time-treeStop>2)poseMusher.begin();pushTime=v<.3?1.14:.54;launch=false;stopped=false}
+ if(mode==='running'){if(stopped&&v===0&&time-treeStop>2)poseMusher.begin();pushTime=v<.3?1.14:.54;stopped=false}
 }
 go.onclick=()=>{
- if(mode!=='paused'){resetJourney();pushTime=2.5;launch=true}
+ if(mode!=='paused'){resetJourney();pushTime=v=dx=0;keys={};stopped=true;poseMusher.cancel()}
 
- if(mode==='done'){centerView();s=x=v=dx=time=phase=0;stopped=false;impressions.reset();resetTrail()
+ if(mode==='done'){centerView();s=x=v=dx=time=phase=0;stopped=true;impressions.reset();resetTrail()
  for(const dog of dogs){dog.lastAngle=undefined;dog.bank=dog.sink=dog.speed=dog.effort=dog.bracing=dog.lope=dog.load=dog.reach=0;dog.cantering=false;for(const {foot} of dog.legs)foot.userData={}}
  spray.fill(-30);velocities.fill(0)}
- if(mode!=='paused')poseMusher.begin()
  setMode('running')
  try{if(!muted)sound()}catch(e){master=null;audio=null;console.warn('Sound unavailable',e)}
 }
@@ -2093,9 +2116,9 @@ function runnerMotion(dt,speed,front,mid,rear,crossSlope,braking){
  r.ground=support
  return r
 }
-let bypass=null,avoidTurn=0
+let bypass=null,avoidTurn=0,chaseRig=null
 function resetTrail(){
- bypass=null;avoidTurn=0
+ bypass=null;avoidTurn=0;chaseRig=null;treeStop=-10
  ride=null
  for(const f of junctions)f.chosen=0
  roughAt=-20;tipTimer=0;retreat=reverseSpeed=clearanceWalk=0;walkingTurn=false
@@ -2384,7 +2407,7 @@ function frame(now){
  const resistance=clamp01((impressions.depthAt(leader.x-.61*cos(heading),leader.d+.61*sin(heading))+impressions.depthAt(leader.x+.61*cos(heading),leader.d-.61*sin(heading)))/.39)
  const cruise=clamp(13.1-4.25*resistance+1.1*ice-(gravity>0?1.93:1.34)*gravity,2.65,17.8)
  const drag=rollRisk*rollRisk*7+impactKick*2+ice*abs(driftYaw)*1.63
- let target=brake?0:keys.ArrowUp?cruise:driving?(launch?6.9:8.1)-1.32*gravity:0
+ let target=brake?0:keys.ArrowUp?cruise:driving?8.1-1.32*gravity:0
  // A command changes pace, never direction. Runners drag more in loose snow.
  const tight=Number(routeID==="mail")*(1-ridingLane(leader.d))*T.MathUtils.smoothstep(leader.d,416,429)*(1-T.MathUtils.smoothstep(leader.d,454,469))
  const loose=T.MathUtils.smoothstep(edge,2.14-.94*tight,3.44-.58*tight)
@@ -2546,7 +2569,7 @@ function frame(now){
   const tangent=follow(back+.27).a
   angle=tangent+.74*angleGap(aim,tangent)
  }
- const dog=dogs[i],clock=weatherTime.value
+ const dog=dogs[i],clock=weatherTime.value,character=temperaments[i]
  const [response,upshift,preferred,hindLag,split,suspension,tailSet]=runningStyles[i]
  const turnDelta=dog.lastAngle===undefined?0:angleGap(angle,dog.lastAngle)
  dog.lastAngle=angle
@@ -2574,9 +2597,10 @@ function frame(now){
  dog.lope+=(Number(dog.cantering)-dog.lope)*filter(.105+response*.31)
  const gallop=dog.lope
  const stride=T.MathUtils.smoothstep(.68*speed+.32*dog.speed,0,.86)
- const release=clamp01(speed*.41+.39*dog.effort-.34*dog.bracing)
+ const push=.5+.5*cos(dog.steps-.57)
+ const release=clamp01((speed*.26+.5*dog.effort)*character.drive)*(1-.69*dog.bracing)*(.81+.19*push)
  dog.load+=(release-dog.load)*filter(.06+response*.4)
- const surge=.122*dog.effort-.087*dog.bracing+.054*dog.load*sin(clock*(.96+.09*i)+i*2.67)
+ const surge=.122*character.drive*dog.effort-.087*dog.bracing+.054*dog.load*sin(clock*(.96+.09*i)+i*2.67)
  const shift=(surge-dog.reach)*filter(response)
  dog.reach+=shift
  const pace=Math.max(0,speed+(stepDt>0?shift/stepDt:0))
@@ -2638,7 +2662,7 @@ function frame(now){
    mesh.morphTargetInfluences[3+k]=stride*(.73*cos(beat+.61)+.25*sin(2*beat+.3))+.11*rest*relaxed
   }
  }
- body.position.y=.648-.032*dog.effort-.022*dog.bracing+.008*rest*relaxed-.054*stride-.025*trot*cos(2*p-1.28)+drive*periodic(runPose.height,lap)
+ body.position.y=.648-.032*dog.effort-.022*dog.bracing+.011*rest*relaxed*character.spring-.054*stride-.025*trot*cos(2*p-1.28)+drive*character.spring*periodic(runPose.height,lap)
  body.position.z=.013*flex
  body.rotation.x=-.067*dog.effort+.084*dog.bracing+.029*trot*sin(p-.7)+drive*periodic(runPose.pitch,lap)
  body.position.x=side*(.011*trot*sin(p-.67)+.007*run*sin(p+.4))
@@ -2689,6 +2713,13 @@ function frame(now){
  head.rotation.y=-side*.73*glance+clamp(angle-ahead.a-(back===0?lean*.25:0),-.55,.55)+.26*sin(clock+i*4)*(1-stride)+side*alert*(.35-.24*stride)-.048*sin(p)*stride
  if(back===0)head.rotation.y-=.41*(Number(!!keys.ArrowRight)-Number(!!keys.ArrowLeft))*(1-T.MathUtils.smoothstep(v,1,4))
  head.rotation.y+=stride*(.09*listen*side+.036*sin(clock*1.39+i))-.73*side*glanceBack
+ const attend=character.focus*stride
+ const curious=character.scent*(1-.82*stride)*Math.pow(Math.max(0,sin(clock*(.51+.017*i)+i*2.31)),6)
+ head.rotation.y-=attend*clamp(.36*angleGap(heading,angle)+.23*avoidTurn,-.38,.38)
+ head.rotation.y-=side*.49*curious
+ head.rotation.x-=.23*curious
+ tail.rotation.y+=.16*curious*sin(clock*7+i)
+ for(let k=0;k<2;k++)dog.ears[k].rotation.x-=.19*attend+.22*curious*(k===i%2?1:.33)
  const greet=(1-stride)*Math.max(0,(dog.greeting||0)-clock)/2.3
  if(greet>0){
   const weight=sin(PI*greet)
@@ -2823,11 +2854,16 @@ function frame(now){
  for(let i=0;i<dogs.length;i++)exhale(dogs[i],dt,i)
  const focus=follow(2.5)
  const aim=Math.atan2(focus.x-x,focus.d-s)
- viewYaw+=angleGap(aim,viewYaw)*(1-Math.exp(-dt*8.8))
- viewRoll+=(-.026*(focus.a-base.a)-viewRoll)*(1-Math.exp(-dt*5))
+ // Follow the line of travel. A bounded look ahead reveals the exit
+ // of a bend without rolling the horizon when yaw crosses ±pi.
+ const turnAhead=clamp(angleGap(heading,aim),-.77,.77)
+ const movingView=reduceMotion?0:T.MathUtils.smoothstep(v,.4,10)
+ const anticipation=turnAhead*movingView
+ viewYaw+=angleGap(aim+.13*anticipation,viewYaw)*(1-Math.exp(-dt*7.3))
+ viewRoll+=(-.021*angleGap(focus.a,base.a)*movingView-viewRoll)*(1-Math.exp(-dt*4))
  const camA=viewYaw
  const groundAt=(d,X)=>freeRoam?surfaceHeight(X,d):driveY(d)
- const chase=(camera.aspect<.85?5.37:7.51)+abs(driftYaw)*1.82
+ const chase=(camera.aspect<.85?5.37:7.51)+abs(driftYaw)*1.36+.58*movingView
  const pan=.83*skid,eyeX=x-chase*sin(camA)+pan*cos(camA),eyeD=s-chase*cos(camA)-pan*sin(camA)
  // Average a short stretch of ground for the chase rig. Individual
  // drifts still move the runners without pitching the view at every crest.
@@ -2836,11 +2872,23 @@ function frame(now){
   return (groundAt(D-2*dd,X-2*dx)+groundAt(D+2*dd,X+2*dx)
    +4*(groundAt(D-dd,X-dx)+groundAt(D+dd,X+dx))+6*groundAt(D,X))/16
  }
- camera.position.set(eyeX,cameraGround(eyeD,eyeX)+3.31+sin(phase*2)*.008*stride,-eyeD)
- camera.lookAt(x+4.9*sin(viewYaw)+.27*pan*cos(camA), cameraGround(s+4.9*cos(viewYaw),x+4.9*sin(viewYaw))+(camera.aspect<.85?.62:.34),-4.9*cos(viewYaw)-s+.27*pan*sin(camA))
+ const leadDistance=4.9+.65*movingView
+ const aimYaw=viewYaw+.21*anticipation
+ const aimX=x+leadDistance*sin(aimYaw)+.27*pan*cos(camA),aimD=s+leadDistance*cos(aimYaw)-.27*pan*sin(camA)
+ const eyeLevel=cameraGround(eyeD,eyeX)+3.31+.22*movingView
+ const horizon=cameraGround(aimD,aimX)+(camera.aspect<.85?.62:.34)
+ if(!chaseRig||reduceMotion||abs(chaseRig.eye-eyeLevel)>2.8)chaseRig={eye:eyeLevel,look:horizon,pan:0}
+ // Filter vertical vibration relative to the sled. Do not lag its
+ // forward position (which would change distance under acceleration).
+ const rise=clamp(suspension.rise,-3,3)
+ chaseRig.eye+=(eyeLevel+.086*rise-chaseRig.eye)*(1-Math.exp(-dt*11))
+ chaseRig.look+=(horizon+.07*rise-chaseRig.look)*(1-Math.exp(-dt*13))
+ chaseRig.pan+=(anticipation*.39-chaseRig.pan)*(1-Math.exp(-dt*4.6))
+ camera.position.set(eyeX-chaseRig.pan*cos(camA),chaseRig.eye,-eyeD-chaseRig.pan*sin(camA))
+ camera.lookAt(aimX,chaseRig.look,-aimD)
  camera.rotateZ(viewRoll)
  if(teamView){
-  const front=trail.at(-1),yaw=heading*.63+follow(1.1).a*.37
+  const front=trail.at(-1),yaw=heading+.37*angleGap(follow(1.1).a,heading)
   const distance=Math.max(2.34,1.02+1.19/camera.aspect)
   camera.position.set(front.x+distance*sin(yaw)+.32*cos(yaw),groundAt(front.d+distance*cos(yaw),front.x+distance*sin(yaw))+1.08,-front.d-distance*cos(yaw)+.32*sin(yaw))
   camera.lookAt(front.x,groundAt(front.d,front.x)+.65,-front.d)

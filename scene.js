@@ -1162,15 +1162,20 @@ for(const [i,A] of settlements.entries())for(let j=i+1;j<settlements.length;j++)
  }
  winterWays.push({i,j,points,segments,metres})
 }
-function wayDistance(X,D){
+function wayDistance(X,D,trace,k){
  const nearby=wayGrid.get(wayKey(X,D))
+ if(trace)trace.setXY(k,100,0)
  if(!nearby)return 100
  let closest=10000
  for(const f of nearby){
   const u=X-f.X,v=D-f.D
   const r=Math.max(0,Math.min(f.l,u*f.u+v*f.v))
   const x=u-r*f.u,d=v-r*f.v
-  closest=Math.min(closest,x*x+d*d)
+  const sq=x*x+d*d
+  if(sq<closest){
+   closest=sq
+   if(trace)trace.setXY(k,Math.sign(u*f.v-v*f.u)*Math.sqrt(sq),f.start+r)
+  }
  }
  return Math.sqrt(closest)
 }
@@ -1807,7 +1812,7 @@ packedMaterial.onBeforeCompile=shader=>{
   uniform sampler2D imprint;
   uniform vec2 printCenter;
   attribute vec4 powderDepth;
-  varying float crossTrail,glacierSide,openLake;
+  varying vec2 oldWay;varying float glacierSide,openLake;
   varying vec2 snowZone;
   varying vec3 ground,bankNormal;
  `+shader.vertexShader.replace('#include <begin_vertex>',`
@@ -1815,7 +1820,7 @@ packedMaterial.onBeforeCompile=shader=>{
   float lodMix=smoothstep(109.,146.,distance(position.xz,mix(cameraPosition.xz,sledXZ,flight)));
   transformed.y=mix(position.y,powderDepth.x,lodMix);
   bankNormal=normal;
-  crossTrail=position.x;
+  oldWay=uv;
   glacierSide=powderDepth.z;
   openLake=mix(powderDepth.w,powderDepth.y,lodMix);
   snowZone=vec2(1.,position.x);
@@ -1969,6 +1974,33 @@ packedMaterial.onBeforeCompile=shader=>{
   outgoingLight+=vec3(.009,.024,.054)*snowCover*shadeAmount*(1.-.77*polar);
   outgoingLight+=scatterColor*transmission*exposure*(.23-.17*polar);
   outgoingLight+=storm*exposure*vec3(.81,.92,1.)*glint*.78;
+  // Low winter light wraps around wind lips. The sky contributes
+  // mostly at grazing angles and is occluded below the canopy.
+  float grazing=pow(1.-clamp(dot(eye,ridge),0.,1.),3.);
+  float skyAccess=clamp(diffuseColor.b*1.18-.2,0.,1.)*(1.-.82*shadeAmount);
+  vec3 reflection=mix(skyTint,warmSky,.14+.66*horizonGlow);
+  reflection=mix(reflection,vec3(.61,.75,.91),storm);
+  float valleyLight=smoothstep(.22,.79,dot(ridge,sunVector));
+  outgoingLight+=reflection*skyAccess*(.018+.115*grazing+.043*compact)*(snowCover+.65*openLake);
+  outgoingLight+=storm*exposure*valleyLight*vec3(.089,.062,.041)*(.51+.49*crest);
+  outgoingLight+=skyTint*(.077+.046*windward)*shadeAmount*snowCover;
+  // Partly buried runner furrows and staggered footfalls from earlier
+  // crossings. Fade out at route junctions where coordinates diverge.
+  float along=oldWay.y;
+  float across=oldWay.x+.41*sin(along*.21)+.13*sin(along*.46);
+  float footprint=max(fwidth(across),fwidth(along));
+  float remnant=smoothstep(.31,.78,crest+.15*sin(.48*along))*
+    (1.-smoothstep(.11,.38,footprint))*smoothstep(18.,43.,along)*snowCover;
+  if(remnant>.001 && abs(across)<1.32){
+   float rail=abs(across)-.327+.025*(pattern.r-.5);
+   float width=.047+.55*footprint;
+   float groove=1.-smoothstep(.0,width,abs(rail));
+   float lip=1.-smoothstep(.0,width,abs(rail-.073));
+   float side=sign(across);
+   vec2 printUV=vec2(abs(across)-.61-.083*sin(along*3.8),fract(along*.82+.25*side)-.5);
+   float pad=1.-smoothstep(.024,width+.043,length(printUV*vec2(1.,.68)));
+   outgoingLight*=1.+remnant*(.097*lip-.255*groove-.165*pad);
+  }
   // Diffuse contact darkens beneath the deck and at the two steel soles.
   if(abs(localSnow.z)<2.2 && abs(localSnow.x)<1.4){
    float bed=(1.-smoothstep(.24,.74,abs(localSnow.x)))*(1.-smoothstep(.8,1.36,abs(localSnow.z+.22)));
@@ -1994,7 +2026,7 @@ packedMaterial.onBeforeCompile=shader=>{
   #include <opaque_fragment>
  `)
 
- shader.fragmentShader='uniform sampler2D frozen;uniform vec2 contactOrigin;varying float crossTrail,glacierSide,openLake;varying vec2 snowZone;varying vec3 ground,bankNormal;uniform vec2 printCenter,historyOrigin;uniform sampler2D crust,terrainDetail,imprint,oldTracks,grainMap;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.fragmentShader='uniform sampler2D frozen;uniform vec2 contactOrigin;varying vec2 oldWay;varying float glacierSide,openLake;varying vec2 snowZone;varying vec3 ground,bankNormal;uniform vec2 printCenter,historyOrigin;uniform sampler2D crust,terrainDetail,imprint,oldTracks,grainMap;uniform float gust,windShift,weatherTime;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
   #include <color_fragment>
   vec2 p=ground.xz;
   vec2 localPatch=abs(vec2(p.x,-p.y)-contactOrigin);
@@ -2364,7 +2396,7 @@ function spruceSkeleton(variant){
 }
 // Tapered, branching stems share a single vertex-coloured mesh per
 // species. Winter willow grows in stools, birch forks higher up.
-function winterStems(shrub){
+function winterStems(shrub,fallen=false){
  const pos=[],rgb=[],idx=[]
  let seed=shrub?1729:5137
  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
@@ -2385,7 +2417,26 @@ function winterStems(shrub){
    idx.push(a,b,a+1,a+1,b,b+1)
   }
  }
- const count=shrub?9:2
+ // A snapped spruce limb half buried in powder with a drift along
+ // the upper edge, surrounded by dry seed heads.
+ if(fallen){
+  const start=new V(-.61,-.07,0),end=new V(.52,.15,.21)
+  limb(start,end,.073,.023,0x48332c,6)
+  limb(start.clone().setY(.006),end.clone().setY(.18),.089,.021,0xcddbec,6)
+  for(let i=0;i<8;i++){
+   const a=start.clone().lerp(end,.26+.09*i)
+   const tip=a.clone().add(new V(.16,.04+.22*rand(),(i%2?1:-1)*(.15+.19*rand())))
+   limb(a,tip,.021,.004,0x493934)
+   limb(a.clone().lerp(tip,.58),tip.clone().add(new V(-.076,.09,.033)),.008,.002,0x725445)
+  }
+  for(let i=0;i<14;i++){
+   const a=new V(rand()*.36-.4,-.09,.27+rand()*.21)
+   const b=a.clone().add(new V(.33*rand(),.21+.41*rand(),.12*rand()))
+   limb(a,b,.009,.004,0x916243)
+   limb(b,b.clone().add(new V(.04,.072,.02)),.018,.004,0xbe955e)
+  }
+ }
+ const count=fallen?0:shrub?9:2
  for(let k=0;k<count;k++){
   const a=k*2.4,spread=shrub?.18+.35*rand():k?.27:.07
   const h=shrub?.45+.52*rand():k?.78:1
@@ -2422,7 +2473,7 @@ function winterStems(shrub){
  g.setIndex(idx);g.computeVertexNormals()
  return g
 }
-const willow=winterStems(true),silverBirch=winterStems(false)
+const fallenSpray=winterStems(true,true),willow=winterStems(true),silverBirch=winterStems(false)
 const woodCores=[spruceSkeleton(0),spruceSkeleton(1)]
 const corePaint=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
 // Slender bark fissures stay fixed to the stem as the camera moves.
@@ -2475,7 +2526,19 @@ branchPaint.onBeforeCompile=shader=>{
   float flex=(.19+gust)*uv.y*(1.-smoothstep(22.,60.,length(centre-cameraPosition)));
   transformed.y+=.0042*flex*(sin(phase+position.y*5.)+.36*sin(3.*phase+position.x*13.));
   transformed.x+=.0038*flex*sin(phase*.73);
+  twigWorld=(instanceMatrix*vec4(position,1.)).xyz;
   vColor.rgb*=mix(vec3(.79,.88,.96),vec3(1.06,1.03,1.),.5+.5*sin(centre.x*3.7+centre.z));
+ `)
+ shader.uniforms.branchSnow={value:weatherNoise}
+ shader.vertexShader='varying vec3 twigWorld;\n'+shader.vertexShader
+ shader.fragmentShader='uniform sampler2D branchSnow;varying vec3 twigWorld;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+  #include <color_fragment>
+  vec2 bough=twigWorld.xz+twigWorld.y*vec2(.37,.71);
+  vec2 flakes=texture2D(branchSnow,bough*.019).rg;
+  float cover=smoothstep(.26,.71,flakes.r*.73+.27*flakes.g);
+  float tip=smoothstep(.06,.46,diffuseColor.b);
+  diffuseColor.rgb*=mix(vec3(.45,.61,.66),vec3(1.14,1.11,1.08),cover*(.64+.36*tip));
+  diffuseColor.rgb+=vec3(.014,.027,.028)*(1.-tip)*cover;
  `)
 }
 function crown(variant,windward=false){
@@ -2500,7 +2563,7 @@ function crown(variant,windward=false){
  }
  for(let j=0;j<layers;j++){
   const t=j/layers,a=j*2.399+.37*sin(j*3.7+variant)
-  const wind=windward?.82+.16*sin(6*a)+.17*cos(a):1
+  const wind=(windward?.82+.16*sin(6*a)+.17*cos(a):1)*(.94+.14*cos(2*a+variant)+.085*sin(j*.67))
   const radius=(variant===2?.335-.296*t:.436-.39*t)*wind*(.94+.17*sin(3.28*j+variant))
   const base=-.27+.772*t+(variant===2?.246:.054*variant)*(1-t)+.018*cos(j*1.63)
   const fall=(windward?.31:.192)+.089*sin(3.18*j)+(variant===2?-.138:.055*variant)-.24*t*t
@@ -2773,7 +2836,7 @@ function terrainTile(tx,td){
   depth[k*4+2]=glacier[h];depth[k*4+3]=ice[h]
   // Cool the hollows where the surrounding banks occlude sky light.
   const hollow=T.MathUtils.smoothstep(heights[h-1]+heights[h+1]+heights[h+L]+heights[h-L]-4*heights[h],.008,.216)
-  const trail=(1-T.MathUtils.smoothstep(wayDistance(x0+i,d0+j),2.25,4.5))*(1-ice[h])
+  const trail=(1-T.MathUtils.smoothstep(wayDistance(x0+i,d0+j,g.attributes.uv,k),2.25,4.5))*(1-ice[h])
   colors[k*3]=.985-.19*hollow-.087*trail;colors[k*3+1]=.98-.126*hollow-.052*trail;colors[k*3+2]=1.04-.04*hollow-.008*trail
  }
  g.setAttribute('powderDepth',new T.BufferAttribute(depth,4))
@@ -2881,7 +2944,7 @@ function terrainTile(tx,td){
   }
   // Interior trees keep a fixed radial crown, with full branches along
   // the sled lane. Never rotate a trunk or replace its mesh in view.
-  const sparse=pick(4)<.88*smoothEdge(lane,10,24)
+  const sparse=pick(4)<.88*smoothEdge(lane,11,25)
   if(birch&&lane<19)plant(silverBirch,corePaint,X,Y+h*.49,D,w,h,a)
   else if(birch||sparse)plant(sprays3D,firs[birch?6+Math.floor(pick(10)*3):Math.floor(pick(9)*6)],X,Y+h*.482,D,w,h,a)
   else{
@@ -2897,6 +2960,11 @@ function terrainTile(tx,td){
     const height=.46+.84*terrainRandom(i,j,tx+51*td),base=worldSurface(px,pd)
     plant(willow,corePaint,px,base+.45*height,pd,height*.91,height,az)
    }
+  }
+  if(lane<20&&pick(8)<.53){
+   const px=X+1.83*sin(a),pd=D+1.83*cos(a),size=.65+.84*pick(7)
+   if(wayDistance(px,pd)>3.38&&lakeMargin(px,pd)>1.09)
+    plant(fallenSpray,corePaint,px,worldSurface(px,pd),pd,size,size,a+.62)
   }
   if(lane<15&&i%3===0){
    const px=X+.89*cos(a),pd=D+.89*sin(a),size=1.45+1.73*pick(3)

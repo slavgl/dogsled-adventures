@@ -512,6 +512,24 @@ function nextSpecies(){
  if(sightings.includes(kind))sightings.splice(sightings.indexOf(kind),1)
  return kind
 }
+// Each terrestrial species has one animated rig. Separate its home
+// and travelled distance from the lifetime of the visible scene.
+const animalKey='dogsled.residents.1'
+const homeKinds=['moose','bear','hare','fox']
+const residents=[]
+try{
+ for(const e of JSON.parse(localStorage.getItem(animalKey)||'[]')){
+  if(homeKinds.includes(e?.kind)&&[e.X,e.D,e.a,e.sign,e.t,e.moved].every(Number.isFinite))
+   residents.push({...e,age:2})
+ }
+}catch{}
+function saveResidents(){
+ try{
+  localStorage.setItem(animalKey,JSON.stringify(residents,['kind','moose','X','D','a','sign','t','moved']))
+ }catch{}
+}
+addEventListener('pagehide',saveResidents)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveResidents()})
 function visit(dt,now){
  foxHome.visible=bull.visible=forestCast.bear.root.visible=forestCast.hare.root.visible=false
  if(mode==='running'){
@@ -520,10 +538,16 @@ function visit(dt,now){
    const ice=winterLife.iceVisit(previousKind)
    const kind=ice?.kind||nextSpecies(),large=kind==='moose'||kind==='bear'
    const event=ice||(large||kind==='fox'||kind==='hare'?clearing(large,69+Math.random()*10):winterLife.place(kind))
-   if(event){
+   // Keep enough separation that two homes never compete for one rig.
+   if(event&&homeKinds.includes(kind)&&residents.some(e=>e.kind===kind&&Math.hypot(event.X-e.X,event.D-e.D)<270)){
+    nextAnimal=sinceAnimal+38
+   }else if(event){
     event.kind=kind;event.age=0;encounterNumber++
     if(kind==='herd')winterLife.settleHerd(event)
-    else encounters.push(event)
+    else if(homeKinds.includes(kind)){
+     residents.push(event)
+     saveResidents()
+    }else encounters.push(event)
     previousKind=kind;sinceAnimal=0;nextAnimal=158+Math.random()*144
    }else {sightings.push(kind);nextAnimal=sinceAnimal+23}
   }
@@ -531,7 +555,8 @@ function visit(dt,now){
  winterLife.begin()
  winterLife.visitHerds(dt,now)
  const front=trail.at(-1)
- for(const e of encounters){
+ const nearby=residents.filter(e=>abs(e.X-x)<128&&abs(e.D-s)<128&&Math.hypot(e.X-x,e.D-s)<128)
+ for(const e of [...encounters,...nearby]){
   const {X,D,a,moose,sign,kind}=e
   const range=Math.hypot(X-x,D-s)
   if(range>128){e.expired=true;continue}
@@ -541,7 +566,10 @@ function visit(dt,now){
   presence.value=T.MathUtils.smoothstep(e.age,0,1.65)*(1-T.MathUtils.smoothstep(range,87,127))
   const dist=Math.hypot(X-front.x,D-front.d)
   if(e.t<0&&dist<(moose?20:Math.max(11,v*1.57)))e.t=0
-  if(e.t>=0)e.t+=dt
+  if(e.t>=0&&e.t<7){
+   e.t=Math.min(7,e.t+dt)
+   if(e.t===7)saveResidents()
+  }
   const target=forestCast[kind]?.root||bull
   if(forestCast[kind]){
    forestMotion(e,dt,now);guardObject(target,kind==='bear'?1.09:.33);winterLife.notice(e,target.position);continue

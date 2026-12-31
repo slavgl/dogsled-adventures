@@ -503,15 +503,20 @@ const winterPost=(()=>{
   if(!root.visible)return
   const child=actor.role==='child',elder=actor.role==='elder',artist=actor.role==='artist'
   const w=now+id*2.347+u
-  const stride=actor.parent?(actor.parent.root.position.x-actor.parent.u)/1.81:extra&&!artist&&!elder?sin(.39*w):0
-  const walking=T.MathUtils.smoothstep(Math.sqrt(Math.max(0,1-stride*stride)),.05,.38)*Number(extra&&!elder&&!artist)
+  // Pause at each end of the walk. The child catches up a little late.
+  const family=child||actor.role==='parent'
+  const lead=actor.parent||actor
+  const lap=((now+lead.u+lead.id*2.347-(child?.48:0))%15+15)%15
+  const direction=lap<7.5?1:-1,progress=lap%7.5
+  const stride=family?direction*(2*T.MathUtils.smoothstep(progress,0,5.6)-1):0
+  const walking=family?T.MathUtils.smoothstep(progress,0,1.3)*(1-T.MathUtils.smoothstep(progress,4.3,5.6)):0
   root.position.x=u+stride*1.81
   guardPoint(t.X+root.position.x,t.D+d,child?.26:.39)
   if(extra)root.position.y=surfaceHeight(t.X+root.position.x,t.D+d)
-  const footPhase=(child?27:18)*stride
+  const footPhase=(child?17:11)*stride*direction
   const shift=walking*.031*cos(footPhase)+.012*sin(w*1.25)
   body.position.x=shift
-  const yaw=artist?Math.atan2(-u,-d):actor.parent?actor.parent.root.rotation.y:walking||actor.role==='parent'?Math.atan2(cos(.39*w),.12):Math.atan2(x-t.X-root.position.x,t.D-d-s)
+  const yaw=artist?Math.atan2(-u,-d):family?Math.atan2(direction*walking,(child?1:-1)*(1-walking)+.04):Math.atan2(x-t.X-root.position.x,t.D+d-s)
   root.rotation.y+=angleGap(yaw,root.rotation.y)*.1
   const wave=(1-T.MathUtils.smoothstep(range,15,42))*(extra?0:T.MathUtils.smoothstep(sin(w*1.48),-.54,.11))
   body.rotation.z=-shift*.67+wave*.042
@@ -520,7 +525,7 @@ const winterPost=(()=>{
   head.rotation.set(.047*cos(w*2.1),.19*sin(w*1.22)*(.5+walking),.043*sin(w*.91)-.066*wave)
   for(const [i,{upper,lower,q}] of limbs.entries()){
    const hi=i?0:wave,step=walking*q*sin(footPhase)
-   const swing=walking*Math.max(0,-q*cos(footPhase)*Math.sign(sin(root.rotation.y)))
+   const swing=walking*Math.max(0,-q*cos(footPhase))
    const boot=boots[i],shin=boot.shin
    const flex=.075+.53*swing*swing
    boot.rotation.x=.235*step-.5*flex
@@ -533,10 +538,13 @@ const winterPost=(()=>{
   if(child){
    head.rotation.x=-.23+.096*sin(w*2)
    head.rotation.y=.38*sin(.82*w)
-   body.position.y+=.042*abs(sin(footPhase))
+   body.position.y+=walking*.042*abs(sin(footPhase))
+   limbs[0].upper.rotation.x-=(1-walking)*(.57+.25*sin(w*3))
   }
   if(elder){
-   body.position.z=.058
+   const lean=.5+.5*sin(w*.84)
+   body.position.z=.046+.029*lean
+   body.rotation.x=.044+.094*lean
    head.rotation.x-=.12
    limbs[1].upper.rotation.set(-.46,0,.18)
    limbs[1].lower.rotation.set(.30,0,-.18)
@@ -1238,7 +1246,7 @@ const winterPost=(()=>{
   if(resume===true&&checkpoint){
    trail=checkpoint.map(f=>({...f}))
    x=trail[30].x;s=trail[30].d;heading=trail.at(-1).a;viewYaw=trail[30].a
-   streamTerrain(x,s);pushTime=0;launch=false;stopped=true;poseMusher.cancel()
+   streamTerrain(x,s)
   }else {cleared=0;save()}
   lastRing=-10;paintedAt=-1
   $('#restart').textContent='Back to post'
