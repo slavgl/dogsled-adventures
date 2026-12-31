@@ -2191,50 +2191,46 @@ function managePixels(dt){
  }else if(fps>55&&current<ceiling-.04)renderer.setPixelRatio(Math.min(ceiling,current+.08))
  sampleSeconds=sampleFrames=0
 }
-// Lift the orbit on its sphere so the zoom distance stays stable.
-let cameraFloor=-1
+// Keep the requested pitch. Slide forward along the camera arm for
+// solid walls and steep banks, and damp the return to full distance.
+let armFraction=1
 function clearCamera(target,dt){
  const eye=camera.position,arm=eye.clone().sub(target)
- const span=Math.hypot(arm.x,arm.z),radius=arm.length()
- if(span<.01||radius<.1)return
+ const span=Math.hypot(arm.x,arm.z)
+ sightLine.value.set(target.x,target.y,target.z,1)
+ if(span<.01)return
  const ux=arm.x/span,uz=arm.z/span
- let floor=-1
- // Sample the snow more densely near the team and allow for the near plane.
- const n=Math.ceil(Math.min(span,16)/.65+Math.max(0,span-16)/1.6)
- for(let j=1;j<=n;j++){
-  const t=j/n,d=span*t*(.45+.55*t)
-  const top=surfaceHeight(target.x+ux*d,-target.z-uz*d)+.17+.72*t*t
-  floor=Math.max(floor,Math.atan2(top-target.y,d))
- }
- // Project each streamed obstacle onto the horizontal arm. Pad the
- // full crown so even the near side of a sloping branch clears the lens.
- for(const o of trunks){
+ let reach=span
+ for(const o of cabinPosts){
+  if(o.r<1.25)continue
   const dx=o.X-target.x,dz=-o.D-target.z
   const along=dx*ux+dz*uz
-  if(along<=.35||along>span+10)continue
+  const width=o.r+.68
+  if(along<=0||along>reach+width)continue
   const lateral=abs(dx*uz-dz*ux)
-  const width=o.h?Math.max(.65,o.w*.49+.34):o.r+(o.rock?.26:1.3)
-  const margin=1.1+Math.min(2,along*.06)
-  if(lateral>=width+margin||along>span+width+margin)continue
-  const edge=Math.hypot(lateral,Math.max(0,along-span))
-  if(edge>=width+margin)continue
-  const weight=1-T.MathUtils.smoothstep(edge,width,width+margin)
-  const top=o.h?o.Y+o.h*1.05+.42:
-   surfaceHeight(o.X,o.D)+(o.rock?o.r*1.35:o.r>1.95?7.6:o.r<1.3?2.45:6.35)
-  const near=Math.max(.45,along-width)
-  const angle=Math.atan2(top-target.y,near)
-  floor=Math.max(floor,angle*weight)
+  if(lateral>=width)continue
+  const near=along-Math.sqrt(width*width-lateral*lateral)
+  if(near>=reach)continue
+  const roof=surfaceHeight(o.X,o.D)+(o.r>1.95?7.5:5.8)
+  if(target.y+arm.y*near/span<roof)reach=Math.min(reach,Math.max(1.35,near))
  }
- // Obstructions take priority immediately. Ease back down as they pass.
- cameraFloor=Math.max(floor,cameraFloor-Math.min(.98*dt,(cameraFloor-floor)*(1-Math.exp(-5*dt))))
- const pitch=Math.atan2(arm.y,span)
- if(cameraFloor>pitch){
-  const reach=radius*cos(cameraFloor)
-  eye.set(target.x+ux*reach,target.y+radius*sin(cameraFloor),target.z+uz*reach)
-  camera.lookAt(target)
+ // Allow only a small correction for rolling snow. Retract for a ridge
+ // instead of using its steepest point as a new camera angle.
+ const slope=arm.y/span
+ const n=Math.ceil(reach/Math.min(1.35,.45+reach*.008))
+ let lift=0
+ for(let j=1;j<=n;j++){
+  const d=reach*j/n
+  const gap=surfaceHeight(target.x+ux*d,-target.z-uz*d)+.16-target.y-slope*d
+  if(gap>.08*d+.24&&d>1.35){reach=Math.max(1.35,reach*(j-1)/n);break}
+  lift=Math.max(lift,Math.min(.08,gap/d))
  }
- const minY=surfaceHeight(eye.x,-eye.z)+.86
- if(eye.y<minY){eye.y=minY;camera.lookAt(target)}
+ const limit=reach/span
+ armFraction=Math.min(limit,1-(1-armFraction)*Math.exp(-dt*3.4))
+ eye.copy(target).addScaledVector(arm,armFraction)
+ const minY=surfaceHeight(eye.x,-eye.z)+.82
+ const y=Math.max(minY,eye.y+lift*span*armFraction)
+ if(y>eye.y+.001){eye.y=y;camera.lookAt(target)}
 }
 function frame(now){
  const cameraDt=clamp((now-last)/1000,0,.08);last=now
@@ -2778,7 +2774,7 @@ function frame(now){
     sightTarget=new T.Vector3(at.x,groundAt(at.d,at.x)+.56,-at.d)
    }
    clearCamera(sightTarget,cameraDt)
-  }else cameraFloor=-1
+  }else{armFraction=1;sightLine.value.w=0}
  }
  if(welcomeView){
   camera.position.set(-2.55,2.34,6.06)

@@ -67,7 +67,7 @@
  })
 })()
 </script>
-<meta name="release" content="CC4FB272895441AE"><title>Paws of Hope</title>
+<meta name="release" content="99C7094D28C1FCC9"><title>Paws of Hope</title>
 
 
 <style>
@@ -204,8 +204,15 @@ body:not(.welcome) #newStory{display:none}
 .welcome header>div:first-child{flex-direction:column;gap:12px}
 .welcome #stamp{width:clamp(46px,9svh,84px);filter:drop-shadow(0 3px 6px #0c1a36)}
 body:not(.welcome) header{
- background:linear-gradient(to bottom,#071831bd,rgba(10,28,50,.48) 39%,transparent 100%);
+ background:linear-gradient(to bottom,#07183177,transparent);
  padding-bottom:46px
+}
+body:not(.welcome) header::before{
+ content:"";position:absolute;inset:0 0 auto;height:215px;z-index:-1;pointer-events:none;
+ background:radial-gradient(ellipse 530px 215px at 0 0,#021c2cfa 3%,#042333b8 50%,transparent 100%)
+}
+@media(max-width:700px),(max-height:540px){
+ body:not(.welcome) header::before{height:158px;background:radial-gradient(ellipse 350px 158px at 0 0,#031d30fa 4%,#05253bcc 52%,transparent 100%)}
 }
 body:not(.welcome) header>div:first-child{gap:clamp(7px,2vw,12px);filter:drop-shadow(0 2px 3px #06172c80)}
 body:not(.welcome) #stamp{width:clamp(30px,9.5vw,47px);display:block;filter:none}
@@ -280,7 +287,7 @@ body.starting:after{content:"";position:fixed;bottom:12%;left:50%;width:24px;hei
 window.onerror=function(message){document.body.classList.remove('starting');document.body.classList.add('failed');document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
 document.getElementById('go').textContent='Loading trail…'
 </script>
-<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=BAF06DAF62"></script><script src="run.js?v=0BCF1F7D7A"></script><script src="journey.js?v=76269B2775"></script><script src="encounters.js?v=E4CB343EB9"></script><script src="post.js?v=453844EE6C"></script></html>
+<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=F98DD78891"></script><script src="run.js?v=E9D393AD4D"></script><script src="journey.js?v=76269B2775"></script><script src="encounters.js?v=E4CB343EB9"></script><script src="post.js?v=453844EE6C"></script></html>
 
 
 

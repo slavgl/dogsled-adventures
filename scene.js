@@ -2141,6 +2141,28 @@ function birch(kind){
  }
  })
 }
+// Fade whole foreground instances together, including trunk and branches.
+// The camera never has to climb to the top of a tree to see the team.
+const sightLine={value:new T.Vector4()}
+function fadeForeground(shader){
+ shader.uniforms.sightLine=sightLine
+ shader.vertexShader='uniform vec4 sightLine; varying float lensVisibility;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+  #include <project_vertex>
+  vec3 armToLens=cameraPosition-sightLine.xyz;
+  vec3 centreToTarget=instanceMatrix[3].xyz-sightLine.xyz;
+  float alongLens=clamp(dot(centreToTarget.xz,armToLens.xz)/max(.001,dot(armToLens.xz,armToLens.xz)),0.,1.);
+  vec3 separation=centreToTarget-armToLens*alongLens;
+  float padding=length(instanceMatrix[0].xyz)*.43;
+  float horizontal=smoothstep(padding+.26,padding+1.62,length(separation.xz));
+  float above=smoothstep(.45,.63,-separation.y/max(.2,length(instanceMatrix[1].xyz)));
+  lensVisibility=mix(1.,max(horizontal,above),sightLine.w);
+ `)
+ shader.fragmentShader='varying float lensVisibility;\n'+shader.fragmentShader.replace('#include <dithering_fragment>',`
+  if(lensVisibility<.01)discard;
+  gl_FragColor.a*=lensVisibility;
+  #include <dithering_fragment>
+ `)
+}
 const firs=Array.from({length:9},(_,i)=>new T.MeshBasicMaterial({map:i<6?spruce(i):birch(i-6),alphaTest:i<6?.32:.105,transparent:true,side:T.DoubleSide}))
 // Distant conifers recede into blue valley haze before disappearing.
 for(let mat of firs){
@@ -2188,6 +2210,7 @@ for(let mat of firs){
   float air=smoothstep(min(fogNear,60.),fogFar,depth);
   gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,air);
  `)
+ fadeForeground(shader)
  }
 }
 const atlas=new T.TextureLoader().load('spruce.png',map=>{
@@ -2707,6 +2730,7 @@ for(const mat of [branchPaint,corePaint,granitePaint,glacierPaint,bankPaint]){
     gl_FragColor.a*=visibility;
    #endif
   `)
+  if(mat!==bankPaint)fadeForeground(shader)
  }
 }
 let lastChunk='',pendingTiles=[]
