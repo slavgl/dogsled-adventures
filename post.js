@@ -1390,7 +1390,7 @@ const winterPost=(()=>{
  try{
   const prefs=JSON.parse(localStorage.getItem('dogsled.preferences'))
   if(prefs?.sound===true&&muted)muteButton.click()
-  if(!routeParams.has('sky')&&['sunset','aurora','cycle'].includes(prefs?.sky))$('#'+prefs.sky).click()
+  if(!routeParams.has('sky')&&['blizzard','aurora','cycle'].includes(prefs?.sky))$('#'+prefs.sky).click()
  }catch{}
  settings.addEventListener('click',()=>{
   try{localStorage.setItem('dogsled.preferences',JSON.stringify({sky:skyMode,sound:!muted}))}catch{}
@@ -1435,10 +1435,10 @@ const winterPost=(()=>{
   const now=weatherTime.value
   for(const [id,t] of stationObjects.entries()){
    const range=distance(t)
-   for(const grove of t.groves)grove.visible=range<204
-   t.root.visible=range<162
+   for(const grove of t.groves)grove.visible=range<204+110*flight.value
+   t.root.visible=range<162+158*flight.value
    if(!t.root.visible)continue
-   const fade=1-T.MathUtils.smoothstep(range,104,162)
+   const fade=1-T.MathUtils.smoothstep(range,104+109*flight.value,162+158*flight.value)
    if(t.fade!==fade){
     for(const [source,m] of t.paints)m.opacity=fade*source.opacity
     t.fade=fade

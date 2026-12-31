@@ -97,7 +97,9 @@ weatherNoise.generateMipmaps=weatherNoise.needsUpdate=true
 let eyeAdapt=0
 const daylight=new T.Vector3(.082,.194,-1).normalize()
 const weatherTime={value:0},polar={value:0},torchPos={value:new T.Vector3()},torchAim={value:new T.Vector2(0,-1)}
-let skyMode=routeParams.get('sky')==='cycle'?'cycle':routeParams.get('sky')==='aurora'||(lakeRun&&!routeParams.has('sky'))?'aurora':'sunset'
+let skyMode=['cycle','aurora'].includes(routeParams.get('sky'))?routeParams.get('sky'):'blizzard'
+const storm={value:0},flight={value:0},sledXZ={value:new T.Vector2()}
+const cloudMist=new T.Color(0xb9cddd),stormSky=new T.Color(0xc9def0)
 polar.value=1
 const lunarAxis=new T.Vector3(.096,.227,-1).normalize()
 const lanternWorld={value:new T.Vector3()},lanternPower={value:0}
@@ -111,6 +113,8 @@ let solarTime=0
 function updateLight(dt,x,s,yaw){
  // Eight minutes from first light back to dawn. Freeze on pause and in photos.
  const preview=mode==='ready'&&!document.getElementById('preferences')?.open
+ const snowing=!preview&&skyMode==='blizzard'
+ const squall=storm.value+=(Number(snowing)-storm.value)*(1-Math.exp(-dt*3.8))
  const cycling=!preview&&skyMode==='cycle'
  if(cycling&&mode==='running')solarTime=(solarTime+dt)%480
  const phase=solarTime*PI/240+.12,altitude=sin(phase)
@@ -121,21 +125,25 @@ function updateLight(dt,x,s,yaw){
  daylight.lerp(cycling?sunPath:fixedSun,blend).normalize()
 
  const u=polar.value+=(night-polar.value)*(1-Math.exp(-dt*4.8))
- skyFill.color.copy(daySky).lerp(blueSky,noon.value).lerp(nightSky,u)
+ skyFill.color.copy(daySky).lerp(blueSky,noon.value).lerp(nightSky,u).lerp(stormSky,squall)
  skyFill.groundColor.copy(bounceDay).lerp(bounceNight,u)
  const cover=landNoise(x,s,51,12)
  eyeAdapt+=(cover-eyeAdapt)*(1-Math.exp(-dt*1.65))
- skyFill.intensity=1.56-.74*u+.16*eyeAdapt
- scene.fog.color.copy(dayMist).lerp(nightMist,u)
+ skyFill.intensity=1.56-.74*u+.16*eyeAdapt+.42*squall
+ scene.fog.color.copy(dayMist).lerp(nightMist,u).lerp(cloudMist,squall)
  const lakeView=Math.max(T.MathUtils.smoothstep(surfaceHeight(x,s),15,42),1-T.MathUtils.smoothstep(lakeMargin(x,s),.28,1.3))
  // Gradual changes in visibility keep crossing a shoreline from pulling
  // the fog back and forth on every small change of surface.
- const settle=1-Math.exp(-dt*1.24)
+ const settle=1-Math.exp(-dt*(1.24+4*Math.max(flight.value,Number(scene.fog.far>175))))
  const drift=typeof winterLife==="undefined"?0:winterLife.drift
- scene.fog.near+=((29+11*lakeView)*(1-.91*drift)-scene.fog.near)*settle
- scene.fog.far+=((157+8*lakeView)*(1-.79*drift)-scene.fog.far)*settle
- sun.color.copy(amberLight).lerp(highSun,noon.value).lerp(moonlight,u)
- sun.intensity=3.12-1.8*u-.55*noon.value-2.1*u*(1-u)
+ const whiteout=squall*(.857+.095*sin(weatherTime.value*.69)+.044*sin(weatherTime.value*1.92))
+ const veil=Math.max(whiteout,drift)
+ const near=T.MathUtils.lerp((29+11*lakeView)*(1-.91*veil),68,flight.value)
+ const far=T.MathUtils.lerp((157+8*lakeView)*(1-.79*veil),361-41*veil,flight.value)
+ scene.fog.near+=(near+flight.value*Math.max(0,camera.position.y-surfaceHeight(x,s))*.58-scene.fog.near)*settle
+ scene.fog.far+=(far-scene.fog.far)*settle
+ sun.color.copy(amberLight).lerp(highSun,noon.value).lerp(moonlight,u).lerp(stormSky,squall)
+ sun.intensity=(3.12-1.8*u-.55*noon.value-2.1*u*(1-u))*(1-.73*squall)
  torchPos.value.set(x,1.5+surfaceHeight(x,s),-s)
  torchAim.value.set(sin(yaw),-cos(yaw))
 }
@@ -214,7 +222,7 @@ if(renderer.isWebGLRenderer&&renderer.capabilities.isWebGL2&&T.Data3DTexture){
 const lunarMap=renderer.isWebGLRenderer?new T.TextureLoader().load('lunar.jpg'):null
 const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
  defines:cloudBank.value?{VOLUME_SKY:1}:{},
- uniforms:{noon,cloudBank,cloudOffset:{value:new T.Vector2(.37,.12)},lunarMap:{value:lunarMap},moonAxis:{value:lunarAxis},grain:{value:weatherNoise},polar,weatherTime:skyClock,lightDir:{value:daylight},sunsetStyle:{value:new T.Vector4(-.039,.01,.53,.95)}},
+ uniforms:{storm,noon,cloudBank,cloudOffset:{value:new T.Vector2(.37,.12)},lunarMap:{value:lunarMap},moonAxis:{value:lunarAxis},grain:{value:weatherNoise},polar,weatherTime:skyClock,lightDir:{value:daylight},sunsetStyle:{value:new T.Vector4(-.039,.01,.53,.95)}},
  side:T.BackSide,depthWrite:false,
  vertexShader:`varying vec3 skyDir;
  void main(){
@@ -223,7 +231,7 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   gl_Position=p.xyww;
  }`,
  fragmentShader:`varying vec3 skyDir;
- uniform float noon;uniform sampler2D grain;uniform vec4 sunsetStyle;uniform vec3 lightDir;uniform float weatherTime,polar;
+ uniform float noon,storm;uniform sampler2D grain;uniform vec4 sunsetStyle;uniform vec3 lightDir;uniform float weatherTime,polar;
  float hashSky(vec2 cell){
   vec3 p=fract(cell.xyx*vec3(.1031,.1030,.0973));
   p+=dot(p,p.yzx+33.33);
@@ -564,6 +572,12 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   // Continue the same valley mist into that part of the sky dome.
   vec3 valleyMist=mix(vec3(.491,.552,.673),vec3(.018,.047,.109),polar);
   winter=mix(valleyMist,winter,smoothstep(-.018,.036,dir.y));
+  if(storm>.001){
+   vec2 windUV=dir.xz/(.32+max(0.,alt))*.029-vec2(.0022,.0005)*weatherTime;
+   float roll=texture2D(grain,windUV).r*.67+texture2D(grain,windUV*2.7).g*.33;
+   vec3 ceiling=mix(vec3(.13,.19,.265),vec3(.46,.54,.59),roll);
+   winter=mix(winter,mix(vec3(.485,.61,.724),ceiling,smoothstep(.0,.42,alt)),storm);
+  }
   gl_FragColor=vec4(winter,1.);
   #include <colorspace_fragment>
  }`
@@ -644,10 +658,10 @@ function mountainRange(layer){
  geom.setIndex(indices);geom.computeVertexNormals()
  const terrainMat=new T.MeshBasicMaterial({vertexColors:true,fog:false,side:T.DoubleSide})
  terrainMat.onBeforeCompile=program=>{
-  program.uniforms.mineral={value:weatherNoise};program.uniforms.polar=polar;program.uniforms.noon=noon;program.uniforms.ridgeSun={value:daylight}
+  program.uniforms.storm=storm;program.uniforms.mineral={value:weatherNoise};program.uniforms.polar=polar;program.uniforms.noon=noon;program.uniforms.ridgeSun={value:daylight}
   const vary='varying vec3 crest; varying vec3 slope;\n'
   program.vertexShader=vary+program.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ncrest=position;slope=normal;')
-  program.fragmentShader=vary+'uniform float polar,noon;uniform vec3 ridgeSun;uniform sampler2D mineral;\n'+program.fragmentShader.replace('#include <color_fragment>',`
+  program.fragmentShader=vary+'uniform float storm,polar,noon;uniform vec3 ridgeSun;uniform sampler2D mineral;\n'+program.fragmentShader.replace('#include <color_fragment>',`
    #include <color_fragment>
    vec3 n=normalize(slope);
    if(n.y<0.)n=-n;
@@ -679,6 +693,7 @@ function mountainRange(layer){
    diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.054,.135,.29)+vec3(.003,.012,.025)*haze,polar);
    diffuseColor.rgb=mix(mix(vec3(.491,.552,.673),vec3(.018,.047,.109),polar),diffuseColor.rgb,smoothstep(-3.,58.,crest.y));
    diffuseColor.rgb+=vec3(.055,.034,.018)*smoothstep(.70,.97,ice)*peak*(1.-polar);
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.485,.61,.724),storm*.97);
   `)
  }
  // Cull angular sectors on the phone instead of submitting the entire valley.
@@ -1496,12 +1511,21 @@ const grainMap=(()=>{
 // At altitude fade both terrain meshes toward the same distant palette.
 // The scene fog still retires individual tree and rock instances as usual.
 const overlook={value:.68}
+// Keep the detail boundary centred inside the streamed square, even
+// when the lens pulls back over a neighbouring hill.
+function terrainFocus(shader){
+ shader.uniforms.flight=flight
+ shader.uniforms.sledXZ=sledXZ
+ const defs='uniform float flight;uniform vec2 sledXZ;\n'
+ shader.vertexShader=defs+shader.vertexShader
+ shader.fragmentShader=defs+shader.fragmentShader
+}
 const valleyFogGLSL=`
  #ifdef USE_FOG
   // A radial fade looks identical when a distant shore moves across
   // the frame. The detailed and coarse meshes share their final colours.
-  float rangeMetres=length(ground.xz-cameraPosition.xz);
-  float mist=smoothstep(fogNear,148.,rangeMetres);
+  float rangeMetres=length(ground.xz-mix(cameraPosition.xz,sledXZ,flight));
+  float mist=smoothstep(min(fogNear,45.),min(148.,fogFar),rangeMetres);
   float vista=overlook*smoothstep(66.,149.,rangeMetres)*(1.-smoothstep(168.,327.,rangeMetres));
   float detail=.48+.52*(1.-smoothstep(108.,149.,rangeMetres)+smoothstep(156.,202.,rangeMetres));
   float rock=(1.-smoothstep(.64,.94,bankNormal.y))*detail;
@@ -1516,8 +1540,18 @@ const valleyFogGLSL=`
    afar+=vec3(.87,.94,1.)*ridgeLight*(1.-openLake)*smoothstep(.8,17.,ground.y);
    afar=mix(afar,vec3(.25,.53,.70),.27*rock);
   }
+  if(flight>.001 && openLake>.01){
+   vec2 floes=texture2D(crust,ground.xz*.00053).rg;
+   vec2 frost=texture2D(crust,ground.xz*vec2(.003,.009)+floes*.02).gb;
+   float streak=smoothstep(.52,.93,floes.x+.34*(frost.r-.5));
+   vec3 lakeIce=mix(vec3(.115,.295,.454),vec3(.48,.618,.75),.48*streak+.21*frost.g);
+   afar=mix(afar,lakeIce,openLake*flight);
+  }
   afar=mix(afar,afar*vec3(.20,.34,.49),polar);
-  vec3 haze=mix(fogColor,afar,vista*.78);
+  vec3 haze=mix(fogColor,afar,vista*.78*smoothstep(85.,148.,fogFar));
+  float aerialHaze=smoothstep(97.,max(160.,fogFar),rangeMetres);
+  vec3 highland=mix(afar*.85,fogColor,aerialHaze);
+  haze=mix(haze,highland,flight);
   gl_FragColor.rgb=mix(gl_FragColor.rgb,haze,mist);
  #endif
 `
@@ -1527,15 +1561,17 @@ const panorama=(()=>{
  g.setAttribute('lake',lake)
  const material=new T.MeshBasicMaterial({side:T.DoubleSide,transparent:true,depthWrite:false})
  material.onBeforeCompile=s=>{
+  terrainFocus(s)
   Object.assign(s.uniforms,{polar,overlook,crust:{value:weatherNoise}})
   s.vertexShader='attribute float lake;varying float openLake;varying vec3 ground,bankNormal;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nground=position;bankNormal=normal;openLake=lake;')
-  s.fragmentShader='uniform sampler2D crust;uniform float polar,overlook;varying float openLake;varying vec3 ground,bankNormal;\n'+s.fragmentShader.replace('#include <fog_fragment>','if(distance(ground.xz,cameraPosition.xz)<150.)discard;\n'+valleyFogGLSL+'\n gl_FragColor.a=1.-smoothstep(246.,392.,distance(ground.xz,cameraPosition.xz));')
+  s.fragmentShader='uniform sampler2D crust;uniform float polar,overlook;varying float openLake;varying vec3 ground,bankNormal;\n'+s.fragmentShader.replace('#include <fog_fragment>','if(distance(ground.xz,mix(cameraPosition.xz,sledXZ,flight))<150.)discard;\n'+valleyFogGLSL+'\n gl_FragColor.a=1.-smoothstep(246.,392.,distance(ground.xz,mix(cameraPosition.xz,sledXZ,flight)));')
  }
  // Keep elevations fixed. Resolve the nearest ridge before blending
  // with the sky so overlapping slopes don't accumulate opacity.
  const depth=new T.MeshBasicMaterial({side:T.DoubleSide,transparent:true,colorWrite:false,fog:false})
  depth.onBeforeCompile=s=>{
-  s.fragmentShader='varying vec2 terrainXZ;\n'+s.fragmentShader.replace('#include <clipping_planes_fragment>','if(distance(terrainXZ,cameraPosition.xz)<150.)discard;')
+  terrainFocus(s)
+  s.fragmentShader='varying vec2 terrainXZ;\n'+s.fragmentShader.replace('#include <clipping_planes_fragment>','if(distance(terrainXZ,mix(cameraPosition.xz,sledXZ,flight))<150.)discard;')
   s.vertexShader='varying vec2 terrainXZ;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nterrainXZ=position.xz;')
  }
  depth.forceSinglePass=material.forceSinglePass=true
@@ -1648,7 +1684,7 @@ if(renderer.capabilities?.vertexTextures){
   winterShadow.value=sun.shadow.map?.texture||null
   const facing=camera.getWorldDirection(axis).dot(lightAxis)
   haze.visible=facing>.32
-  shaftStrength.value=T.MathUtils.smoothstep(facing,.32,.92)*(.64+.42*gust.value)
+  shaftStrength.value=(1-storm.value)*T.MathUtils.smoothstep(facing,.32,.92)*(.64+.42*gust.value)
  }
 }
 // The contact mesh replaces only the metre triangles under the team.
@@ -1659,8 +1695,9 @@ const contactOrigin={value:new T.Vector2(1e7,1e7)}
 const postCircle={value:new T.Vector4()}
 const packedMaterial=new T.MeshLambertMaterial({map:snowpack,vertexColors:true,side:T.DoubleSide})
 packedMaterial.onBeforeCompile=shader=>{
+ terrainFocus(shader)
  shader.uniforms.overlook=overlook
- shader.fragmentShader='uniform vec4 postCircle;uniform float overlook;\n'+shader.fragmentShader.replace('#include <fog_fragment>','if(distance(ground.xz,cameraPosition.xz)>=150.)discard;\n'+valleyFogGLSL)
+ shader.fragmentShader='uniform vec4 postCircle;uniform float overlook;\n'+shader.fragmentShader.replace('#include <fog_fragment>','if(distance(ground.xz,mix(cameraPosition.xz,sledXZ,flight))>=150.)discard;\n'+valleyFogGLSL)
  shader.uniforms.frozen={value:frozenInclusions}
  shader.uniforms.contactOrigin=contactOrigin
  shader.uniforms.postCircle=postCircle
@@ -1673,7 +1710,7 @@ packedMaterial.onBeforeCompile=shader=>{
   varying vec3 ground,bankNormal;
  `+shader.vertexShader.replace('#include <begin_vertex>',`
   #include <begin_vertex>
-  float lodMix=smoothstep(109.,146.,distance(position.xz,cameraPosition.xz));
+  float lodMix=smoothstep(109.,146.,distance(position.xz,mix(cameraPosition.xz,sledXZ,flight)));
   transformed.y=mix(position.y,powderDepth.x,lodMix);
   bankNormal=normal;
   crossTrail=position.x;
@@ -1689,7 +1726,7 @@ packedMaterial.onBeforeCompile=shader=>{
   }
   ground=transformed;
  `)
- Object.assign(shader.uniforms,{gust,windShift,weatherTime,lanternWorld,lanternPower})
+ Object.assign(shader.uniforms,{storm,gust,windShift,weatherTime,lanternWorld,lanternPower})
  shader.uniforms.crust={value:weatherNoise}
  shader.uniforms.noon=noon
  shader.uniforms.snowLight={value:lightAxis}
@@ -1706,7 +1743,7 @@ packedMaterial.onBeforeCompile=shader=>{
  shader.uniforms.lampCenters=lampCenters
  shader.uniforms.torchPos=torchPos
  shader.uniforms.torchAim=torchAim
- shader.fragmentShader='uniform float noon;uniform vec3 snowLight;uniform float selectedLane;uniform mat4 winterProjection;uniform vec2 lampCenters[3];uniform vec3 anchor,torchPos,lanternWorld;uniform float lanternPower;uniform vec2 torchAim;uniform float polar;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',softKeyGLSL).replace('#include <opaque_fragment>',`
+ shader.fragmentShader='uniform float noon,storm;uniform vec3 snowLight;uniform float selectedLane;uniform mat4 winterProjection;uniform vec2 lampCenters[3];uniform vec3 anchor,torchPos,lanternWorld;uniform float lanternPower;uniform vec2 torchAim;uniform float polar;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',softKeyGLSL).replace('#include <opaque_fragment>',`
   vec2 local=ground.xz-anchor.xz;
   float fade=1.-smoothstep(11.,17.8,abs(local.x+.082*local.y));
   fade*=1.-smoothstep(13.,37.,abs(local.y));
@@ -1805,6 +1842,8 @@ packedMaterial.onBeforeCompile=shader=>{
   }
   #endif
   outgoingLight*=1.-shadeAmount*vec3(.23,.19,.13);
+  vec3 overcast=diffuseColor.rgb*vec3(.59,.735,.86)*skylight*(.88+.12*slopeLight-.19*shadeAmount);
+  outgoingLight=mix(outgoingLight,overcast+vec3(.68,.31,.105)*warmth+veil*.12,storm*.87);
   if(postCircle.w>0.){
    vec2 relative=ground.xz-postCircle.xy;
    float edgeDist=length(relative)-postCircle.z;
@@ -2055,11 +2094,12 @@ const firs=Array.from({length:9},(_,i)=>new T.MeshBasicMaterial({map:i<6?spruce(
 for(let mat of firs){
  mat.forceSinglePass=true
  mat.onBeforeCompile=shader=>{
+ terrainFocus(shader)
  shader.uniforms.windTime=weatherTime;shader.uniforms.polar=polar;shader.uniforms.treeLight={value:lightAxis}
  shader.vertexShader='uniform float windTime;uniform vec3 treeLight;varying vec3 branchLight; varying float treeAcross; varying float treeRange,treeHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
   vec3 transformed=position;
   vec2 offset=cameraPosition.xz-instanceMatrix[3].xz;
-  treeRange=length(offset);
+  treeRange=length(mix(cameraPosition.xz,sledXZ,flight)-instanceMatrix[3].xz);
   treeHeight=instanceMatrix[3].y+position.y*instanceMatrix[1].y;
   // Fixed radial sprays. Transform their normals with the tree's planted
   // azimuth, never the view vector. The depth pass uses the same geometry.
@@ -2089,9 +2129,11 @@ for(let mat of firs){
   sideTone+=vec3(.34,.184,.072)*rim*tip;
   vec3 nightTone=mix(vec3(.19,.303,.51),vec3(.448,.593,.817),direct+.2*rim);
   gl_FragColor.rgb*=mix(sideTone,nightTone,polar)*(.85+.18*tip);
+  vec3 canopy=vec3(.43,.55,.68)*(.61+.54*tip+.2*direct)*(1.-polar*.51);
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,canopy,.48*flight);
  
   float depth=treeRange-8.*smoothstep(.4,12.,treeHeight);
-  float air=smoothstep(fogNear,fogFar,depth);
+  float air=smoothstep(min(fogNear,60.),fogFar,depth);
   gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,air);
  `)
  }
@@ -2351,6 +2393,94 @@ for(let i=0;i<shoreStone.attributes.position.count;i++){
  pebbleColors.push(v.r,v.g,v.b)
 }
 shoreStone.setAttribute('color',new T.Float32BufferAttribute(pebbleColors,3))
+function treeSite(tx,td,i,trees){
+  const N=spanMetres,x0=tx*N,d0=td*N,smoothEdge=T.MathUtils.smoothstep
+  const pick=k=>terrainRandom(tx,td,i*11+91+k)
+  const X=x0+N/11*(i%11+.16+.68*pick(0)),D=d0+N/11*(Math.floor(i/11)+.16+.68*pick(1))
+  const yard=yardDistance(X,D),lane=wayDistance(X,D)
+  if(yard<41||lane<4.74+1.64*pick(8))return null
+  const flow=drainage(X,D),shore=lakeMargin(X,D,flow)
+  if(shore<1.114||glacierMask(flow)>.1)return null
+  const altitude=trees?worldSurface(X,D):landHeight(X,D,shore,flow)
+  const timber=landNoise(X,D,48,12)*.7+landNoise(X,D,17,44)*.3
+  const fringe=(1-smoothEdge(lane,12,24))*(.89+.1*sin(.028*D+.014*X))
+  const shoreline=(1-smoothEdge(shore,1.21,1.66))*.84
+  const forest=Math.max(fringe,shoreline,smoothEdge(timber,.31,.72)*.91)
+  const thin=1-(.68-.49*fringe)*smoothEdge(altitude,27,54)
+  if(pick(2)>forest*thin||altitude>58+9*pick(8)+16*fringe)return null
+  if(trees&&trees.some(t=>t.rock&&Math.hypot(X-t.X,D-t.D)<t.r-.66))return null
+  const canopy=landNoise(X,D,51,81)
+  const kind=canopy>.62&&pick(3)<.83?2:pick(3)<.59?0:1
+  const birch=landNoise(X,D,61,17)>.604&&pick(4)<.77
+  const h=(3.45+pick(5)*9.2+2.2*fringe)*(.73+.61*canopy+(kind===2?.21:0))
+  const w=Math.min(h*(birch?.74:.46+.29*pick(6)),(lane-2.3)*2.5),a=pick(7)*PI*2
+  return {X,D,altitude,w,a,h,kind,birch,lane,pick}
+}
+// One low-poly crown per site beyond the detailed forest. Share the
+// same jitter, species distribution, shore cutouts and trail clearings.
+const farWoods=(()=>{
+ const cells=new Map(),pending=[]
+ const shape=new T.LatheGeometry([[0,.04],[.42,.08],[.18,.35],[.33,.28],[.135,.56],[.244,.47],[.085,.79],[.149,.71],[.006,1]].map(([r,y])=>new T.Vector2(r,y)),6)
+ const material=new T.MeshBasicMaterial({transparent:true,depthWrite:true})
+ material.onBeforeCompile=shader=>{
+  terrainFocus(shader)
+  shader.uniforms.polar=polar
+  shader.vertexShader='varying float fadeTree,shadeTree;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   fadeTree=length(instanceMatrix[3].xz-sledXZ);
+   float az=atan(position.z,position.x+.0001);
+   float seed=dot(instanceMatrix[3].xz,vec2(.17,.38));
+   float tuft=sin(az*2.+position.y*28.+seed);
+   transformed.xz*=.96+.23*tuft;
+   transformed.y+=.055*tuft*(1.-position.y);
+   shadeTree=.14+.37*position.y+.18*normal.x+.16*normal.y+.12*tuft+.06*sin(seed);
+  `)
+  shader.fragmentShader='varying float fadeTree,shadeTree;uniform float polar;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
+   float haze=smoothstep(60.,max(165.,fogFar),fadeTree);
+   vec3 pine=mix(vec3(.083,.151,.215),vec3(.67,.784,.87),shadeTree);
+   gl_FragColor.rgb=mix(pine*(1.-.68*polar),fogColor,haze);
+   gl_FragColor.a=flight*smoothstep(102.,146.,fadeTree)*(1.-smoothstep(265.,328.,fadeTree));
+   if(gl_FragColor.a<.025)discard;
+  `)
+ }
+ const group=new T.Group();scene.add(group)
+ let last=''
+ return (X,D)=>{
+  group.visible=flight.value>.01
+  if(!group.visible)return
+  const a=Math.floor(X/56),b=Math.floor(D/56),key=a+','+b
+  if(last!==key){
+   last=key;pending.length=0
+   for(const [id,t] of cells)if(abs(t.i-a)>6||abs(t.j-b)>6){
+    if(t.mesh){group.remove(t.mesh);t.mesh.dispose()}
+    cells.delete(id)
+   }
+   for(let j=b-6;j<=b+6;j++)for(let i=a-6;i<=a+6;i++){
+    const id=i+','+j
+    if(!cells.has(id))pending.push({i,j,id,range:Math.hypot(i-a,j-b)})
+   }
+   pending.sort((u,v)=>v.range-u.range)
+  }
+  for(const t of cells.values())if(t.mesh){
+   const r=Math.hypot((t.i+.5)*56-X,(t.j+.5)*56-D)
+   t.mesh.visible=r>60&&r<368
+  }
+  for(let budget=10;pending.length&&budget--;){
+   const t=pending.pop(),items=[]
+   cells.set(t.id,t)
+   for(let i=0;i<121;i++){
+    const tree=treeSite(t.i,t.j,i,null)
+    if(!tree)continue
+    const {X,D,w,h,a,altitude}=tree
+    items.push(new T.Matrix4().makeRotationY(a).scale(new T.Vector3(w,h,w)).setPosition(X,altitude-.34,-D))
+   }
+   if(!items.length)continue
+   const mesh=t.mesh=new T.InstancedMesh(shape,material,items.length)
+   items.forEach((m,j)=>mesh.setMatrixAt(j,m))
+   mesh.renderOrder=1;group.add(mesh)
+  }
+ }
+})()
 function terrainTile(tx,td){
  const N=spanMetres,L=N+3,x0=tx*N,d0=td*N
  const heights=new Float32Array(L*L),ice=new Float32Array(L*L),glacier=new Float32Array(L*L)
@@ -2470,25 +2600,9 @@ function terrainTile(tx,td){
  // Jittered cells fill the spaces between the trunk lines without
  // overlapping clumps or leaving regular gaps at chunk boundaries.
  for(let i=0;i<121;i++){
-  const pick=k=>terrainRandom(tx,td,i*11+91+k)
-  const X=x0+N/11*(i%11+.16+.68*pick(0)),D=d0+N/11*(Math.floor(i/11)+.16+.68*pick(1))
-  const yard=yardDistance(X,D),lane=wayDistance(X,D)
-  if(yard<41||lane<4.74+1.64*pick(8))continue
-  const flow=drainage(X,D),shore=lakeMargin(X,D,flow)
-  if(shore<1.114||glacierMask(flow)>.1)continue
-  const altitude=worldSurface(X,D)
-  const timber=landNoise(X,D,48,12)*.7+landNoise(X,D,17,44)*.3
-  const fringe=(1-smoothEdge(lane,12,24))*(.89+.1*sin(.028*D+.014*X))
-  const shoreline=(1-smoothEdge(shore,1.21,1.66))*.84
-  const forest=Math.max(fringe,shoreline,smoothEdge(timber,.31,.72)*.91)
-  const thin=1-(.68-.49*fringe)*smoothEdge(altitude,27,54)
-  if(pick(2)>forest*thin||altitude>58+9*pick(8)+16*fringe)continue
-  if(trees.some(t=>t.rock&&Math.hypot(X-t.X,D-t.D)<t.r-.66))continue
-  const canopy=landNoise(X,D,51,81)
-  const kind=canopy>.62&&pick(3)<.83?2:pick(3)<.59?0:1
-  const birch=landNoise(X,D,61,17)>.604&&pick(4)<.77
-  const h=(3.45+pick(5)*9.2+2.2*fringe)*(.73+.61*canopy+(kind===2?.21:0))
-  const w=Math.min(h*(birch?.74:.46+.29*pick(6)),(lane-2.3)*2.5),a=pick(7)*PI*2
+  const tree=treeSite(tx,td,i,trees)
+  if(!tree)continue
+  const {X,D,altitude,w,a,h,kind,birch,lane,pick}=tree
   const Y=altitude
   trees.push({X,D,Y,w,a,h,r:1.16+h*.023})
   // Interior trees keep a fixed radial crown, with full branches along
@@ -2527,13 +2641,14 @@ for(const mat of [branchPaint,corePaint,granitePaint,glacierPaint,bankPaint]){
  mat.transparent=true;mat.forceSinglePass=true
  mat.onBeforeCompile=function(shader,renderer){
   compile.call(this,shader,renderer)
+  terrainFocus(shader)
   shader.vertexShader='varying float sceneryRange;\n'+shader.vertexShader.replace('#include <project_vertex>',`
    #include <project_vertex>
-   sceneryRange=length(instanceMatrix[3].xz-cameraPosition.xz);
+   sceneryRange=length(instanceMatrix[3].xz-mix(cameraPosition.xz,sledXZ,flight));
   `)
   shader.fragmentShader='varying float sceneryRange;\n'+shader.fragmentShader.replace('#include <fog_fragment>',`
    #ifdef USE_FOG
-    float air=smoothstep(fogNear,fogFar,sceneryRange);
+    float air=smoothstep(min(fogNear,60.),fogFar,sceneryRange);
     gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,air*.91);
     float visibility=1.-smoothstep(98.,147.,sceneryRange);
     if(visibility<.004)discard;
@@ -2810,7 +2925,7 @@ function winterFlare(){
   overlay.visible=false
   if(polar.value>.97||camera.getWorldDirection(axis).dot(daylight)<.32)return
   source.copy(daylight).multiplyScalar(950).add(camera.position).project(camera)
-  const gain=(1-polar.value)*(1-T.MathUtils.smoothstep(Math.max(abs(source.x),abs(source.y)),.8,.985))
+  const gain=(1-storm.value)*(1-polar.value)*(1-T.MathUtils.smoothstep(Math.max(abs(source.x),abs(source.y)),.8,.985))
   if(gain<.01)return
   renderer.getDrawingBufferSize(size)
   if(Math.min(size.x,size.y)<32)return

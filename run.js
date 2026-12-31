@@ -1183,20 +1183,20 @@ powder.frustumCulled=false;scene.add(powder)
 const flakes=new Float32Array(3600)
 for(let i=0;i<flakes.length;i++)flakes[i]=rand()*44-22
 const snowMotion={value:new T.Vector3()},lastSnowCamera=new T.Vector3()
-function snowLayer(count,radius,size,opacity){
+function snowLayer(count,radius,size,opacity,random=rand){
  const data=new Float32Array(count*3),detail=new Float32Array(count*3)
  for(let i=0;i<data.length;i++){
-  data[i]=(rand()-.5)*radius*2
-  detail[i]=rand()
+  data[i]=(random()-.5)*radius*2
+  detail[i]=random()
  }
  const geo=new T.BufferGeometry()
  geo.setAttribute('position',new T.BufferAttribute(data,3))
  geo.setAttribute('variation',new T.BufferAttribute(detail,3))
  const mat=new T.ShaderMaterial({
-  uniforms:{winterShadow,shadowSpace:{value:sun.shadow.matrix},clock:weatherTime,gust,windShift,polar,snowMotion,lightDir:{value:lightAxis},R:{value:radius},width:{value:size},density:{value:opacity},pixelScale:{value:1}},
+  uniforms:{storm,flight,winterShadow,shadowSpace:{value:sun.shadow.matrix},clock:weatherTime,gust,windShift,polar,snowMotion,lightDir:{value:lightAxis},R:{value:radius},width:{value:size},density:{value:opacity},pixelScale:{value:1}},
   transparent:true,depthWrite:false,
   vertexShader:(renderer.capabilities?.vertexTextures?shaftGLSL:"float sunThrough(vec3 point){return 1.;}\n")+`
-   uniform float clock,R,width,pixelScale,density,windShift,gust,polar;
+   uniform float storm,flight,clock,R,width,pixelScale,density,windShift,gust,polar;
    uniform vec3 snowMotion,lightDir;
    attribute vec3 variation;
    varying vec4 flake; varying float resolved;
@@ -1227,17 +1227,20 @@ function snowLayer(count,radius,size,opacity){
     vec3 relative=mat3(viewMatrix)*(velocity-snowMotion);
     vec2 motion=(relative.xy+relative.z*mv.xy/z)*vec2(1.,-1.);
     axis=motion/max(.001,length(motion));
-    float stretch=(.09+.57*smoothstep(.7,7.,length(motion)))*(1.-soft);
+    float stretch=(.09+.74*storm+.57*smoothstep(.7,7.,length(motion)))*(1.-soft);
     float glow=pow(max(0.,dot(normalize(p),lightDir)),14.);
     float glint=pow(max(0.,cos(2.16*t+seed)),24.)*(.28+.72*glow);
     float alpha=density*(.69+.26*variation.y+.14*roll+.15*swirl+.13*gust+.48*glint);
     alpha*=smoothstep(.32,1.52,z)*(1.-smoothstep(.71*R,R,extent))*smoothstep(.27,1.22,diameter);
-    flake=vec4(alpha*(1.-.71*soft),soft,stretch,t*.91);
+    float band=sin(world.x*.36+world.z*.19-drift*.43+sin(world.y*.85+clock*.42));
+    alpha*=mix(1.,.91+.28*band+.13*swirl,storm)*(1.-.57*flight);
+    flake=vec4(min(alpha,.96)*(1.-.71*soft),soft,stretch,t*.91);
     tint=mix(mix(vec3(.89,.944,1.),vec3(1.,.947,.817),.18+.82*glow),vec3(.71,.855,1.),polar);
     float direct=sunThrough(p+cameraPosition);
     tint*=mix(vec3(.76,.84,.96),vec3(1.),direct);
     tint+=(.13*glint+.07*roll)*direct;
     tint+=vec3(.15,.057,.015)*direct*glow*(1.-polar);
+    tint=mix(tint,vec3(.89,.943,1.)*(.87+.16*mass),storm*.88);
     gl_PointSize=clamp(diameter*(1.28+soft+stretch),1.3,23.)*pixelScale;resolved=gl_PointSize;
     gl_Position=projectionMatrix*mv;
    }`,
@@ -1262,8 +1265,13 @@ function snowLayer(count,radius,size,opacity){
  })
  const cloud=new T.Points(geo,mat)
  cloud.frustumCulled=false;cloud.renderOrder=9;scene.add(cloud)
+ mat.userData.layer=cloud
  return mat
 }
+// Separate snow curtain so regular skies keep their original particle budget.
+let stormSeed=491
+const stormRandom=()=> (stormSeed=stormSeed*16807%2147483647)/2147483647
+const squalls=[snowLayer(24900,15,30,.94,stormRandom),snowLayer(3150,7.4,42,.76,stormRandom)]
 const snowfall=[snowLayer(7680,20,42,.91),snowLayer(1340,8.2,29,.98),snowLayer(154,4.2,23,.87)]
 
 // Landmarks live in separate groups so only the nearby stretch is drawn.
@@ -1873,29 +1881,52 @@ document.addEventListener('pointerdown',e=>{
 })
 Array.from(views.children).forEach((b,i)=>b.onclick=()=>{
  centerView();angleMode=i;driverView=i===1
+
  Object.assign(smooth,orbit);updateCameraButtons();showAngles(false)
 })
 const cameraButton=$('#camera')
 cameraButton.hidden=!renderer.isWebGLRenderer
 const home=$('#home'),viewport=renderer.domElement,pointers=new Map()
 const orbit={yaw:0,pitch:0,zoom:1},smooth={...orbit}
+const birdButton=$('#bird')
+let beforeFlight=null
+const airView={yaw:0,pitch:0,zoom:1}
+birdButton.hidden=!renderer.isWebGLRenderer
+birdButton.onclick=()=>{
+ if(mode==='ready')return
+ const saved=beforeFlight
+ const current={angleMode,teamView,driverView,orbit:{...orbit}}
+ centerView()
+ if(saved){
+  angleMode=saved.angleMode;teamView=saved.teamView;driverView=saved.driverView
+  Object.assign(orbit,saved.orbit)
+ }else beforeFlight=current
+ Object.assign(smooth,orbit)
+ updateCameraButtons()
+}
 function updateCameraButtons(){
+ birdButton.setAttribute('aria-pressed',String(!!beforeFlight))
+ birdButton.title=beforeFlight?'Return to previous view':'Bird’s-eye view'
  driverBtn.setAttribute("aria-pressed",String(angleMode!==0))
  home.hidden=!angleMode&&!teamView&&abs(orbit.yaw)<.001&&abs(orbit.pitch)<.001&&abs(orbit.zoom-1)<.001
  cameraButton.setAttribute('aria-pressed',String(teamView))
  cameraButton.title=teamView?'Return to sled':'See the team'
 }
 function centerView(){
+ beforeFlight=null
  pointers.clear();angleMode=0;showAngles(false);teamView=false;driverView=false;panShot(false)
  Object.assign(orbit,{yaw:0,pitch:0,zoom:1})
  smooth.yaw=Math.atan2(sin(smooth.yaw),cos(smooth.yaw))
  updateCameraButtons()
 }
-home.onclick=centerView
+home.onclick=()=>{
+ if(!beforeFlight)return centerView()
+ Object.assign(orbit,{yaw:0,pitch:0,zoom:1});updateCameraButtons()
+}
 
 function zoomBy(factor){
  if(mode==='ready')return
- orbit.zoom=clamp(orbit.zoom*factor,.74,2.65)
+ orbit.zoom=clamp(orbit.zoom*factor,beforeFlight?.43:.74,beforeFlight?3.4:2.65)
  updateCameraButtons()
 }
 function gap(){
@@ -1929,7 +1960,7 @@ if(renderer.isWebGLRenderer){
   if(mode==='ready')return
   if(e.code==='Equal'||e.code==='NumpadAdd')zoomBy(1.13)
   if(e.code==='Minus'||e.code==='NumpadSubtract')zoomBy(1/1.13)
-  if(e.code==='KeyR'||e.code==='Digit0')centerView()
+  if(e.code==='KeyR'||e.code==='Digit0')home.onclick()
  })
 }
 cameraButton.onclick=()=>{
@@ -2338,7 +2369,7 @@ function frame(now){
  sled.position.set(cx,height,-cd)
  sled.rotation.set(pitch,-base.a,bank+runnerRoll,'YXZ')
  const vibration=reduceMotion||air?0:stride*(.16*sin(phase*1.82)+.09*sin(phase*3.24)+clamp((midHeight-mean)*3,-.24,.24))
- poseMusher(cameraDt,driverView,vibration)
+ poseMusher(cameraDt,driverView&&flight.value<.1,vibration)
  const load=air?0:clamp((midHeight-mean)*6-landing,-1,1)
  cargo.position.y=.007*vibration+.004*abs(load)
  cargo.rotation.z=runnerRoll*.47+.009*vibration
@@ -2685,7 +2716,12 @@ function frame(now){
   for(const k of ['yaw','pitch','zoom'])smooth[k]+=(orbit[k]-smooth[k])*ease
   fovLift+=((reduceMotion||teamView?0:3.5*T.MathUtils.smoothstep(v,4,14))-fovLift)*(1-Math.exp(-dt*3.7))
   const fov=welcomeView?Math.max(52,2*Math.atan(.38/camera.aspect)*180/PI):(camera.aspect<.85?74:56)+fovLift
-  const targetFov=2*Math.atan(Math.tan(fov*PI/360)/smooth.zoom)*180/PI
+  const transition=reduceMotion?1:1-Math.exp(-cameraDt*6)
+  flight.value+=(Number(!!beforeFlight)-flight.value)*transition
+  if(flight.value<.001)flight.value=0
+  if(flight.value>.999)flight.value=1
+  const normalFov=2*Math.atan(Math.tan(fov*PI/360)/(beforeFlight?1:smooth.zoom))*180/PI
+  const targetFov=normalFov+(Math.min(61,2*Math.atan(1.06/camera.aspect)*180/PI)-normalFov)*flight.value
   if(abs(camera.fov-targetFov)>.001){camera.fov=targetFov;camera.updateProjectionMatrix()}
   if(!freeRoam&&mode==='done'&&!framing&&!freeLook&&!reduceMotion){
    const u=T.MathUtils.smoothstep(weatherTime.value-arrivalTime,0,4.3)
@@ -2693,7 +2729,7 @@ function frame(now){
    camera.position.z-=u*.43
    camera.lookAt((x+4.9*sin(viewYaw))*(1-u)+path(600)*u,.62+.16*u,-600-4.9*cos(viewYaw)*(1-u)-8.9*u)
   }
-  if(!welcomeView&&freeLook&&(!angleMode||abs(smooth.yaw)+abs(smooth.pitch)>.0001)){
+  if(!beforeFlight&&!welcomeView&&freeLook&&(!angleMode||abs(smooth.yaw)+abs(smooth.pitch)>.0001)){
    const at=teamView?trail.at(-1):follow(angleMode>=2?3.65:4.48)
    const pivot=new T.Vector3(at.x,groundAt(at.d,at.x)+(teamView?.65:camera.aspect<.85?.62:.34),-at.d)
    const offset=camera.position.clone().sub(pivot)
@@ -2705,6 +2741,19 @@ function frame(now){
    camera.position.y=Math.max(surfaceHeight(camera.position.x,-camera.position.z)+.97,camera.position.y)
    camera.lookAt(pivot)
   }
+ }
+ if(flight.value>0&&!welcomeView){
+  if(beforeFlight)Object.assign(airView,smooth)
+  const pivot=follow(4.3),angle=camA+airView.yaw
+  const range=76/airView.zoom
+  const tilt=clamp(.958+airView.pitch*.7+.2*T.MathUtils.smoothstep(range,80,176),.77+.29*T.MathUtils.smoothstep(range,76,176),1.54)
+  const reach=range*cos(tilt),X=pivot.x-reach*sin(angle),D=pivot.d-reach*cos(angle)
+  const y=cameraGround(pivot.d,pivot.x)
+  const lift=Math.max(y+range*sin(tilt),groundAt(D,X)+4)
+  const aim=camera.getWorldDirection(new T.Vector3()).multiplyScalar(9).add(camera.position)
+  camera.position.lerp(new T.Vector3(X,lift,-D),flight.value)
+  aim.lerp(new T.Vector3(pivot.x,y+.7,-pivot.d),flight.value)
+  camera.lookAt(aim)
  }
  if(welcomeView){
   camera.position.set(-2.55,2.34,6.06)
@@ -2759,7 +2808,13 @@ function frame(now){
  lastSnowCamera.copy(camera.position)
  powder.material.uniforms.px.value=renderer.isWebGLRenderer?renderer.getPixelRatio():1
 
- for(const layer of snowfall)layer.uniforms.pixelScale.value=renderer.isWebGLRenderer?renderer.getPixelRatio():1
+ const snowScale=renderer.isWebGLRenderer?renderer.getPixelRatio():1
+ for(const layer of snowfall)layer.uniforms.pixelScale.value=snowScale
+ for(const [i,layer] of squalls.entries()){
+  layer.userData.layer.visible=storm.value>.02
+  layer.uniforms.pixelScale.value=snowScale
+  layer.uniforms.density.value=storm.value*(i?.58:.82)*(.78+.17*gust.value)*(1-.84*flight.value)
+ }
  if(!renderer.isWebGLRenderer&&mode!=='paused')for(let i=0;i<flakes.length;i+=3){
  flakes[i+1]-=dt*(.74+.33*sin(i*2)+.16*cos(i+time))
  flakes[i+2]+=dt*v*cos(base.a)
@@ -2784,7 +2839,9 @@ function frame(now){
  streamTerrain(x,s)
  moveFog(x,s)
  updateContactMesh(x,s)
+ sledXZ.value.set(x,-s)
  panorama(x,s)
+ farWoods(x,s)
  managePixels(cameraDt)
  updateLight(cameraDt,x,s,viewYaw)
  updateJourney(dt)

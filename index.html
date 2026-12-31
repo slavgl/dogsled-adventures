@@ -67,7 +67,7 @@
  })
 })()
 </script>
-<meta name="release" content="4463D01E5DCB2968"><title>Paws of Hope</title>
+<meta name="release" content="FFCA4EA46101A962"><title>Paws of Hope</title>
 
 
 <style>
@@ -119,6 +119,7 @@ button:active,button.on{background:#ffcf8f;color:var(--ink);transform:translateY
 #daylight{display:flex;padding:3px;border-radius:28px;background:#0c1b31db;border:1px solid var(--line)}
 #daylight button{border:0;box-shadow:none;background:none;font:600 13px system-ui;color:#f1e7dc;padding:8px 16px;border-radius:20px;display:flex;gap:7px;align-items:center}
 #daylight button[aria-pressed=true]{color:#142134;background:#ffdda8}
+#daylight #blizzard[aria-pressed=true]{background:#c3e9ff}
 #daylight #aurora[aria-pressed=true]{background:#a5ede0}
 #daylight svg{height:17px;width:17px;stroke-width:1.7}
 #bar{position:relative}
@@ -235,6 +236,11 @@ body.starting:after{content:"";position:fixed;bottom:12%;left:50%;width:24px;hei
 @keyframes waiting{to{transform:rotate(360deg)}}
 .welcome.failed #hint{display:block!important}
 .failed #choices{display:none}
+#bird{position:fixed;right:4%;top:132px;display:grid;place-items:center;width:43px;height:43px;border-radius:50%;z-index:3}
+#bird[aria-pressed=true]{background:#ac462a;border-color:#ffe1b0}
+#home{top:182px}
+.framing #bird{top:74px}.framing #home{top:126px}
+@media(max-height:510px){#bird{top:113px;right:3%}#home{top:163px}}
 </style>
 <body class="welcome starting">
 <header><div>
@@ -243,6 +249,7 @@ body.starting:after{content:"";position:fixed;bottom:12%;left:50%;width:24px;hei
 <div id="readout"><small>Distance</small><div id="bar" hidden><i id="fill"></i></div><button id="mapToggle" disabled aria-controls="valleyMap" aria-expanded="false" aria-label="Toggle terrain map"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-width="1.7"><path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17M15 5v17"/></svg><span id="meters">0 m</span></button></div>
 <button id="pause" hidden aria-label="Pause"><svg width="18" height="18" viewBox="0 0 18 18" stroke-width="3"><path d="M5 3v12m8-12v12"/></svg></button></header>
 <button hidden id="camera" title="See the team" aria-label="Switch between team and sled views" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><ellipse cx="4" cy="10" rx="2" ry="3" transform="rotate(-25 4 10)"/><ellipse cx="9" cy="6" rx="2.1" ry="3.4"/><ellipse cx="15" cy="6" rx="2.1" ry="3.4"/><ellipse cx="20" cy="10" rx="2" ry="3" transform="rotate(25 20 10)"/><path d="M12 10c-2 0-8 6-7 9s5 1 7 1 6 2 7-1-5-9-7-9Z"/></svg></button>
+<button id="bird" hidden aria-label="Bird’s-eye view" aria-pressed="false" title="Bird’s-eye view"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" stroke="none" d="M16 10c1-3 4-4 7-1l-3 1-1 4C23 11 27 6 31 4c0 6-3 12-10 15l-3 1 3 6-5-1-5 1 3-6C6 18 2 12 1 5c5 2 9 7 13 8z"/></svg></button>
 <button id="home" hidden title="Return to sled" aria-label="Recenter on sled"><svg width="23" height="23" viewBox="0 0 24 24" stroke-width="1.7"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg></button>
 <footer hidden>
 <div class="cluster">
@@ -261,7 +268,7 @@ body.starting:after{content:"";position:fixed;bottom:12%;left:50%;width:24px;hei
 <button id="pan" aria-pressed="false">Orbit shot</button>
 <div id="forkGuide" hidden></div><div id="photoHelp">Drag to orbit · Pinch or scroll to zoom</div><button id="snap" hidden>Save photo ↓</button>
 <button hidden id="delivery"></button><div hidden id="dogName"></div>
-<section><div id="daylight" hidden><button id="sunset" aria-pressed="true"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="4"/><path d="M1 10h2m14 0h2M10 1v2m0 14v2M4 4l1 1m10 10 1 1M4 16l1-1M15 5l1-1"/></svg>Sunset</button><button id="aurora" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M15 14A8 8 0 0 1 7 3a8 8 0 1 0 8 11ZM15 2v6m-3-3h6"/></svg>Aurora</button><button id="cycle" aria-pressed="false" title="Eight-minute day and night"><svg viewBox="0 0 20 20"><path d="M17 9a7 7 0 1 0-2 6M17 4v5h-5M10 6v4l3 2"/></svg>Cycle</button></div><div hidden id="postmarks" aria-label="Delivery record">
+<section><div id="daylight" hidden><button id="blizzard" aria-pressed="true"><svg viewBox="0 0 20 20"><path d="M10 1v18M2 5l16 10M2 15 18 5M7 3l3 3 3-3M7 17l3-3 3 3M3 8l3-.5L5 4M17 12l-3 .5 1 3.5M3 12l3 .5L5 16M17 8l-3-.5L15 4"/></svg>Blizzard</button><button id="aurora" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M15 14A8 8 0 0 1 7 3a8 8 0 1 0 8 11ZM15 2v6m-3-3h6"/></svg>Aurora</button><button id="cycle" aria-pressed="false" title="Eight-minute day and night"><svg viewBox="0 0 20 20"><path d="M17 9a7 7 0 1 0-2 6M17 4v5h-5M10 6v4l3 2"/></svg>Cycle</button></div><div hidden id="postmarks" aria-label="Delivery record">
 <div><svg viewBox="0 0 64 40"><path d="M2 23 19 6l11 10 8-11 22 18M12 13l6 2 4-3 6 6m4-5 6 3 5-4m-21 9 10-7 11 7m-18-2v9h14v-9M4 28h56M8 32h22m4 0h16m-30 4h20"/></svg>Otter Lake</div>
 <div><svg viewBox="0 0 64 40"><path d="M4 29 15 18l6 6 4-3m15 3 9-8 12 13M2 33h60M11 12l37-4 3-5h3l-1 9-18 4-12 12h-5l7-11-14-1Q5 15 11 12ZM24 10l-6-6h5l10 6"/></svg>Airstrip</div>
 <div><svg viewBox="0 0 64 40"><path d="M3 34h58M14 19l18-14 18 14-3 2L32 10 17 21ZM18 21v13h28V21M28 34V22h8v12M42 13V5h4v11M21 23h4v4h-4Zm18 0h4v4h-4ZM8 34V12l-5 9h10l-5-9M5 21l-4 7h13l-4-7m46 13V14l-5 9h10l-5-9m-3 9-3 6h12l-3-6"/></svg>Birch Lodge</div>
@@ -270,7 +277,7 @@ body.starting:after{content:"";position:fixed;bottom:12%;left:50%;width:24px;hei
 window.onerror=function(message){document.body.classList.remove('starting');document.body.classList.add('failed');document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
 document.getElementById('go').textContent='Loading trail…'
 </script>
-<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=2716C0EC5C"></script><script src="run.js?v=C733AA6265"></script><script src="journey.js?v=49CB991256"></script><script src="encounters.js?v=E4CB343EB9"></script><script src="post.js?v=AF33462ABA"></script></html>
+<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=E34EEC5482"></script><script src="run.js?v=6C028E84C5"></script><script src="journey.js?v=8B71D5E4EC"></script><script src="encounters.js?v=E4CB343EB9"></script><script src="post.js?v=333C2C145C"></script></html>
 
 
 

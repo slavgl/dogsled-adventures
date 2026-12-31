@@ -641,30 +641,30 @@ function animateFox(now,event){
  }
 }
 // Brass storm lantern lashed to the front bow.
-const storm=group(sled,-.39,.478,-1.03)
+const brassLantern=group(sled,-.39,.478,-1.03)
 const flameLight=new T.PointLight(0xffb35a,0,3.7,1.45)
-flameLight.position.set(.04,.27,.02);storm.add(flameLight)
+flameLight.position.set(.04,.27,.02);brassLantern.add(flameLight)
 const roundBase=new T.CylinderGeometry(.5,.5,1,16)
-part(storm,hide,0,.031,0,.169,.068,.164,roundBase)
-part(storm,brass,0,.072,0,.18,.023,.18,roundBase)
-part(storm,brass,0,.224,0,.18,.029,.18,roundBase)
-part(storm,0x452d24,0,.261,0,.154,.061,.15,cone)
-const burner=part(storm,0xffc355,0,.152,0,.117,.154,.117,roundBase)
+part(brassLantern,hide,0,.031,0,.169,.068,.164,roundBase)
+part(brassLantern,brass,0,.072,0,.18,.023,.18,roundBase)
+part(brassLantern,brass,0,.224,0,.18,.029,.18,roundBase)
+part(brassLantern,0x452d24,0,.261,0,.154,.061,.15,cone)
+const burner=part(brassLantern,0xffc355,0,.152,0,.117,.154,.117,roundBase)
 burner.material=new T.MeshBasicMaterial({color:0xffdc88})
 const flare=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xff963a,transparent:true,blending:T.AdditiveBlending,depthWrite:false}))
-flare.position.set(0,.155,.024);flare.scale.setScalar(.56);storm.add(flare)
+flare.position.set(0,.155,.024);flare.scale.setScalar(.56);brassLantern.add(flare)
 for(const k of [-1,1]){
- part(storm,brass,k*.069,.161,0,.014,.191,.019)
- for(const q of [-1,1])beam(storm,hide,[k*.05,.081,q*.05],[-k*.05,.219,q*.05],.006)
+ part(brassLantern,brass,k*.069,.161,0,.014,.191,.019)
+ for(const q of [-1,1])beam(brassLantern,hide,[k*.05,.081,q*.05],[-k*.05,.219,q*.05],.006)
 }
-part(storm,brass,0,.269,0,1,1,1,new T.TorusGeometry(.038,.007,6,14))
-batchParts(storm)
+part(brassLantern,brass,0,.269,0,1,1,1,new T.TorusGeometry(.038,.007,6,14))
+batchParts(brassLantern)
 function flicker(now){
  const f=.94+.036*sin(now*8.2)+.024*sin(now*13.1)
  flameLight.intensity=(.094+.89*polar.value)*f
  flare.material.opacity=(.33+.53*polar.value)*f
- storm.rotation.z=.075*lean+.023*sin(phase)*Math.min(1,v*.25)
- storm.rotation.x=.04*sin(s*2.83)*Math.min(1,v*.15)+.12*gradeAt(s)
+ brassLantern.rotation.z=.075*lean+.023*sin(phase)*Math.min(1,v*.25)
+ brassLantern.rotation.x=.04*sin(s*2.83)*Math.min(1,v*.15)+.12*gradeAt(s)
  flameLight.getWorldPosition(lanternWorld.value)
  lanternPower.value=flameLight.intensity
 }
@@ -678,12 +678,63 @@ const spindrift=Array.from({length:18},(_,i)=>{
 })
 const moosePuff=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xfef5e4,transparent:true,depthWrite:false}))
 neck.add(moosePuff)
+// Wind carries loose snow in sheets across the trail. Use a few
+// depth-tested layers, with noise moving inside each gust.
+const squallSheets=(()=>{
+ const mat=new T.ShaderMaterial({
+  uniforms:{storm,flight,windShift,weatherTime,grain:{value:weatherNoise}},
+  transparent:true,depthWrite:false,
+  vertexShader:`
+   varying vec2 st; varying float fade,seed;
+   uniform float windShift,storm,flight;
+   void main(){
+    vec3 centre=instanceMatrix[3].xyz;
+    seed=instanceMatrix[0].x;
+    vec4 mv=viewMatrix*vec4(centre,1.);
+    float d=-mv.z;
+    fade=storm*(1.-flight)*smoothstep(4.,11.,d)*(1.-smoothstep(24.,37.,d));
+    mv.xy+=position.xy*vec2(21.+8.*seed,3.5+6.*seed);
+    st=uv;
+    gl_Position=projectionMatrix*mv;
+   }`,
+  fragmentShader:`
+   varying vec2 st; varying float fade,seed;
+   uniform sampler2D grain;
+   uniform float windShift,weatherTime;
+   void main(){
+    vec2 p=st-.5;
+    vec2 drift=vec2(-.0038*windShift,.002*weatherTime);
+    vec2 uv=st*vec2(.095,.054)+vec2(seed,seed*.45)+drift;
+    float beam=texture2D(grain,uv).g;
+    float fog=texture2D(grain,uv*2.1+drift*.39).r;
+    p.y+=.17*(beam-.5)+.12*p.x;
+    float edge=1.-smoothstep(.09,.5,length(p));
+    float opacity=smoothstep(.21,.77,.65*beam+.35*fog);
+    gl_FragColor=vec4(.86,.927,1.,fade*edge*opacity*.36);
+   }`
+ })
+ const mesh=new T.InstancedMesh(new T.PlaneGeometry(1,1),mat,18)
+ mesh.frustumCulled=false;mesh.renderOrder=6;scene.add(mesh)
+ const m=new T.Matrix4()
+ return ()=>{
+  mesh.visible=storm.value>.02&&flight.value<.98
+  if(!mesh.visible)return
+  for(let i=0;i<18;i++){
+   const seed=(i*.61803)%1
+   const X=x+((i*23.71+windShift.value*(.68+seed*.3)-x)%68+68)%68-34
+   const D=s+((i*12.29-s)%64+64)%64-32
+   mesh.setMatrixAt(i,m.makeScale(seed,1,1).setPosition(X,surfaceHeight(X,D)+seed*3,-D))
+  }
+  mesh.instanceMatrix.needsUpdate=true
+ }
+})()
 function weather(dt,now){
  const lakeWind=Math.max(T.MathUtils.smoothstep(surfaceHeight(x,s),16,42),1-T.MathUtils.smoothstep(lakeMargin(x,s),.95,1.65))
  const breeze=.5+.5*sin(now*.78+sin(now*.421))
  gust.value=(ridgeRun?.62+.59*breeze:(.19+.7*lakeWind+.19*(1-cos(s*.057)))*breeze)
- gust.value+=winterLife.drift*1.2
+ gust.value=Math.min(3.25,gust.value+winterLife.drift*1.2+storm.value*(1.57+1.16*breeze))
  windShift.value+=dt*gust.value*2.37
+ squallSheets()
  for(let i=0;i<spindrift.length;i++){
   const mist=spindrift[i],period=3.3+i%4*.58
   const t=(now*.24+windShift.value*.42)/period+i*.683
@@ -839,7 +890,7 @@ for(let k=0;ridgeRun&&k<56;k++){
 }
 finishScenery(cascade)
 for(const o of cascade.children)if(o.material===enamelPaint)o.material=frozenWall
-// Canvas survey camp with a stovepipe and a storm lamp.
+// Canvas survey camp with a stovepipe and a brassLantern lamp.
 const camp=roadside(350,6.8)
 camp.rotation.y=-.72
 for(const a of [-1,1]){
