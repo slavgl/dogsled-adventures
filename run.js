@@ -2123,6 +2123,7 @@ function updateBrake(){
  brakeControl.setAttribute('aria-label',ready?'Hold to retreat':'Brake to stop')
 }
 function setMode(m){
+ showViews(false)
  if(document.body.classList.contains('welcome')){centerView();Object.assign(smooth,orbit)}
  document.body.classList.remove('welcome','exploring')
  document.body.classList.toggle('running',m==='running')
@@ -2201,28 +2202,26 @@ const clamp=(a,l,h)=>Math.min(h,Math.max(l,a))
 
 // The leaders lay a trail sampled by distance, so the sled follows even at changing speeds.
 let teamView=false,driverView=false,autoPan=false,arrivalTime=0,fovLift=0
-const driverBtn=$('#driver'),panBtn=$('#pan')
-driverBtn.hidden=!renderer.isWebGLRenderer
+const viewPicker=$('#views'),panBtn=$('#pan')
 function panShot(on){
  autoPan=on;panBtn.setAttribute('aria-pressed',String(on));panBtn.textContent=on?'Stop orbit':'Orbit shot'
 }
 panBtn.onclick=()=>panShot(!autoPan)
-driverBtn.onclick=()=>{
- const next=!driverView
- centerView();driverView=next
- Object.assign(smooth,orbit);updateCameraButtons()
-}
 const cameraButton=$('#camera')
 cameraButton.hidden=!renderer.isWebGLRenderer
 const viewport=renderer.domElement,pointers=new Map()
 const orbit={yaw:0,pitch:0,zoom:1},smooth={...orbit}
 function updateCameraButtons(){
- driverBtn.setAttribute("aria-pressed",String(driverView))
-
- cameraButton.setAttribute('aria-pressed',String(teamView))
- cameraButton.title=teamView?'Return to sled':'See the team'
+ const selected=teamView?'dog':driverView?'musher':'regular'
+ for(const button of viewPicker.children)button.setAttribute('aria-pressed',String(button.dataset.view===selected))
+ cameraButton.setAttribute('aria-label','Choose view, currently '+selected)
+}
+function showViews(open){
+ viewPicker.hidden=!open
+ cameraButton.setAttribute('aria-expanded',String(open))
 }
 function centerView(){
+ showViews(false)
  pointers.clear();teamView=false;driverView=false;panShot(false)
  Object.assign(orbit,{yaw:0,pitch:0,zoom:1})
  smooth.yaw=Math.atan2(sin(smooth.yaw),cos(smooth.yaw))
@@ -2268,13 +2267,26 @@ if(renderer.isWebGLRenderer){
   if(e.code==='KeyR'||e.code==='Digit0')centerView()
  })
 }
-cameraButton.onclick=()=>{
- const toFront=!teamView
- centerView();teamView=toFront
- Object.assign(smooth,orbit);updateCameraButtons()
- cameraButton.setAttribute('aria-pressed',String(teamView))
- cameraButton.title=teamView?'Return to sled':'See the team'
+cameraButton.onclick=()=>showViews(viewPicker.hidden)
+for(const option of viewPicker.children)option.onclick=()=>{
+ centerView()
+ driverView=option.dataset.view==='musher'
+ teamView=option.dataset.view==='dog'
+ Object.assign(smooth,orbit)
+ updateCameraButtons()
+ cameraButton.focus({preventScroll:true})
 }
+document.addEventListener('pointerdown',event=>{
+ if(!viewPicker.hidden&&!viewPicker.contains(event.target)&&!cameraButton.contains(event.target))showViews(false)
+},true)
+document.addEventListener('keydown',event=>{
+ if(event.key==='Escape'&&!viewPicker.hidden){
+  event.stopPropagation()
+  showViews(false)
+  cameraButton.focus({preventScroll:true})
+ }
+},true)
+updateCameraButtons()
 let trail,heading,skid=0,skidSpeed=0,driftYaw=0,runnerRoll=0,lean=0,turnRate=0,viewYaw=0,viewRoll=0
 // The player's heading is never corrected to a centreline. A fork locks
 // once the two drivable envelopes separate, and unlocks at the merge.
