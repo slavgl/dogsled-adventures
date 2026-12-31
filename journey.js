@@ -661,8 +661,8 @@ part(brassLantern,brass,0,.269,0,1,1,1,new T.TorusGeometry(.038,.007,6,14))
 batchParts(brassLantern)
 function flicker(now){
  const f=.94+.036*sin(now*8.2)+.024*sin(now*13.1)
- flameLight.intensity=(.094+.89*polar.value)*f
- flare.material.opacity=(.33+.53*polar.value)*f
+ flameLight.intensity=(.094+.89*polar.value+.69*storm.value)*f
+ flare.material.opacity=(.33+.53*polar.value+.42*storm.value)*f
  brassLantern.rotation.z=.075*lean+.023*sin(phase)*Math.min(1,v*.25)
  brassLantern.rotation.x=.04*sin(s*2.83)*Math.min(1,v*.15)+.12*gradeAt(s)
  flameLight.getWorldPosition(lanternWorld.value)
@@ -678,63 +678,107 @@ const spindrift=Array.from({length:18},(_,i)=>{
 })
 const moosePuff=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xfef5e4,transparent:true,depthWrite:false}))
 neck.add(moosePuff)
-// Wind carries loose snow in sheets across the trail. Use a few
-// depth-tested layers, with noise moving inside each gust.
-const squallSheets=(()=>{
- const mat=new T.ShaderMaterial({
-  uniforms:{storm,flight,windShift,weatherTime,grain:{value:weatherNoise}},
-  transparent:true,depthWrite:false,
+// Thin layers of windblown powder follow the actual snow surface. Use
+// the same advected coordinates on each layer so a plume rolls up from
+// the runners, shears off downwind, and thins out above the dogs.
+const groundBlow=(()=>{
+ const n=38,step=1.5
+ const geo=new T.PlaneGeometry(1,1,n,n),pos=geo.attributes.position
+ const material=new T.ShaderMaterial({
+  uniforms:{windShift,weatherTime,storm,outbreak,flight,grain:{value:weatherNoise},lanternWorld},
+  transparent:true,depthWrite:false,side:T.DoubleSide,
   vertexShader:`
-   varying vec2 st; varying float fade,seed;
-   uniform float windShift,storm,flight;
+   varying vec3 field;varying float band;
    void main(){
-    vec3 centre=instanceMatrix[3].xyz;
-    seed=instanceMatrix[0].x;
-    vec4 mv=viewMatrix*vec4(centre,1.);
-    float d=-mv.z;
-    fade=storm*(1.-flight)*smoothstep(4.,11.,d)*(1.-smoothstep(24.,37.,d));
-    mv.xy+=position.xy*vec2(21.+8.*seed,3.5+6.*seed);
-    st=uv;
-    gl_Position=projectionMatrix*mv;
+    band=instanceMatrix[3].y;
+    field=position+vec3(0.,band,0.);
+    gl_Position=projectionMatrix*viewMatrix*vec4(field,1.);
    }`,
   fragmentShader:`
-   varying vec2 st; varying float fade,seed;
-   uniform sampler2D grain;
-   uniform float windShift,weatherTime;
+   varying vec3 field;varying float band;
+   uniform float storm,windShift,weatherTime,outbreak,flight;
+   uniform vec3 lanternWorld;uniform sampler2D grain;
    void main(){
-    vec2 p=st-.5;
-    vec2 drift=vec2(-.0038*windShift,.002*weatherTime);
-    vec2 uv=st*vec2(.095,.054)+vec2(seed,seed*.45)+drift;
-    float beam=texture2D(grain,uv).g;
-    float fog=texture2D(grain,uv*2.1+drift*.39).r;
-    p.y+=.17*(beam-.5)+.12*p.x;
-    float edge=1.-smoothstep(.09,.5,length(p));
-    float opacity=smoothstep(.21,.77,.65*beam+.35*fog);
-    gl_FragColor=vec4(.86,.927,1.,fade*edge*opacity*.36);
+    vec3 ray=field-cameraPosition;
+    float dist=length(ray);
+    float edge=smoothstep(.44,2.3,dist)*(1.-smoothstep(13.,25.,dist));
+    if(edge<.004)discard;
+    // Stretch along the crosswind and bend the filaments around eddies.
+    vec2 p=vec2(field.x,field.z-.12*field.x);
+    p.x-=windShift*.95+weatherTime*.3+band*1.7;
+    vec2 eddy=texture2D(grain,p*vec2(.00062,.0022)+weatherTime*.00033).rg-.5;
+    p.y+=1.05*eddy.x+.21*sin(p.x*.56+weatherTime+band);
+    vec2 streak=texture2D(grain,p*vec2(.0012,.0078)+eddy*.005).rg;
+    float powder=texture2D(grain,p*vec2(.0027,.029)+streak*.003).b;
+    float tuft=.54*streak.x+.19*streak.y+.27*powder;
+    float cover=smoothstep(.435+.085*band-.11*outbreak,.83,tuft+.29*eddy.y);
+    float optical=cover*edge*(.31+.32*outbreak)*exp(-1.42*band);
+    vec3 lamp=lanternWorld-field;
+    vec3 tint=vec3(.821,.87,.91)+vec3(.27,.084,-.09)*exp(-dot(lamp,lamp)*.67);
+    gl_FragColor=vec4(tint,storm*(1.-flight)*optical);
    }`
  })
- const mesh=new T.InstancedMesh(new T.PlaneGeometry(1,1),mat,18)
+ material.forceSinglePass=true
+ const mesh=new T.InstancedMesh(geo,material,4)
+ ;[.057,.176,.38,.73].forEach((height,i)=>mesh.setMatrixAt(i,new T.Matrix4().makeTranslation(0,height,0)))
  mesh.frustumCulled=false;mesh.renderOrder=6;scene.add(mesh)
- const m=new T.Matrix4()
+ let prevX,prevD
  return ()=>{
-  mesh.visible=storm.value>.02&&flight.value<.98
+  mesh.visible=storm.value>.01&&flight.value<.99
   if(!mesh.visible)return
-  for(let i=0;i<18;i++){
-   const seed=(i*.61803)%1
-   const X=x+((i*23.71+windShift.value*(.68+seed*.3)-x)%68+68)%68-34
-   const D=s+((i*12.29-s)%64+64)%64-32
-   mesh.setMatrixAt(i,m.makeScale(seed,1,1).setPosition(X,surfaceHeight(X,D)+seed*3,-D))
+  const X=Math.round(camera.position.x/step)*step,D=Math.round(-camera.position.z/step)*step
+  if(X===prevX&&D===prevD)return
+  prevX=X;prevD=D
+  for(let j=0,k=0;j<=n;j++)for(let i=0;i<=n;i++,k++){
+   const px=X+(i-n/2)*step,pd=D+(j-n/2)*step
+   pos.setXYZ(k,px,worldSurface(px,pd),-pd)
   }
-  mesh.instanceMatrix.needsUpdate=true
+  pos.needsUpdate=true
  }
+})()
+// Integrate suspended powder in three depth-tested slices. Ray samples
+// stay in world space as the camera turns; distant trees disappear first.
+const blowingMist=(()=>{
+ const mat=new T.ShaderMaterial({
+  uniforms:{storm,outbreak,windShift,weatherTime,flight,grain:{value:weatherNoise},lanternWorld},
+  transparent:true,depthWrite:false,
+  vertexShader:`
+   varying vec3 sampleAt;varying float layer;
+   void main(){
+    layer=instanceMatrix[3].z;
+    vec3 ray=vec3(position.xy/vec2(projectionMatrix[0][0],projectionMatrix[1][1]),-1.);
+    sampleAt=cameraPosition+(vec4(ray*layer,0.)*viewMatrix).xyz;
+    gl_Position=projectionMatrix*vec4(ray*layer,1.);
+   }`,
+  fragmentShader:`
+   uniform float storm,outbreak,windShift,weatherTime,flight;
+   uniform vec3 lanternWorld;uniform sampler2D grain;
+   varying vec3 sampleAt;varying float layer;
+   void main(){
+    vec3 p=sampleAt-vec3(windShift+.31*weatherTime,-weatherTime*.51,.12*windShift);
+    vec2 uv=vec2(p.x*.00083+p.z*.0014,p.y*.0045+p.z*.0011);
+    vec2 warp=texture2D(grain,uv).rg-.5;
+    float rough=texture2D(grain,uv*2.76+warp*.008).b;
+    float billow=.5+warp.x*.58+warp.y*.25+(rough-.5)*.36;
+    float plume=smoothstep(.2,.845,billow);
+    float tau=(.042+.21*outbreak)*(.32+plume*1.35)*(.39+layer*.053);
+    vec3 lamp=lanternWorld-sampleAt;
+    vec3 light=vec3(.794,.839,.875)+vec3(.37,.146,-.076)*exp(-dot(lamp,lamp)*.32);
+    gl_FragColor=vec4(light,(1.-exp(-tau))*storm*(1.-.92*flight));
+   }`
+ })
+ const mesh=new T.InstancedMesh(new T.PlaneGeometry(2,2),mat,3)
+ ;[14.2,8.4,3.7].forEach((z,i)=>mesh.setMatrixAt(i,new T.Matrix4().makeTranslation(0,0,z)))
+ mesh.renderOrder=7;mesh.frustumCulled=false;scene.add(mesh)
+ return ()=>{mesh.visible=storm.value>.01}
 })()
 function weather(dt,now){
  const lakeWind=Math.max(T.MathUtils.smoothstep(surfaceHeight(x,s),16,42),1-T.MathUtils.smoothstep(lakeMargin(x,s),.95,1.65))
  const breeze=.5+.5*sin(now*.78+sin(now*.421))
  gust.value=(ridgeRun?.62+.59*breeze:(.19+.7*lakeWind+.19*(1-cos(s*.057)))*breeze)
- gust.value=Math.min(3.25,gust.value+winterLife.drift*1.2+storm.value*(1.57+1.16*breeze))
+ gust.value=Math.min(3.5,gust.value*(1-.67*storm.value)+winterLife.drift*1.2+storm.value*1.41+1.84*outbreak.value)
  windShift.value+=dt*gust.value*2.37
- squallSheets()
+ groundBlow();blowingMist()
  for(let i=0;i<spindrift.length;i++){
   const mist=spindrift[i],period=3.3+i%4*.58
   const t=(now*.24+windShift.value*.42)/period+i*.683

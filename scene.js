@@ -99,7 +99,8 @@ const daylight=new T.Vector3(.082,.194,-1).normalize()
 const weatherTime={value:0},polar={value:0},torchPos={value:new T.Vector3()},torchAim={value:new T.Vector2(0,-1)}
 let skyMode=['cycle','aurora'].includes(routeParams.get('sky'))?routeParams.get('sky'):'blizzard'
 const storm={value:0},flight={value:0},sledXZ={value:new T.Vector2()}
-const cloudMist=new T.Color(0xb9cddd),stormSky=new T.Color(0xc9def0)
+const cloudMist=new T.Color(0xbdcbd5),stormSky=new T.Color(0xb7cede)
+const outbreak={value:0}
 polar.value=1
 const lunarAxis=new T.Vector3(.096,.227,-1).normalize()
 const lanternWorld={value:new T.Vector3()},lanternPower={value:0}
@@ -129,17 +130,22 @@ function updateLight(dt,x,s,yaw){
  skyFill.groundColor.copy(bounceDay).lerp(bounceNight,u)
  const cover=landNoise(x,s,51,12)
  eyeAdapt+=(cover-eyeAdapt)*(1-Math.exp(-dt*1.65))
- skyFill.intensity=1.56-.74*u+.16*eyeAdapt+.42*squall
+ skyFill.intensity=1.56-.74*u+.16*eyeAdapt+.34*squall-.14*outbreak.value
  scene.fog.color.copy(dayMist).lerp(nightMist,u).lerp(cloudMist,squall)
  const lakeView=Math.max(T.MathUtils.smoothstep(surfaceHeight(x,s),15,42),1-T.MathUtils.smoothstep(lakeMargin(x,s),.28,1.3))
  // Gradual changes in visibility keep crossing a shoreline from pulling
  // the fog back and forth on every small change of surface.
- const settle=1-Math.exp(-dt*(1.24+4*Math.max(flight.value,Number(scene.fog.far>175))))
+ const settle=1-Math.exp(-dt*(1.24+1.65*squall+4*Math.max(flight.value,Number(scene.fog.far>175))))
  const drift=typeof winterLife==="undefined"?0:winterLife.drift
- const whiteout=squall*(.857+.095*sin(weatherTime.value*.69)+.044*sin(weatherTime.value*1.92))
+ // Wind pulses pass over the team. Open ice and ridges have little shelter.
+ const t=weatherTime.value
+ const front=.49+.28*sin(.51*t+.74*sin(t*.32))+.18*sin(.97*t-.5)+.11*sin(t*1.73)
+ const pulse=T.MathUtils.smoothstep(front,.26,.89)
+ const strength=outbreak.value=squall*Math.min(1,.08+.21*lakeView+.83*pulse)
+ const whiteout=squall*.67+.33*strength
  const veil=Math.max(whiteout,drift)
- const near=T.MathUtils.lerp((29+11*lakeView)*(1-.91*veil),68,flight.value)
- const far=T.MathUtils.lerp((157+8*lakeView)*(1-.79*veil),361-41*veil,flight.value)
+ const near=T.MathUtils.lerp((29+11*lakeView)*(1-.95*veil),68,flight.value)
+ const far=T.MathUtils.lerp((157+8*lakeView)*(1-.84*veil)-strength*5,361-41*veil,flight.value)
  scene.fog.near+=(near+flight.value*Math.max(0,camera.position.y-surfaceHeight(x,s))*.58-scene.fog.near)*settle
  scene.fog.far+=(far-scene.fog.far)*settle
  sun.color.copy(amberLight).lerp(highSun,noon.value).lerp(moonlight,u).lerp(stormSky,squall)
@@ -222,7 +228,7 @@ if(renderer.isWebGLRenderer&&renderer.capabilities.isWebGL2&&T.Data3DTexture){
 const lunarMap=renderer.isWebGLRenderer?new T.TextureLoader().load('lunar.jpg'):null
 const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
  defines:cloudBank.value?{VOLUME_SKY:1}:{},
- uniforms:{storm,noon,cloudBank,cloudOffset:{value:new T.Vector2(.37,.12)},lunarMap:{value:lunarMap},moonAxis:{value:lunarAxis},grain:{value:weatherNoise},polar,weatherTime:skyClock,lightDir:{value:daylight},sunsetStyle:{value:new T.Vector4(-.039,.01,.53,.95)}},
+ uniforms:{outbreak,storm,noon,cloudBank,cloudOffset:{value:new T.Vector2(.37,.12)},lunarMap:{value:lunarMap},moonAxis:{value:lunarAxis},grain:{value:weatherNoise},polar,weatherTime:skyClock,lightDir:{value:daylight},sunsetStyle:{value:new T.Vector4(-.039,.01,.53,.95)}},
  side:T.BackSide,depthWrite:false,
  vertexShader:`varying vec3 skyDir;
  void main(){
@@ -231,7 +237,7 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   gl_Position=p.xyww;
  }`,
  fragmentShader:`varying vec3 skyDir;
- uniform float noon,storm;uniform sampler2D grain;uniform vec4 sunsetStyle;uniform vec3 lightDir;uniform float weatherTime,polar;
+ uniform float noon,storm,outbreak;uniform sampler2D grain;uniform vec4 sunsetStyle;uniform vec3 lightDir;uniform float weatherTime,polar;
  float hashSky(vec2 cell){
   vec3 p=fract(cell.xyx*vec3(.1031,.1030,.0973));
   p+=dot(p,p.yzx+33.33);
@@ -575,8 +581,10 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   if(storm>.001){
    vec2 windUV=dir.xz/(.32+max(0.,alt))*.029-vec2(.0022,.0005)*weatherTime;
    float roll=texture2D(grain,windUV).r*.67+texture2D(grain,windUV*2.7).g*.33;
-   vec3 ceiling=mix(vec3(.13,.19,.265),vec3(.46,.54,.59),roll);
-   winter=mix(winter,mix(vec3(.485,.61,.724),ceiling,smoothstep(.0,.42,alt)),storm);
+   float ragged=texture2D(grain,windUV*5.1+roll*.015).b;
+   vec3 ceiling=mix(vec3(.103,.145,.195),vec3(.42,.51,.57),roll*.78+ragged*.22);
+   ceiling+=vec3(.17,.16,.136)*smoothstep(.53,.99,facing)*(.8-roll*.46);
+   winter=mix(winter,mix(vec3(.509,.597,.665),ceiling,smoothstep(.01,.38+.31*outbreak,alt)),storm);
   }
   gl_FragColor=vec4(winter,1.);
   #include <colorspace_fragment>
@@ -693,9 +701,52 @@ function mountainRange(layer){
    diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.054,.135,.29)+vec3(.003,.012,.025)*haze,polar);
    diffuseColor.rgb=mix(mix(vec3(.491,.552,.673),vec3(.018,.047,.109),polar),diffuseColor.rgb,smoothstep(-3.,58.,crest.y));
    diffuseColor.rgb+=vec3(.055,.034,.018)*smoothstep(.70,.97,ice)*peak*(1.-polar);
-   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.485,.61,.724),storm*.97);
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.509,.597,.665),storm*.97);
   `)
  }
+ // A translucent rim of spindrift spans both sides of the actual
+ // silhouette. Depth testing keeps the plume behind nearer ridges.
+ const fringe=new T.BufferGeometry(),edge=[],tri=[]
+ for(let i=0;i<=N;i++){
+  const k=3*(i*(M+1)+M)
+  edge.push(vertices[k],vertices[k+1],vertices[k+2],vertices[k],vertices[k+1],vertices[k+2])
+  const j=i*2
+  if(i)tri.push(j-2,j-1,j,j,j-1,j+1)
+ }
+ fringe.setAttribute('position',new T.Float32BufferAttribute(edge,3))
+ const sides=new Float32Array((N+1)*2)
+ for(let i=0;i<sides.length;i++)sides[i]=i%2?1:-1
+ fringe.setAttribute('sideOfPeak',new T.BufferAttribute(sides,1))
+ fringe.setIndex(tri)
+ const plume=new T.Mesh(fringe,new T.ShaderMaterial({
+  uniforms:{polar,storm,noon,clock:skyClock,grain:{value:weatherNoise}},
+  transparent:true,side:T.DoubleSide,depthWrite:false,forceSinglePass:true,
+  vertexShader:`
+   attribute float sideOfPeak;
+   varying float edgeHeight;
+   varying vec3 ridgePoint;
+   void main(){
+    vec4 v=modelViewMatrix*vec4(position,1.);
+    ridgePoint=position;
+    edgeHeight=sideOfPeak;
+    v.y+=sideOfPeak*.026*length(v.xyz);
+    gl_Position=projectionMatrix*vec4(.905*v.xyz,1.);
+   }`,
+  fragmentShader:`
+   varying float edgeHeight;
+   varying vec3 ridgePoint;
+   uniform sampler2D grain;uniform float clock,polar,storm,noon;
+   void main(){
+    vec2 p=ridgePoint.xz*.000094-vec2(.00063,.00008)*clock;
+    float w=texture2D(grain,p).g;
+    float dust=texture2D(grain,p*3.6+edgeHeight*.009).b;
+    float rise=edgeHeight-.23*(w-.4)-.095*(dust-.5);
+    float haze=exp(-rise*rise*(5.+5.*dust));
+    vec3 tint=mix(mix(vec3(.98,.823,.785),vec3(.78,.857,.947),noon),vec3(.262,.354,.515),polar);
+    gl_FragColor=vec4(tint,haze*(.44+.28*w+.12*dust)*(1.-storm));
+   }`
+ }))
+ plume.renderOrder=-4-layer;plume.frustumCulled=false;mountains.add(plume)
  // Cull angular sectors on the phone instead of submitting the entire valley.
  for(let first=0;first<N;first+=80){
   const part=new T.BufferGeometry()
@@ -1842,8 +1893,9 @@ packedMaterial.onBeforeCompile=shader=>{
   }
   #endif
   outgoingLight*=1.-shadeAmount*vec3(.23,.19,.13);
-  vec3 overcast=diffuseColor.rgb*vec3(.59,.735,.86)*skylight*(.88+.12*slopeLight-.19*shadeAmount);
-  outgoingLight=mix(outgoingLight,overcast+vec3(.68,.31,.105)*warmth+veil*.12,storm*.87);
+  vec3 overcast=diffuseColor.rgb*vec3(.515,.655,.762)*skylight*(.84+.16*slopeLight-.15*shadeAmount);
+  overcast+=vec3(.02,.023,.027)*sheen*(1.-shadeAmount);
+  outgoingLight=mix(outgoingLight,overcast+vec3(1.02,.43,.124)*warmth+veil*.042,storm*.95);
   if(postCircle.w>0.){
    vec2 relative=ground.xz-postCircle.xy;
    float edgeDist=length(relative)-postCircle.z;
