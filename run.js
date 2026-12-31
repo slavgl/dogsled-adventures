@@ -2232,6 +2232,7 @@ function clearCamera(target,dt){
  const y=Math.max(minY,eye.y+lift*span*armFraction)
  if(y>eye.y+.001){eye.y=y;camera.lookAt(target)}
 }
+const maxRunSpeed=17.8
 function frame(now){
  const cameraDt=clamp((now-last)/1000,0,.08);last=now
  const dt=mode==='paused'?0:cameraDt
@@ -2299,7 +2300,7 @@ function frame(now){
   const rolling=driving&&!brake&&edge<1.5&&target>=cruise-.01
   v=Math.max(0,v+clamp(target-v,-dt*(rolling?1.1+Math.max(0,gravity):decel),dt*accel)-dt*drag)
  }
- v=Math.min(v,17.8)
+ v=Math.min(v,maxRunSpeed)
  if(target===0&&v<.04)v=0
  reverseSpeed=0
  if(freeRoam){
@@ -2333,8 +2334,8 @@ function frame(now){
  }
 
 
- $('#pace').textContent=Math.round((v-reverseSpeed)*3.6)
- $('#needle').setAttribute('stroke-dasharray',Math.min(170,v*11.25)+' 227')
+ $('#pace').textContent=Math.round((v-reverseSpeed)*30/maxRunSpeed)
+ $('#needle').setAttribute('stroke-dasharray',170*clamp01(v/maxRunSpeed)+' 227')
  const nose=trail.at(-1)
  const returning=abs(roadOffset(nose.x+sin(heading),nose.d+cos(heading)))<abs(leadOffset())
  const pending=junctions.find(f=>!f.chosen&&nose.d>=f.start-26&&nose.d<f.end)
@@ -2834,7 +2835,7 @@ function frame(now){
  for(const [i,layer] of squalls.entries()){
   layer.userData.layer.visible=storm.value>.02
   layer.uniforms.pixelScale.value=snowScale
-  layer.uniforms.density.value=storm.value*(i?.58:.82)*(.78+.17*gust.value)*(1-.84*flight.value)
+  layer.uniforms.density.value=storm.value*(i?.55:.76)*(1-.21*runVisibility.value)*(.78+.17*gust.value)*(1-.84*flight.value)
  }
  if(!renderer.isWebGLRenderer&&mode!=='paused')for(let i=0;i<flakes.length;i+=3){
  flakes[i+1]-=dt*(.74+.33*sin(i*2)+.16*cos(i+time))

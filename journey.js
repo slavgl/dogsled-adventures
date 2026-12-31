@@ -712,7 +712,7 @@ const groundBlow=(()=>{
     float powder=texture2D(grain,p*vec2(.0027,.029)+streak*.003).b;
     float tuft=.54*streak.x+.19*streak.y+.27*powder;
     float cover=smoothstep(.435+.085*band-.11*outbreak,.83,tuft+.29*eddy.y);
-    float optical=cover*edge*(.31+.32*outbreak)*exp(-1.42*band);
+    float optical=cover*edge*(.25+.21*outbreak)*exp(-1.42*band);
     vec3 lamp=lanternWorld-field;
     vec3 tint=vec3(.821,.87,.91)+vec3(.27,.084,-.09)*exp(-dot(lamp,lamp)*.67);
     gl_FragColor=vec4(tint,storm*(1.-flight)*optical);
@@ -761,7 +761,7 @@ const blowingMist=(()=>{
     float rough=texture2D(grain,uv*2.76+warp*.008).b;
     float billow=.5+warp.x*.58+warp.y*.25+(rough-.5)*.36;
     float plume=smoothstep(.2,.845,billow);
-    float tau=(.042+.21*outbreak)*(.32+plume*1.35)*(.39+layer*.053);
+    float tau=(.035+.125*outbreak)*(.32+plume*1.35)*(.39+layer*.053);
     vec3 lamp=lanternWorld-sampleAt;
     vec3 light=vec3(.794,.839,.875)+vec3(.37,.146,-.076)*exp(-dot(lamp,lamp)*.32);
     gl_FragColor=vec4(light,(1.-exp(-tau))*storm*(1.-.92*flight));

@@ -100,7 +100,7 @@ const weatherTime={value:0},polar={value:0},torchPos={value:new T.Vector3()},tor
 let skyMode=['cycle','aurora'].includes(routeParams.get('sky'))?routeParams.get('sky'):'blizzard'
 const storm={value:0},flight={value:0},sledXZ={value:new T.Vector2()}
 const cloudMist=new T.Color(0xbdcbd5),stormSky=new T.Color(0xb7cede)
-const outbreak={value:0}
+const outbreak={value:0},runVisibility={value:0}
 polar.value=1
 const lunarAxis=new T.Vector3(.096,.227,-1).normalize()
 const lanternWorld={value:new T.Vector3()},lanternPower={value:0}
@@ -142,8 +142,10 @@ function updateLight(dt,x,s,yaw){
  const front=.49+.28*sin(.51*t+.74*sin(t*.32))+.18*sin(.97*t-.5)+.11*sin(t*1.73)
  const pulse=T.MathUtils.smoothstep(front,.26,.89)
  const strength=outbreak.value=squall*Math.min(1,.08+.21*lakeView+.83*pulse)
- const whiteout=squall*.67+.33*strength
- const veil=Math.max(whiteout,drift)
+ // Preserve steering time through gusts, without snapping when braking.
+ runVisibility.value+=(T.MathUtils.smoothstep(v,3,14)-runVisibility.value)*(1-Math.exp(-dt*1.65))
+ const whiteout=(squall*.54+.23*strength)*(1-.24*runVisibility.value)
+ const veil=Math.max(whiteout,drift*(1-.45*squall))
  const near=T.MathUtils.lerp((29+11*lakeView)*(1-.95*veil),68,flight.value)
  const far=T.MathUtils.lerp((157+8*lakeView)*(1-.84*veil)-strength*5,361-41*veil,flight.value)
  scene.fog.near+=(near+flight.value*Math.max(0,camera.position.y-surfaceHeight(x,s))*.58-scene.fog.near)*settle
