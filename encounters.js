@@ -112,6 +112,7 @@ const winterLife=(()=>{
     }
    }else{
     const u=sign*(kind==='camp'?9:kind==='fisher'?6:4.45)
+    if(kind==='camp'&&wayDistance(...world(e,u,0))<7.4)continue
     if(site(e,u,0,kind==='camp'?4:1.35,kind==='fisher')){
      e.u=u;return e
     }

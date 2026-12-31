@@ -739,6 +739,66 @@ const winterPost=(()=>{
   }
   return origin()===way.i?way.gates:way.reverseGates
  }
+ // Keep a single numbered badge anchored over the actual clearing.
+ // The level ground ring is drawn on both terrain meshes, including ice.
+ const seals=new Map()
+ const beacon=new T.Sprite(new T.SpriteMaterial({transparent:true,depthTest:false,depthWrite:false,fog:false,sizeAttenuation:false}))
+ beacon.visible=false;beacon.renderOrder=50;beacon.center.set(.5,0)
+ scene.add(beacon)
+ function seal(n){
+  if(!seals.has(n))seals.set(n,texture(256,c=>{
+   c.fillStyle='#13283b';c.strokeStyle='#fff4d8';c.lineWidth=7
+   c.shadowColor='#0e1a2cb3';c.shadowBlur=15;c.shadowOffsetY=6
+   c.beginPath();c.moveTo(128,238);c.bezierCurveTo(115,214,37,166,37,107)
+   c.arc(128,107,91,Math.PI,2*Math.PI);c.bezierCurveTo(219,166,141,214,128,238)
+   c.fill();c.stroke();c.shadowColor='transparent'
+   const g=c.createLinearGradient(0,41,0,179)
+   g.addColorStop(0,'#fff0b6');g.addColorStop(1,'#ffb43f')
+   c.fillStyle=g;c.beginPath();c.arc(128,107,76,0,2*PI);c.fill()
+   c.fillStyle='#322620';c.font='bold 117px Georgia';c.textAlign='center'
+   c.fillText(n,128,148)
+  }))
+  return seals.get(n)
+ }
+ const ringSteps=400,columns=new T.PlaneGeometry(1,1,ringSteps,1)
+ const veil=new T.Mesh(columns,new T.ShaderMaterial({
+  transparent:true,depthWrite:false,side:T.DoubleSide,
+  uniforms:{clock:weatherTime,zone:postCircle},
+  vertexShader:'varying vec2 st;void main(){st=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:`uniform float clock;uniform vec4 zone;varying vec2 st;
+   void main(){
+    float glow=pow(1.-st.y,2.);
+    float rays=pow(max(0.,cos(st.x*628.31853)),18.);
+    float flutter=.5+.5*sin(clock*2.+st.x*87.965);
+    gl_FragColor=vec4(1.,.71+.21*glow,.24+.24*glow,zone.w*glow*(.56+.43*rays*flutter));
+   }`
+ }))
+ veil.visible=false;veil.renderOrder=5;veil.frustumCulled=false;scene.add(veil)
+ let pinned=null
+ function showGate(q){
+  beacon.visible=!!q
+  const d=q?distance(q):1e6
+  const strength=1-T.MathUtils.smoothstep(d,86,146)
+  veil.visible=strength>0
+  postCircle.value.w=strength
+  if(!q)return
+  if(pinned!==q){
+   pinned=q
+   beacon.material.map=seal(cleared+1);beacon.material.needsUpdate=true
+   postCircle.value.set(q.X,-q.D,radius,strength)
+   const pos=columns.attributes.position
+   for(let i=0;i<=ringSteps;i++){
+    const angle=i*2*PI/ringSteps
+    const X=q.X+radius*cos(angle),D=q.D+radius*sin(angle),y=worldSurface(X,D)
+    pos.setXYZ(i,X,y+1.49,-D);pos.setXYZ(i+ringSteps+1,X,y-.18,-D)
+   }
+   pos.needsUpdate=true
+  }
+  const scale=Math.min(.112,42/Math.max(320,innerHeight)*2*Math.tan(camera.fov*PI/360))
+  beacon.scale.setScalar(scale*(1+.21*strength))
+  beacon.position.set(q.X,worldSurface(q.X,q.D)+1.4+.038*d,-q.D)
+  beacon.material.opacity=.98-.16*T.MathUtils.smoothstep(d,140,410)
+ }
  function ring(c,u,v,r,label,done,next){
   c.beginPath();c.arc(u,v,r,0,2*PI)
   c.fillStyle=done?'#387369':next?'#ffbc53':'#364f60'
@@ -760,11 +820,21 @@ const winterPost=(()=>{
     const key=i+65536*j
     if(!tiles.has(key)){
      const X=i*20,D=j*20,h=landHeight(X,D)
-     tiles.set(key,lakeMargin(X,D)<1?0:h>16?1:terrainRandom(i,j,6)>.67&&yardDistance(X,D)>42?2:3)
+     const m=lakeMargin(X,D),edges=[]
+     if(abs(m-1)<.67){
+      for(let dx=-8;dx<=8;dx+=4)for(let dd=-8;dd<=8;dd+=4){
+       const v=X+dx,w=D+dd,flow=drainage(v,w),bank=lakeMargin(v,w,flow)
+       if(bank<.935||bank>1.085||shoreWall(v,w,bank,wayDistance(v,w),flow)<.49)continue
+       edges.push([dx*zoom,-dd*zoom])
+      }
+     }
+     tiles.set(key,{f:m<1?0:h>16?1:terrainRandom(i,j,6)>.59&&yardDistance(X,D)>42?2:3,edges})
     }
-    const f=tiles.get(key)
+    const {f,edges}=tiles.get(key)
     if(f<2){c.fillStyle=f?'#c8b797':'#7aafb8';c.fillRect(u-2.1,w-2.1,4.3,4.3)}
-    if(f===2){c.fillStyle='#788d78';c.beginPath();c.moveTo(u,w-1.9);c.lineTo(u-1.5,w+1.5);c.lineTo(u+1.5,w+1.5);c.fill()}
+    c.fillStyle='#465b65'
+    for(const [du,dv] of edges)c.fillRect(u+du-.61,w+dv-.61,1.22,1.22)
+    if(f===2&&!edges.length){c.fillStyle='#788d78';c.beginPath();c.moveTo(u,w-1.9);c.lineTo(u-1.5,w+1.5);c.lineTo(u+1.5,w+1.5);c.fill()}
    }
   c.lineWidth=1.7;c.strokeStyle='#984225';c.beginPath()
   for(const [X,D] of valley.journal.slice(-230))c.lineTo(48+(X-x)*zoom,48+(s-D)*zoom)
@@ -818,6 +888,7 @@ const winterPost=(()=>{
  const css=document.createElement('style')
  css.textContent=`
  #postHud{position:fixed;z-index:4;top:78px;left:50%;transform:translateX(-50%);width:min(53vw,225px);padding:3px 6px 3px 3px;background:#102335ed;border-radius:45px 18px 18px 45px;font:600 12px system-ui;display:grid;grid-template-columns:clamp(65px,19vw,83px) auto;gap:6px;align-items:center;text-align:left;line-height:1.3}
+ #postHud strong{font-size:clamp(10px,3.1vw,12px)}
  #postHud span{display:block;font:600 11px system-ui;color:#ffe1ab}
  #postHud canvas{width:100%;height:auto;border-radius:50%;box-shadow:0 0 0 1px #ffdf9e}
  #postHud.arrived{background:#933619;border-color:#ffc978}
@@ -1180,6 +1251,7 @@ const winterPost=(()=>{
   let nearby=towns.findIndex(t=>distance(t)<20)
   if(nearby>=0)region.textContent='Echo Lake · '+towns[nearby].name
   else if(active&&region.textContent.endsWith('Free roam'))region.textContent='Echo Lake · Winter post'
+  if(hud.hidden)showGate(null)
   if(!active)return
   if(mode==='running'&&!dialog&&time-lastSave>9)saveTrip()
   const to=target(),d=distance(to),ready=atDoor()
@@ -1192,6 +1264,7 @@ const winterPost=(()=>{
    }
    if(hud.hidden)return
    const next=route[cleared]
+   showGate(next)
    if(time-paintedAt>.087||time<paintedAt||time===lastRing){
     miniChart(route);paintedAt=time
    }

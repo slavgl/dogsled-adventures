@@ -4,7 +4,7 @@
 <meta name="theme-color" content="#142134">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Dogsled">
+<meta name="apple-mobile-web-app-title" content="Paws of Hope">
 <style>
 #choices #getApp{color:#ffe0a8;border-color:#ffcf85ab;display:flex;align-items:center;gap:6px;white-space:nowrap}
 #installHelp{padding:22px;border-radius:24px;background:#14253b;color:#fff5de;border:1px solid #ffdc9966;text-align:center;width:min(340px,91vw);line-height:1.6}
@@ -44,7 +44,7 @@
   const dialog=document.createElement('dialog')
   dialog.id='installHelp'
   dialog.setAttribute('aria-labelledby','installTitle')
-  dialog.innerHTML='<img width="72" height="72" src="icon-192.png" alt=""><h2 id="installTitle">Install Dogsled</h2><p></p><form method="dialog"><button>Got it</button></form>'
+  dialog.innerHTML='<img width="72" height="72" src="icon-192.png" alt=""><h2 id="installTitle">Install Paws of Hope</h2><p></p><form method="dialog"><button>Got it</button></form>'
   dialog.querySelector('p').textContent=apple?'Open this page in Safari. Tap Share, choose Add to Home Screen, then tap Add.':'Open this page in Chrome. Tap ⋮, then Add to Home screen and Install. If you’re in another app, choose Open in Chrome first.'
   document.body.append(dialog)
   dialog.addEventListener('keydown',e=>e.stopPropagation())
@@ -67,7 +67,7 @@
  })
 })()
 </script>
-<meta name="release" content="5CBDCC1F6BD212FD"><title>Dogsled Adventures</title>
+<meta name="release" content="E694AA53E6F35C1B"><title>Paws of Hope</title>
 
 
 <style>
@@ -79,7 +79,7 @@ canvas,svg{display:block}svg{fill:none;stroke:currentColor;stroke-linecap:round;
 header,section,footer{position:fixed;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:18px clamp(12px,4vw,44px);text-shadow:0 1px 5px #07132980}
 header{top:0;padding-bottom:42px;background:linear-gradient(#0b1a3699,transparent);gap:12px}
 header>div:first-child{display:flex;gap:11px;align-items:center}
-#stamp{width:42px;color:var(--gold)}small,footer button,footer label{display:block;font:700 10px system-ui;letter-spacing:1.65px;text-transform:uppercase}
+#stamp{width:48px;filter:drop-shadow(0 2px 3px #0b193777);transform:rotate(-7deg)}small,footer button,footer label{display:block;font:700 10px system-ui;letter-spacing:1.65px;text-transform:uppercase}
 small{color:var(--gold)}
 h1{font:italic bold clamp(21px,4vw,32px)/1 Georgia,serif;margin:5px 0 0;white-space:nowrap}
 #readout{text-align:right;font-variant-numeric:tabular-nums;margin-left:auto}
@@ -104,8 +104,8 @@ button:active,button.on{background:#ffcf8f;color:var(--ink);transform:translateY
 #cue{position:absolute;bottom:calc(100% - 45px);left:50%;transform:translateX(-50%);background:#172539de;padding:7px 15px;white-space:nowrap;border-radius:20px;border:1px solid var(--line);font-size:12px}
 #cue:empty{display:none}
 .running h1{font-size:20px}.running #stamp{width:34px}
-@media(max-width:460px){.running #stamp{display:none}small{font-size:9px;letter-spacing:1.25px}header{gap:9px}#stamp{width:34px}header>div:first-child{gap:6px}}
-@media(max-width:360px){#stamp{display:none}footer,header{padding-left:7px;padding-right:7px}.running h1{font-size:17px}footer button{width:15vw}}
+@media(max-width:460px){.running #stamp{display:none}small{font-size:9px;letter-spacing:1.25px}header{gap:9px}#stamp{width:39px}header>div:first-child{gap:6px}}
+@media(max-width:360px){#stamp{width:30px}header small{letter-spacing:.75px}footer,header{padding-left:7px;padding-right:7px}.running h1{font-size:17px}footer button{width:15vw}}
 @media(max-height:510px){header,footer,section{padding:8px 3%}section{gap:8px;padding-top:25px}h1{font-size:21px}#go{font-size:17px;padding:9px 22px}#hint{max-width:90vw}#cue{bottom:93%}#dial{width:64px}}
 #home,#camera{display:grid;place-items:center;position:fixed;right:4%;top:82px;border-radius:50%;width:43px;height:43px;z-index:3}
 #home{top:132px;background:#173246df}header,footer,section{pointer-events:none}button{pointer-events:auto}canvas{cursor:grab}canvas:active{cursor:grabbing}#camera[aria-pressed=true]{background:#ac462a;color:#fff5de}
@@ -195,8 +195,8 @@ section:has(#routes:not([hidden])){gap:10px}
 @media(max-width:400px){#daylight button{padding:9px 10px;gap:4px}}
 </style>
 <header><div>
-<svg id="stamp" viewBox="0 0 48 48" stroke-width="1.5"><circle cx="24" cy="24" r="22"/><circle cx="24" cy="24" r="19" stroke-dasharray="1 3"/><path d="M9 30l9-14 5 7 5-11 11 18H9m9-14 1 9-4-4m13-9 2 10-5-3M14 34h20m-14 4h8"/></svg>
-<div><small>Echo Lake · Winter post</small><h1>Dogsled Adventures</h1></div></div>
+<img id="stamp" src="paw.png" alt="">
+<div><small>Echo Lake · Winter post</small><h1>Paws of Hope</h1></div></div>
 <div id="readout"><small>Distance</small><div id="bar" hidden><i id="fill"></i></div><button id="mapToggle" disabled aria-controls="valleyMap" aria-expanded="false" aria-label="Toggle terrain map"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-width="1.7"><path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17M15 5v17"/></svg><span id="meters">0 m</span></button></div>
 <button id="pause" hidden aria-label="Pause"><svg width="18" height="18" viewBox="0 0 18 18" stroke-width="3"><path d="M5 3v12m8-12v12"/></svg></button></header>
 <button hidden id="camera" title="See the team" aria-label="Switch between team and sled views" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><ellipse cx="4" cy="10" rx="2" ry="3" transform="rotate(-25 4 10)"/><ellipse cx="9" cy="6" rx="2.1" ry="3.4"/><ellipse cx="15" cy="6" rx="2.1" ry="3.4"/><ellipse cx="20" cy="10" rx="2" ry="3" transform="rotate(25 20 10)"/><path d="M12 10c-2 0-8 6-7 9s5 1 7 1 6 2 7-1-5-9-7-9Z"/></svg></button>
@@ -227,7 +227,7 @@ section:has(#routes:not([hidden])){gap:10px}
 window.onerror=function(message){document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
 document.getElementById('go').textContent='Loading trail…'
 </script>
-<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=57EABC6F16"></script><script src="run.js?v=D79B5CFE5B"></script><script src="journey.js?v=013CD26B3A"></script><script src="encounters.js?v=0CD6FE800B"></script><script src="post.js?v=EC91331CB5"></script></html>
+<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=3F6D8F3AF4"></script><script src="run.js?v=58DE967BB1"></script><script src="journey.js?v=013CD26B3A"></script><script src="encounters.js?v=E4CB343EB9"></script><script src="post.js?v=DCC3C62B0A"></script></html>
 
 
 

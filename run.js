@@ -1981,6 +1981,7 @@ function follow(back){
 // Test the surface ahead of the leaders, including the full team width.
 function cliffAt(X,D){
  const flow=drainage(X,D)
+ if(blockedBank(X,D,flow))return true
  if(flow&&flow.gorge>.26&&flow.edge>.65&&flow.edge<10&&wayDistance(X,D)>12&&yardDistance(X,D)>42)return true
  const dx=surfaceHeight(X+.86,D)-surfaceHeight(X-.86,D)
  const dz=surfaceHeight(X,D+.86)-surfaceHeight(X,D-.86)
@@ -2126,7 +2127,7 @@ function frame(now){
  if(freeRoam&&v>1&&(!steer||v>3)){
   // Slow before a wall but leave steering to the player.
   const flow=drainage(leader.x,leader.d)
-  if(flow&&flow.gorge>.05&&abs(flow.edge)<25){
+  if((flow&&flow.gorge>.05&&abs(flow.edge)<25)||abs(lakeMargin(leader.x,leader.d,flow)-1)<.72){
    for(let m=1;m<23;m+=1.5){
     if(cliffAt(leader.x+m*sin(heading),leader.d+m*cos(heading))){
      target=Math.min(target,Math.sqrt(11*m));break
