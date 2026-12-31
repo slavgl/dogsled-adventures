@@ -3303,7 +3303,9 @@ function frame(now){
  const leadDistance=4.9+.65*movingView
  const aimYaw=viewYaw+.21*anticipation
  const aimX=x+leadDistance*sin(aimYaw)+.27*pan*cos(camA),aimD=s+leadDistance*cos(aimYaw)-.27*pan*sin(camA)
- const eyeLevel=cameraGround(eyeD,eyeX)+3.31+.22*movingView
+ // Maintain the line of sight over the hood to the centre of the bow lamp
+ // as the landscape camera sits farther back and speed pulls the rig out.
+ const eyeLevel=cameraGround(eyeD,eyeX)+4.48+.53*(chase-5.37)-.09*movingView
  const horizon=cameraGround(aimD,aimX)+(camera.aspect<.85?.62:.34)
  if(!chaseRig||reduceMotion||abs(chaseRig.eye-eyeLevel)>2.8)chaseRig={eye:eyeLevel,look:horizon,pan:0,speed:v,surge:0,roll:0,heave:0}
  // Filter vertical vibration relative to the sled. Do not lag its
