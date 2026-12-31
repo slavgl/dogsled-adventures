@@ -256,22 +256,69 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
   part(room,cream,q*1.05,1.81,-2.82,.117,1.9,.2)
   part(room,cedar,0,1.81+q*.84,-2.78,2.4,.136,.36)
   part(room,0x733220,q*1.22,1.85,-2.66,.32,2.01,.154,pack)
-  for(let i=0;i<6;i++)part(room,i%2?0x873a27:0x702712,q*(1.06+i*.061),1.85,-2.56,.064,2.01,.078)
+  for(let i=0;i<8;i++){
+   const cloth=part(room,i%2?0x873a27:0x702712,q*(1.03+i*.054),1.85,-2.56+.038*cos(i*3),.066,2.01,.078,pack)
+   cloth.rotation.z=.015*sin(i*4)
+  }
+  for(const y of [.949,1.002,2.73])part(room,0xf2c17d,q*1.226,y,-2.478,.462,.022,.028)
+  part(room,brass,q*1.556,2.895,-2.5,.124,.124,.124,ball)
+ }
+ // Rime gathers along the pane edges, leaving the middle clear.
+ const frost=texture(256,(c,n)=>{
+  for(let i=0;i<3400;i++){
+   const x=terrainRandom(i,1,59)*n,y=terrainRandom(i,2,34)*n
+   const edge=Math.min(x,n-x,y,(n-y)*.66)
+   if(edge>18+6*cos(.2*x)+5*sin(.34*y))continue
+   const l=(1-edge/34)*terrainRandom(i,5,81)*7
+   c.strokeStyle='#dbedf56a';c.beginPath()
+   c.moveTo(x-l,y+l);c.lineTo(x,y);c.lineTo(x+l*.49,y+.66*l);c.stroke()
+  }
+ })
+ const glass=new T.MeshBasicMaterial({map:frost,transparent:true,opacity:.68,depthWrite:false})
+ for(const q of [-1,1])for(const v of [-1,1]){
+  const m=new T.Mesh(new T.PlaneGeometry(1.04,v<0?.91:.706),glass)
+  m.position.set(.529*q,v<0?1.46:2.29,-2.847);room.add(m)
  }
  part(room,cream,0,1.81,-2.8,.047,1.73,.052)
  part(room,cream,0,1.92,-2.8,2.12,.056,.052)
  for(let i=0;i<5;i++)part(room,wood,-2.8+i*1.4,3.34,0,.18,.28,6.69)
  // Stove, stovepipe, kettle, split logs and hearth.
- part(room,iron,-1.95,.66,-1.68,1.06,1.18,.91,pack)
+ part(room,0x342f31,-1.95,.115,-1.57,1.54,.074,1.65)
+ const castIron=new T.MeshLambertMaterial({color:0x26222a})
+ part(room,iron,-1.95,.66,-1.68,1.06,1.18,.91,pack).material=castIron
+ for(const y of [.21,1.22])part(room,iron,-1.95,y,-1.68,1.107,.071,.964,pack).material=castIron
+ for(let i=0;i<5;i++)part(room,iron,-2.01,1.36+.422*i,-1.91,.293,.047,.293,pole).material=castIron
+ part(room,iron,-1.95,.287,-1.183,.49,.118,.085,pack)
+ part(room,brass,-1.95,.29,-1.121,.182,.033,.053)
+ part(room,brass,-1.52,.76,-1.087,.217,.053,.059)
  part(room,iron,-2.01,2.16,-1.91,.252,2.42,.252,pole)
  part(room,brass,-1.95,.676,-1.208,.85,.696,.043,pack)
  part(room,iron,-1.95,.676,-1.167,.795,.627,.048,pack)
- const hot=new T.MeshBasicMaterial({color:0xff8b35})
- part(room,cream,-1.95,.68,-1.13,.69,.46,.05,pack).material=hot
- for(let j=0;j<6;j++)part(room,iron,-2.25+.12*j,.68,-1.08,.028,.498,.04)
+ const fireGlass=new T.ShaderMaterial({
+  uniforms:{clock:weatherTime},
+  vertexShader:'varying vec2 p;void main(){p=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:`
+   uniform float clock;varying vec2 p;
+   void main(){
+    float y=p.y,t=clock*3.8;
+    float x=p.x+.051*sin(8.*y-t)+.024*sin(14.*y-1.6*t);
+    float flame=.47+.22*sin(x*17.+sin(t))+.16*cos(x*36.-t)+.09*sin(x*47.+2.*t);
+    float heat=1.-smoothstep(flame-.26,flame+.15,y);
+    vec3 glow=mix(vec3(.19,.014,.002),vec3(1.,.18,.017),heat);
+    glow+=vec3(1.,.66,.19)*heat*(1.-smoothstep(.09,.52,y));
+    gl_FragColor=vec4(glow*(.64+.36*sin(3.142*p.x)),1.);
+    #include <colorspace_fragment>
+   }`
+ })
+ const pane=new T.Mesh(new T.PlaneGeometry(.69,.467),fireGlass)
+ pane.position.set(-1.95,.68,-1.11);room.add(pane)
+ for(let j=0;j<4;j++)part(room,iron,-2.19+.16*j,.68,-1.08,.021,.492,.042)
+ halo(room,-1.95,.68,-1.02,1.45,0xff6525)
  for(let j=0;j<13;j++){
-  const m=part(room,0xb57747,-2.81+(j%3)*.211,.19+.193*Math.floor(j/3),-.99,.196,.83,.196,pole)
+  const m=part(room,0x85472b,-2.81+(j%3)*.211,.19+.193*Math.floor(j/3),-.99,.196,.83,.196,pole)
   m.rotation.x=PI*.5
+  const end=part(room,0xd59761,m.position.x,m.position.y,-.573,.164,.016,.164,pole)
+  end.rotation.x=PI*.5
  }
  part(room,0x435557,-1.75,1.41,-1.49,.458,.37,.428,ball)
  part(room,iron,-1.75,1.59,-1.49,.289,.067,.285,pole)
@@ -281,11 +328,37 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
  part(room,cedar,2.19,.338,-.8,1.55,.5,2.95,pack)
  part(room,cream,2.19,.645,-.8,1.56,.23,2.94,pack)
  part(room,cream,2.19,.827,-1.81,1.24,.22,.634,pack)
- part(room,0x9e3828,2.19,.737,-.37,1.62,.214,2.073,pack)
- for(let i=0;i<4;i++)part(room,i%2?0xcc8653:0xffdb9d,2.2,.85,.345+i*.069,1.59,.012,.026)
+ const quilt=new T.PlaneGeometry(2.22,2.46,48,48)
+ const seam=quilt.attributes.position
+ for(let i=0;i<seam.count;i++){
+  const u=seam.getX(i),v=seam.getY(i),ox=Math.max(0,abs(u)-.73),oz=Math.max(0,-v-.92)
+  const fold=.019*sin(12*u+3*v)+.014*cos(18*v+u*6)+.011*sin(29*u+sin(v*7))
+  seam.setXYZ(i,Math.sign(u)*(Math.min(.73,abs(u))+.101*Math.tanh(ox*10)),.81+fold-Math.hypot(ox,oz)*Math.tanh(11*(ox+oz)),-v-oz+.106*Math.tanh(oz*10))
+ }
+ quilt.computeVertexNormals()
+ const blanket=new T.Mesh(quilt,new T.MeshLambertMaterial({map:wool,side:T.DoubleSide}))
+ blanket.position.set(2.19,0,-.26);room.add(blanket)
+ part(room,cream,2.19,.813,-1.44,1.6,.136,.193,pack)
+ for(const q of [-1,1]){
+  const post=2.19+q*.776
+  part(room,wood,post,.68,-2.32,.109,1.22,.11,pole)
+  part(room,brass,post,1.34,-2.32,.151,.151,.151,ball)
+ }
+ for(let i=0;i<4;i++)part(room,cedar,2.19,.85+i*.12,-2.32,1.52,.11,.08)
+ part(room,0x36514d,2.19,.976,-1.93,.92,.41,.284,pack).rotation.x=-.21
+ for(let j=0;j<7;j++)part(room,cream,1.86+.11*j,.99,-1.782,.066,.066,.025).rotation.z=PI*.25
  // Writing desk, radio and letters under the window.
  part(room,cedar,0,.852,-2.157,2.16,.141,1.08,pack)
  for(const q of [-1,1])for(const z of [-2.55,-1.77])part(room,wood,.923*q,.462,z,.114,.82,.13)
+ // Drawers, leather blotter, ink bottle and pen under the radio.
+ for(const side of [-1,1]){
+  part(room,wood,side*.47,.726,-1.84,.912,.146,.18)
+  part(room,brass,side*.47,.725,-1.72,.087,.061,.051,ball)
+ }
+ part(room,0x304342,.194,.923,-2.01,.84,.014,.621)
+ part(room,0x19353f,.225,1.024,-2.39,.133,.164,.132,pack)
+ part(room,brass,.225,1.114,-2.39,.09,.042,.088,pole)
+ part(room,0x462827,.441,1.004,-1.874,.021,.427,.021,pole).rotation.set(1.57,0,.76)
  part(room,0x593021,-.603,1.18,-2.23,.741,.49,.373,pack)
  part(room,0x242321,-.603,1.18,-2.032,.649,.369,.06)
  for(let i=0;i<7;i++)part(room,cedar,-.873+i*.046,1.18,-1.993,.017,.279,.03)
@@ -293,19 +366,181 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
  for(const u of [-.499,-.361])part(room,brass,u,1.119,-1.979,.079,.079,.036,ball)
  for(let j=0;j<4;j++)part(room,cream,.21+.056*j,.935+.013*j,-1.95,.53,.014,.371).rotation.y=j*.16
  lantern(room,.737,1.16,-2.27)
- part(room,paint,0,.094,.18,2.55,.041,2.49)
- for(let i=0;i<15;i++)part(room,i%3?0xd4905c:0x953e25,0,.12,1.32-i*.16,2.51,.011,.067)
+ // Woven wool, oil-darkened floorboards, and framed prints.
+ function print(parent,map,x,y,z,w,h,yaw=0,horizontal=false){
+  map.anisotropy=4
+  const panel=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshLambertMaterial({map}))
+  panel.position.set(x,y,z);panel.rotation.y=yaw
+  if(horizontal)panel.rotation.x=-PI*.5
+  parent.add(panel);return panel
+ }
+ function weave(c,n){
+  for(let i=0;i<n;i+=2){
+   c.fillStyle=i%6?'#140d1e22':'#ffffdd21';c.fillRect(0,i,n,1)
+   c.fillStyle='#fff9d811';c.fillRect(i,0,1,n)
+  }
+ }
+ const carpet=texture(512,(c,n)=>{
+  c.fillStyle='#762822';c.fillRect(0,0,n,n)
+  for(let i=0;i<6;i++){
+   c.lineWidth=[12,5,4,20,6,2][i];c.strokeStyle=['#231e2d','#d29c64','#e6c69b','#214042','#e5ac61','#f6e6bb'][i]
+   const inset=[6,16,23,36,49,56][i];c.strokeRect(inset,inset,n-2*inset,n-2*inset)
+  }
+  for(let x=0;x<5;x++)for(let y=0;y<5;y++){
+   c.save();c.translate(96+80*x,96+80*y);c.rotate(PI/4)
+   for(let j=0;j<4;j++){
+    const r=28-j*7
+    c.fillStyle=[(x+y)%2?'#bd663c':'#e0aa69','#1c353b','#ddad77','#8f3929'][j]
+    c.fillRect(-r,-r,r*2,r*2)
+   }
+   c.restore()
+  }
+  weave(c,n)
+ })
+ print(room,carpet,0,.111,.47,2.49,2.94,0,true)
+ for(let j=0;j<75;j++)for(const q of [-1,1])
+  part(room,j%3?0xd3ab81:0x863c2a,(j-37)*.033,.095,.47+1.51*q,.018,.011,.11+.045*sin(j))
+ const floor=texture(1024,(c,n)=>{
+  for(let i=0;i<26;i++){
+   const x=i*n/26
+   c.fillStyle=['#643e30','#815540','#684132','#734430','#885940'][i*3%5];c.fillRect(x,0,40,n)
+   for(let j=0;j<125;j++){
+    c.strokeStyle=j%3?'#2b130c20':'#ffcb8826';c.lineWidth=.35+(j%5)*.18;c.beginPath()
+    for(let k=0;k<=n;k+=8)c.lineTo(x+1+j*.293+1.23*sin(i*21+j*.08+k*.013)+.57*sin(.047*k+j*.13),k)
+    c.stroke()
+   }
+   c.fillStyle='#211719';c.fillRect(x,0,1.7,n)
+   for(let k=120+90*(i*7%4);k<n;k+=506){
+    c.fillRect(x,k,40,1.3)
+    for(const a of [6,33])for(const b of [-5,6])c.fillRect(x+a,k+b,2,2)
+   }
+  }
+  const g=c.createRadialGradient(512,512,90,512,512,626)
+  g.addColorStop(0,'#200e0800');g.addColorStop(1,'#130806ce');c.fillStyle=g;c.fillRect(0,0,n,n)
+ })
+ print(room,floor,0,.076,0,7.02,6.6,0,true)
+ function shadow(x,z,w,d,y=.082){
+  const m=new T.Mesh(shadowPlane,new T.MeshBasicMaterial({map:soft,color:0x160c0a,transparent:true,opacity:.88,depthWrite:false}))
+  m.position.set(x,y,z);m.scale.set(w,1,d);room.add(m)
+ }
+ shadow(0,-2.2,3.68,2.73);shadow(2.18,-.74,2.9,4.65);shadow(-2.25,-1.53,3.8,3.28)
+ shadow(-.57,-2.2,1.18,.8,.929);shadow(.71,-2.23,.89,.63,.929)
+ // A lake at dusk, painted in layers on the wall above the bed.
+ const dusk=texture(512,(c,n)=>{
+  const g=c.createLinearGradient(0,0,0,n)
+  for(const [f,col] of [[0,'#224569'],[.46,'#e69472'],[.58,'#ffcb82'],[1,'#405682']])g.addColorStop(f,col)
+  c.fillStyle=g;c.fillRect(0,0,n,n);c.fillStyle='#ffefbe';c.beginPath();c.arc(173,205,41,0,PI*2);c.fill()
+  for(let j=0;j<3;j++){
+   c.fillStyle=['#986877','#574964','#23394b'][j]
+   c.beginPath();c.moveTo(0,339)
+   for(let i=0;i<=n;i+=4)c.lineTo(i,191+52*j+38*sin(i*.026+2*j)+31*cos(i*.011-j*5)+11*sin(i*.13+4*j)+6*cos(i*3))
+   c.lineTo(n,339);c.fill()
+  }
+  for(let i=0;i<96;i++){
+   c.fillStyle=i%3?'#ffdf9b77':'#3e445355';c.fillRect(182+94*sin(i*81),342+1.72*i,43*sin(i),2)
+  }
+  for(let i=0;i<34;i++){
+   const x=i%2?387+125*sin(i*61):42+55*sin(i*67),h=175+121*cos(i*7)
+   c.fillStyle='#132937'
+   for(let j=0;j<10;j++){
+    const y=513-h+j*h*.096,w=h*(.034+j*.008)
+    c.beginPath();c.moveTo(x,y);c.lineTo(x+w,y+h*.22);c.lineTo(x-w,y+h*.22);c.fill()
+   }
+  }
+  weave(c,n)
+ })
+ function framePrint(parent,map,x,y,z,w,h){
+  part(parent,0x382119,x,y,z,w+.23,h+.23,.079)
+  part(parent,brass,x,y,z+.043,w+.15,h+.15,.023)
+  part(parent,0xe4cb9e,x,y,z+.059,w+.12,h+.12,.021)
+  print(parent,map,x,y,z+.074,w,h)
+ }
+ const right=group(inside,3.32,0,0),left=group(inside,-3.32,0,0)
+ right.rotation.y=-PI/2;left.rotation.y=PI/2
+ framePrint(right,dusk,-.92,2.05,0,1.42,1.08)
+ const chart=texture(512,(c,n)=>{
+  c.fillStyle='#edd8a7';c.fillRect(0,0,n,n)
+  const at=t=>[192+t.X*.182,455-t.D*.19]
+  c.strokeStyle='#88664340';c.lineWidth=1
+  for(let j=0;j<n;j+=32){c.strokeRect(j,0,n,n);c.strokeRect(0,j,n,n)}
+  for(let i=0;i<29;i++){
+   c.fillStyle='#789d99';c.beginPath();c.ellipse(23+(i*131)%469,62+(i*73)%420,5+i%11,10+i%21,i,0,PI*2);c.fill()
+  }
+  c.setLineDash([6,5]);c.strokeStyle='#9d4330';c.lineWidth=3
+  for(const way of winterWays){
+   c.beginPath();c.moveTo(...at(settlements[way.i]));c.lineTo(...at(settlements[way.j]));c.stroke()
+  }
+  c.fillStyle='#462826';c.font='bold 34px Georgia';c.fillText('LONG LAKE',261,49);c.font='bold 21px Georgia'
+  for(const t of settlements){const [x,y]=at(t);c.beginPath();c.arc(x,y,7,0,PI*2);c.fill();c.fillText(t.name,x>300?x-103:x-21,y-13)}
+  weave(c,n)
+ })
+ framePrint(left,chart,.07,2.07,0,1.41,1.28)
+ // Bench with a wrapped parcel, boots and a pair of ash skis.
+ part(left,cedar,0,.55,.31,1.87,.108,.54)
+ for(const u of [-.79,.79])part(left,wood,u,.31,.31,.13,.5,.49)
+ part(left,0xc18c4a,.4,.79,.33,.63,.39,.45,pack)
+ for(const q of [-1,1])part(left,cream,.4+q*.155,.79,.33,.021,.405,.465)
+ for(const u of [-.55,-.28]){
+  part(left,0x36231d,u,.228,.63,.24,.21,.41,pack)
+  part(left,0x513327,u,.348,.51,.245,.48,.239,pack)
+  part(left,cream,u,.551,.51,.254,.098,.26,pole)
+ }
+ for(const u of [-1.35,-1.11]){
+  part(left,0xb07b43,u,1.22,.29,.187,2.41,.09,pack).rotation.x=-.149
+  part(left,0x792a21,u,2.25,.181,.191,.12,.086)
+  part(left,iron,u,.91,.42,.15,.26,.13)
+ }
+ join(left);join(right)
+ // A bedside chest with a stack of clothbound books and a candle.
+ const chest=group(inside,2.43,0,1.25)
+ part(chest,wood,0,.415,0,1.22,.669,.716)
+ for(const q of [-1,1]){
+  part(chest,cedar,0,.41+.158*q,.373,1.13,.273,.042)
+  part(chest,brass,0,.41+.158*q,.429,.083,.078,.059,ball)
+ }
+ part(chest,cedar,0,.788,0,1.314,.093,.796)
+ for(let j=0;j<3;j++){
+  const volume=group(chest,-.228,.877+j*.088,.032)
+  volume.rotation.y=-.45+j*.24
+  part(volume,cream,0,0,0,.396,.066,.33)
+  const cover=[paint,0x9e6929,0x702e24][j]
+  for(const q of [-1,1])part(volume,cover,0,q*.037,0,.42,.014,.353)
+  part(volume,cover,-.199,0,0,.029,.076,.351)
+  join(volume)
+ }
+ part(chest,brass,.296,.87,.01,.263,.061,.259,pole)
+ part(chest,cream,.296,1.038,.01,.118,.327,.119,pole)
+ part(chest,cream,.296,1.248,.01,.041,.103,.041,ball).material=bulb
+ halo(chest,.296,1.25,.01,.61)
+ join(chest);shadow(2.45,1.25,1.98,1.54)
+ const candle=new T.PointLight(0xffa654,1.25,2.66,1.55)
+ candle.position.set(2.55,1.36,1.35);inside.add(candle)
  // Linen pennants, stamped envelopes and a shelf of the courier’s journals.
  for(const q of [-1,1]){
   part(room,wood,q*1.89,2.02,-2.65,.774,.071,.34)
   for(let i=0;i<6;i++)part(room,[paint,0x713129,0x9f6736,0x314a65][i%4],q*(1.64+i*.089),2.18,-2.61,.082,.3+.09*cos(i),.194)
  }
- for(let i=0;i<9;i++)part(room,0xa63427,.013*i+.139,1.006,-1.923,.088,.014,.078,ball)
+ part(room,0xa63427,.318,.989,-1.928,.087,.029,.081,ball)
  for(const q of [-1,1]){
   part(room,cedar,q*.89,1.002,-2.298,.21,.166,.202,pole)
   for(let i=0;i<7;i++)part(room,paint,q*.89+i*.009-.03,1.14,-2.298,.014,.275,.013).rotation.z=.36*sin(i*3)
  }
- const wreath=group(room,0,2.931,-2.682)
+ // Spruce cuttings and small beeswax lights across the curtain rail.
+ const swag=group(inside,0,2.937,-2.51)
+ part(swag,brass,0,-.042,0,3.09,.047,.046,pole).rotation.z=PI/2
+ for(let j=0;j<=60;j++){
+  const x=(j-30)*.05,y=-.185*sin(PI*abs(x)/1.5)
+  for(const side of [-1,1]){
+   const tip=part(swag,[0x1f392c,0x365439,0x26472f][(j+side+3)%3],x,y+.048*side,.074,.047,.204+.025*sin(j),.073,ball)
+   tip.rotation.z=side*.97+.184*sin(j*57)
+  }
+  if(j%5===0){
+   part(swag,cream,x,y-.067,.138,.045,.063,.045,ball).material=bulb
+   halo(inside,x,2.87+y,-2.344,.281)
+  }
+ }
+ join(swag)
+ const wreath=group(room,0,2.931,-2.271)
  for(let j=0;j<24;j++){
   const a=j*PI/12
   part(wreath,j%2?0x264738:0x315f48,.274*sin(a),.274*cos(a),0,.127,.172,.12,ball).rotation.z=-a+.46
@@ -327,7 +562,8 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
   for(const mesh of posts)mesh.visible=near
   if(!near)return
   embers.intensity=4+1.4*sin(t*7)+.53*cos(t*21)
-  hot.color.setRGB(1,.205+.074*cos(t*6),.033)
+  candle.intensity=1.32+.1*sin(t*7.3)
+  deskLight.intensity=3.9+.17*sin(t*5.3)+.09*cos(t*11)
   stove.intensity=8.5+1.2*sin(t*4.61)+.69*cos(t*11)
   flames.forEach((m,i)=>{m.scale.y=.46+.21*sin(7*t+i)+.16*cos(9*t+4*i);m.position.y=.16+.5*m.scale.y;m.rotation.z=.16*sin(t*6+i)})
   lights.forEach((m,j)=>m.material.opacity=(.33+.44*polar.value+.04*cos(t*3+j)))
@@ -352,6 +588,9 @@ function makeHome(post){
  #hearth #homeWeather{text-align:left;padding:7px 12px;font-size:12px;line-height:1.5}
  #hearth #homeExit{border-radius:50%;width:43px;height:43px;padding:0;font-size:22px}
  #hearth #homeNav{position:absolute;bottom:max(16px,env(safe-area-inset-bottom));width:min(94vw,510px);left:50%;transform:translateX(-50%);display:flex;gap:7px;flex-wrap:wrap;justify-content:center}
+ #homeNav .roster{display:grid;grid-template-columns:repeat(3,1fr);width:100%;gap:5px}
+ #hearth .roster button{padding:6px;min-height:38px}
+ @media(min-width:610px){#homeNav .roster{grid-template-columns:repeat(6,1fr)}}
  #homeNav button{flex:1 1 auto;white-space:nowrap}
  #homeNav .caption{width:100%;text-align:center;text-shadow:0 2px 5px #000;font-size:15px;margin-bottom:5px}
  #homePanel{position:absolute;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(92vw,420px);max-height:77svh;overflow:auto;pointer-events:auto;touch-action:pan-y;padding:19px;border:1px solid #ffe6b766;border-radius:21px;background:linear-gradient(145deg,#203849fa,#102136fa);box-shadow:0 14px 42px #07152966}
@@ -399,6 +638,7 @@ function makeHome(post){
   equipment.push(d.tug)
  }
  let place='yard',selected=0,action='',started=0,skip=null,saveIn=0,weatherKey='',current=forecast(winter.minutes)
+ let look=0,tilt=0,drag=null
  let cameraInit=false,roadPanel=false,locked=false,viewTime=0
  const live=()=>mode==='home'||post.active()
  const atHome=()=>mode==='home'
@@ -434,7 +674,7 @@ function makeHome(post){
   if(skip)return
   if(!panel.hidden){hidePanel();return}
   if(place==='yard')post.title()
-  else showPlace('yard')
+  else showPlace(place==='dog'?'kennel':'yard')
  }
  function forecastSheet(){
   let body='<p>'+date()+' · '+fmt(winter.minutes)+' · '+current.label+'</p>'
@@ -491,12 +731,15 @@ function makeHome(post){
  }
  function showPlace(type){
   // Cut between composed scenes so the lens never passes through walls.
-  if(place!==type||type==='kennel'){
+  drag=null
+  if(type==='cabin')look=tilt=0
+  const zoom=['yard','kennel','dog'].includes(place)&&['yard','kennel','dog'].includes(type)
+  if(place!==type&&!zoom){
    cameraInit=false
    if(!reduceMotion)viewport.animate([{opacity:.36},{opacity:1}],{duration:320,easing:'ease-out'})
   }
   place=type;viewTime=0;action='';hidePanel();nav.replaceChildren();pins.replaceChildren()
-  $('#homeName').textContent=({yard:'Home',kennel:'The kennel',cabin:'The cabin',shop:'Workshop'})[place]
+  $('#homeName').textContent=({yard:'Home',kennel:'The kennel',dog:teamNames[selected],cabin:'The cabin',shop:'Workshop'})[place]
   if(type==='yard'){
    weatherKey=''
    const spots=[['Cabin',3.1,5.85,-6.7,()=>showPlace('cabin')],['Kennel',-5.78,2.13,-.18,()=>showPlace('kennel')],['Workshop',7.4,3.76,2.58,()=>showPlace('shop')],['Mailbox',2.36,.08,3.62,mailbox]]
@@ -509,14 +752,20 @@ function makeHome(post){
    button(nav,'Rest',sleepMenu)
    button(nav,'Free roam',()=>post.startFree())
   }else if(type==='kennel'){
+   caption('Tap a dog to get closer')
+   const roster=document.createElement('div');roster.className='roster';nav.append(roster)
+   teamNames.forEach((name,i)=>button(roster,name,()=>visitDog(i)))
+   button(nav,'Yard',back)
+  }else if(type==='dog'){
    caption(teamNames[selected]+' · '+(selected+1)+' / 6')
    button(nav,'‹',()=>cycle(-1)).ariaLabel='Previous dog'
    button(nav,'Pet',()=>interact('pet'),true)
    button(nav,'Play',()=>interact('play'))
    button(nav,'Treat',()=>interact('treat'))
    button(nav,'›',()=>cycle(1)).ariaLabel='Next dog'
-   button(nav,'Yard',back)
+   button(nav,'All dogs',back)
   }else if(type==='cabin'){
+   caption('Drag to look around')
    button(nav,'Sleep',sleepMenu,true);button(nav,'Radio',forecastSheet)
    button(nav,'Desk',mailbox);button(nav,'Yard',back)
   }else{
@@ -534,12 +783,34 @@ function makeHome(post){
  }
  // Project scene targets onto the canvas. The labelled buttons are always
  // available too, including when two props overlap on a narrow phone.
+ function visitDog(i){selected=i;showPlace('dog')}
+ viewport.addEventListener('pointerdown',e=>{
+  if(!atHome()||place!=='cabin'||!panel.hidden||skip||drag||e.button!==0)return
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,look,tilt,moved:false}
+  viewport.setPointerCapture(e.pointerId)
+ })
+ viewport.addEventListener('pointermove',e=>{
+  if(drag?.id!==e.pointerId)return
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+  if(Math.hypot(dx,dy)<5&&!drag.moved)return
+  drag.moved=true
+  look=clamp(drag.look-dx*2.1/innerWidth,-.91,.91)
+  tilt=clamp(drag.tilt+dy*1.5/innerHeight,-.44,.31)
+ })
+ for(const event of ['pointercancel','lostpointercapture'])viewport.addEventListener(event,e=>{
+  if(drag?.id===e.pointerId)drag=null
+ })
  viewport.addEventListener('pointerup',e=>{
+  if(drag){
+   if(drag.id!==e.pointerId)return
+   const moved=drag.moved;drag=null
+   if(moved)return
+  }
   if(!atHome()||!panel.hidden||skip||!cameraInit)return
   let nearest=1,hit
   function target(x,y,z,rx,ry,fn){
    const p=new T.Vector3(x,y,z).add(yard.root.position).project(camera)
-   if(Math.abs(p.z)>1)return
+   if(Math.abs(p.z)>1||Math.abs(p.x)>1.14||Math.abs(p.y)>1.14)return
    const px=(p.x+1)*innerWidth/2,py=(1-p.y)*innerHeight/2
    const d=Math.hypot((px-e.clientX)/Math.max(23,rx*innerHeight),(py-e.clientY)/Math.max(23,ry*innerHeight))
    if(d<nearest){nearest=d;hit=fn}
@@ -550,19 +821,25 @@ function makeHome(post){
    target(2.36,.95,2.04,.043,.05,mailbox)
    target(-2.17,.38,1.8,.04,.04,sleepMenu)
    target(0,.55,0,.04,.06,mailbox)
-   yard.beds.forEach(({x,z},i)=>target(x,.54,z,.058,.036,()=>{selected=i;showPlace('kennel')}))
+   yard.beds.forEach(({x,z},i)=>target(x,.54,z,.058,.036,()=>showPlace('kennel')))
   }else if(place==='cabin'){
    target(-1.12,1.2,-2,.059,.07,forecastSheet)
    target(.05,1,-2,.068,.083,mailbox)
    target(1.8,.65,-1,.16,.13,sleepMenu)
+   target(1.8,.72,.48,.14,.13,sleepMenu)
    target(-2.35,.86,-1.38,.111,.124,sleepMenu)
   }else if(place==='kennel'){
+   yard.beds.forEach(({x,z,yaw},i)=>{
+    for(const [offset,height] of [[0,.45],[.4,.73],[-1.74,.84]])
+     target(x-offset*sin(yaw),height,z-offset*cos(yaw),.06,.065,()=>visitDog(i))
+   })
+  }else if(place==='dog'){
    const {x,z}=yard.beds[selected]
    target(x,.77,z,.28,.31,()=>interact('pet'))
   }else target(7.9,1.32,1.8,.26,.26,()=>nav.querySelector('button').click())
   hit?.()
  })
- function cycle(step){selected=(selected+step+6)%6;showPlace('kennel')}
+ function cycle(step){visitDog((selected+step+6)%6)}
  $('#homeWeather').onclick=()=>{if(!skip)forecastSheet()}
  $('#homeExit').onclick=()=>{if(!skip)post.title()}
  clock.onclick=()=>{
@@ -591,7 +868,7 @@ function makeHome(post){
  }
  function greet(dog,i){
   const t=weatherTime.value-started
-  if(i!==selected||place!=='kennel')return
+  if(i!==selected||place!=='dog')return
   const {head,tail,body}=dog
   head.rotation.y*=.24
   if(!action||t>2.5){
@@ -624,12 +901,20 @@ function makeHome(post){
   const narrow=camera.aspect<.95
   let angle=narrow?64:51
   if(place==='kennel'){
+   if(narrow){
+    eye.set(-2.52,7.18,11.6);aim.set(-6.72,-.23,1.44);angle=clamp(2*Math.atan(.393/camera.aspect)*180/PI,68,97)
+   }else{
+    eye.set(3.62,4.62,3.22);aim.set(-5.47,.48,1.09);angle=clamp(2*Math.atan(.718/camera.aspect)*180/PI,49,83)
+   }
+  }else if(place==='dog'){
    const {x,z,yaw}=yard.beds[selected]
    const r=narrow?2.32:2.61
    eye.set(x-r*sin(yaw+.33),.91,z-r*cos(yaw+.33))
    aim.set(x+.129,.664,z+.09);angle=narrow?54:40
   }else if(place==='cabin'){
-   eye.set(-.4,1.72,narrow?3.48:2.86);aim.set(-.4,1.38,-2.6);angle=narrow?91:56
+   eye.set(-.4,1.52,2.27)
+   aim.set(-.4+5*sin(look),1.18+5*Math.tan(tilt),2.27-5*cos(look))
+   angle=narrow?79:Math.max(48,Math.min(67,97/camera.aspect))
   }else if(place==='shop'){
    eye.set(narrow?-.15:1.7,1.98,5.61);aim.set(7.65,1.39,1.83);angle=narrow?68:46
   }else{
@@ -637,7 +922,7 @@ function makeHome(post){
    eye.set(-.85+(reduceMotion?0:.36*sin(weatherTime.value*.12)),7.1+(distance-13)*.29,distance)
    aim.set(0,1.45,-1.32)
   }
-  const k=!cameraInit||reduceMotion?1:1-Math.exp(-dt*6.7)
+  const k=!cameraInit||reduceMotion?1:1-Math.exp(-dt*(place==='cabin'?14:5.9))
   eye.add(yard.root.position);aim.add(yard.root.position)
   if(!cameraInit){camera.position.copy(eye);focus.copy(aim)}
   homeEye.lerp(eye,k);if(!cameraInit)homeEye.copy(eye)

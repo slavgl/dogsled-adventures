@@ -448,7 +448,8 @@ varying vec3 skyDir;
   vec2 sphere=vec2(b*cos(a*.35),a);
   vec3 col=mix(vec3(.051,.091,.165),vec3(.003,.007,.031),smoothstep(.018,.4,a));
   col+=vec3(.47,.65,1.)*(stars(sphere,53.)+.32*stars(sphere,101.))*smoothstep(.026,.235,a);
-  float t=weatherTime*.34;
+  // Let the sheet drift more slowly than its local changes in brightness.
+  float t=weatherTime*.068;
 
   float distanceMoon=length(ray-moonAxis);
   for(int j=0;j<3;j++){
@@ -460,7 +461,7 @@ varying vec3 skyDir;
    float waves=texture2D(grain,vec2(x*.043+t*.004,.34+.14*k+t*.002)).r;
    float beam=texture2D(grain,vec2(x*.34+t*.006,.17*k+t*.002)).g;
    float y=a-arc-.024*(waves-.5);
-   float pulse=.5+.5*sin(6.*b-2.13*t+k*3.+1.3*pleat);
+   float pulse=.5+.5*sin(6.*b-3.15*t+k*3.+1.3*pleat);
    float base=smoothstep(-.013,.018,y)*exp(-max(0.,y)*(9.+k*1.7));
    float glow=exp(-abs(y)*16.);
    float fold=.24+.57*waves+.41*beam;
@@ -2200,12 +2201,16 @@ packedMaterial.onBeforeCompile=shader=>{
    float pad=1.-smoothstep(.024,width+.043,length(printUV*vec2(1.,.68)));
    outgoingLight*=1.+remnant*(.097*lip-.255*groove-.165*pad);
   }
-  if(abs(localSnow.x)<8.5 && localSnow.z<1. && localSnow.z> -9.){
+  if(abs(localSnow.x)<8.5 && localSnow.z<7. && localSnow.z> -9.){
    float contactShade=0.;
    for(int d=0;d<6;d++){
     vec4 baseDog=pawCenters[d];
     vec2 gap=ground.xz-baseDog.xy;
     if(dot(gap,gap)>1.6)continue;
+    if(dot(yard,yard)<170.){
+     vec2 body=vec2(dot(gap,baseDog.zw),dot(gap,vec2(-baseDog.w,baseDog.z)))*vec2(2.05,1.24);
+     contactShade=max(contactShade,.29*exp(-dot(body,body)));
+    }
     for(int k=0;k<4;k++){
      vec4 paw=pawPads[4*d+k];
      vec2 delta=ground.xz-paw.xy;
