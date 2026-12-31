@@ -1750,14 +1750,81 @@ function makeMusher(){
   }
   lens.computeVertexNormals()
   const glass=new T.Mesh(lens,new T.MeshPhongMaterial({color:layer?0x97401b:0x18212c,side:T.DoubleSide,shininess:57,specular:layer?0xffe4a4:0x2b3644}))
+  if(layer)glass.material.onBeforeCompile=shader=>{
+   shader.uniforms.nightLens=polar
+   shader.fragmentShader='uniform float nightLens;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+    vec3 ray=reflect(-normalize(vViewPosition),normal)*mat3(viewMatrix);
+    float sky=smoothstep(.02,.21,ray.y+.045*sin(ray.x*37.)+.018*cos(ray.x*51.));
+    vec3 mirror=mix(vec3(.17,.086,.052),vec3(.95,.49,.16),sky);
+    outgoingLight=outgoingLight*.52+mirror*mix(vec3(.65),vec3(.15,.22,.39),nightLens);
+    #include <opaque_fragment>
+   `)
+  }
   hood.add(glass)
  }
  seam(hood,0xffce73,.003,[-.122,.119,-.203],[-.062,.125,-.242],[0,.126,-.254],[.062,.126,-.242],[.122,.118,-.203])
- for(let j=0;j<245;j++){
-  const a=2*PI*j/245
-  const tuft=part(hood,[0x987152,0xc7996f,0xaf885e,0xe2be89][j%4],.163*sin(a),.066+.158*cos(a),-.125+.016*sin(j*2.67),.012+.008*cos(j*7)**2,.062+.034*cos(j*11),.046,cone)
-  tuft.rotation.x=.68*sin(j*3.7)
-  tuft.rotation.z=a+.34*cos(3*j)
+ // The fur ruff wraps back around the temples. Taper the individual
+ // guard hairs away from the padded rim so the edge stays soft in profile.
+ const tuftPos=[],tuftRGB=[],tuftIndices=[]
+ const tawny=new T.Color(0x95705b),pale=new T.Color(0xffe7bd)
+ const rim=(a,r)=>[.171*sin(a)*r,.061+.179*cos(a)*r,-.157+.031*sin(a)**2]
+ for(let j=0;j<56;j++){
+  const a=2*PI*j/56
+  const collar=puff(hood,j%3?0xa17c60:0x997658,...rim(a,1),.058,.061,.086)
+  collar.rotation.z=-a
+ }
+ for(let j=0;j<1900;j++){
+  const a=j*2.39996,b=a+.39*sin(j*11),length=.021+.013*cos(47*j)+.006*sin(17*a)
+  const [X,Y,Z]=rim(a,.91+.21*(.5+.5*sin(47.6*j)))
+  const start=tuftPos.length/3,w=.0019+.00083*cos(7*j)
+  const z=Z+.031*sin(j*14)
+  tuftPos.push(X-w*cos(a),Y+w*sin(a),z,X+w*cos(a),Y-w*sin(a),z,
+    X+length*sin(b),Y+length*cos(b)-.009,z-.019-.014*cos(j*.76))
+  const tint=tawny.clone().lerp(pale,.38+.26*sin(129*j)+.13*cos(a))
+  for(const shade of [.53,.71,1.18])tuftRGB.push(tint.r*shade,tint.g*shade,tint.b*shade)
+  tuftIndices.push(start,start+1,start+2)
+ }
+ const fringeGeo=new T.BufferGeometry()
+ fringeGeo.setAttribute('position',new T.Float32BufferAttribute(tuftPos,3))
+ fringeGeo.setAttribute('color',new T.Float32BufferAttribute(tuftRGB,3))
+ fringeGeo.setIndex(tuftIndices);fringeGeo.computeVertexNormals()
+ hood.add(new T.Mesh(fringeGeo,hairMaterial))
+ // Folded hood yoke and storm belt with a small leather utility pouch.
+ for(const sign of [-1,1]){
+  seam(hood,0x732c21,.006,[0,-.008,.218],[sign*.096,.007,.185],[sign*.171,.035,.102],[sign*.18,.075,.021])
+  seam(coat,0x7c271d,.004,[sign*.038,.143,.18],[sign*.125,.148,.157],[sign*.216,.185,.076])
+  for(let j=0;j<11;j++){
+   const a=sign*(.15+j*.093)
+   part(coat,0xe1a269,.247*sin(a),.113,.007+.182*cos(a),.011,.003,.005).rotation.y=a
+  }
+ }
+ cloth(coat,[[.071,.246,.182,.006,0x36272a],[.079,.248,.184,.006,0x754738],
+  [.121,.245,.181,.006,0x543327],[.129,.245,.183,.006,0x8c5c41]])
+ part(coat,0x604135,0,.103,-.18,.106,.059,.018,pack)
+ for(const sign of [-1,1]){
+  part(coat,brass,sign*.05,.103,-.192,.008,.059,.009,pack)
+  part(coat,brass,0,.103+sign*.026,-.192,.106,.008,.009,pack)
+ }
+ const pouch=group(coat,.154,.084,.16)
+ pouch.rotation.y=.57
+ part(pouch,hide,0,0,0,.131,.125,.062,pack)
+ part(pouch,0x985937,0,.031,.033,.133,.059,.018,pack)
+ puff(pouch,brass,0,.014,.044,.019,.019,.008)
+ batchParts(pouch)
+ // A short woven scarf tail trails from the collar on the windward side.
+ const scarfGeo=new T.PlaneGeometry(1,1,4,13)
+ const scarf=new T.Mesh(scarfGeo,new T.MeshLambertMaterial({map:wool,side:T.DoubleSide,color:0xffdcaa}))
+ coat.add(scarf)
+ function drape(t,speed,turn){
+  const pos=scarfGeo.attributes.position
+  const flow=T.MathUtils.smoothstep(speed,0,13)
+  for(let j=0;j<14;j++)for(let k=0;k<5;k++){
+   const u=j/13,w=(k-2)*.019
+   const wave=sin(7*t-u*6)+.38*cos(11*t-9*u)
+   pos.setXYZ(j*5+k,-.123+w+u*u*(.025*gust.value+.09*turn+.022*wave),
+    .476-u*(.271-.091*flow)+u*w*.39*wave,.156+.071*sin(u*PI*.78)+u*u*(.021+.26*flow)+.012*u*wave+.007*cos(k*2))
+  }
+  pos.needsUpdate=true;scarfGeo.computeVertexNormals()
  }
  for(const side of [-1,1]){
   const joint=(color,width)=>{
@@ -1779,9 +1846,13 @@ function makeMusher(){
   puff(bootRoot,boot,0,.147,.015,.162,.238,.187)
   part(bootRoot,0x684730,0,.137,.009,.179,.037,.211,pack)
   puff(bootRoot,0x28292d,0,.182,.009,.207,.138,.237)
+  for(let j=0;j<5;j++)part(bootRoot,0x10161d,0,.009,j*.061-.17,.163,.022,.028,pack)
+  seam(bootRoot,0xa98860,.006,[-.057,.151,.089],[0,.158,.109],[.057,.151,.089])
+  part(bootRoot,0x78422a,0,.173,.114,.036,.075,.014,pack)
   const grip=new T.Vector3(.257*side,.953,.529)
   puff(rider,0x382820,grip.x,grip.y,grip.z,.159,.162,.176)
   puff(rider,0x946840,grip.x-.05*side,.992,.491,.088,.079,.119)
+  seam(rider,0xb68353,.004,[grip.x-.057,.998,.562],[grip.x,1.017,.586],[grip.x+.057,.998,.562])
   const upper=joint(red,.196),lower=joint(red,.173),thigh=joint(pants,.221),shin=joint(0x233143,.183)
   const elbow=puff(rider,rust,0,0,0,.154,.15,.15)
   const knee=puff(rider,pants,0,0,0,.174,.18,.188)
@@ -1816,7 +1887,19 @@ function makeMusher(){
   })
   batchParts(bootRoot)
  }
- const badgeMesh=new T.Mesh(new T.PlaneGeometry(.085,.088),new T.MeshLambertMaterial({map:badge}))
+ const postalPatch=texture(192,(ctx,n)=>{
+  ctx.fillStyle='#192f3b';ctx.beginPath();ctx.arc(96,96,92,0,2*PI);ctx.fill()
+  ctx.strokeStyle='#edbc72';ctx.lineWidth=7;ctx.stroke()
+  ctx.lineWidth=3;ctx.setLineDash([5,4]);ctx.beginPath();ctx.arc(96,96,79,0,2*PI);ctx.stroke()
+  ctx.fillStyle='#ffefd4'
+  for(const [x,y,rot] of [[47,82,-.45],[77,58,-.23],[114,58,.23],[145,82,.45]]){
+   ctx.beginPath();ctx.ellipse(x,y,11,16,rot,0,2*PI);ctx.fill()
+  }
+  ctx.beginPath();ctx.moveTo(57,126);ctx.bezierCurveTo(57,112,80,86,96,86)
+  ctx.bezierCurveTo(114,86,136,113,136,126);ctx.bezierCurveTo(136,153,112,133,96,133)
+  ctx.bezierCurveTo(78,133,57,153,57,126);ctx.fill()
+ })
+ const badgeMesh=new T.Mesh(new T.PlaneGeometry(.119,.119),new T.MeshLambertMaterial({map:postalPatch,alphaTest:.42}))
  badgeMesh.position.set(0,.305,.204);coat.add(badgeMesh)
 
  part(rider,0x242831,0,.096,1.375,.57,.052,.227,pack)
@@ -1915,7 +1998,9 @@ function makeMusher(){
   previous=v
   load+=(accel*.16-load)*followRate(6)
   const turn=clamp(.35*steer+.6*arc,-1,1)
+  const glance=dogs.reduce((a,d)=>a+(d.turnTo||0)*(d.attention||0),0)/6
   look+=(steer-look)*followRate(6)
+  drape(reduceMotion?0:time,v,weight)
   weight+=(turn*smooth(abs(turn),.025,.13)-weight)*followRate(4.9)
   hips+=(weight-hips)*followRate(5.2)
   // Balance about the boots. Fast runner movement passes under the
@@ -1941,7 +2026,7 @@ function makeMusher(){
   coat.rotation.set(-.14-.19*brace+.084*braking-.106*load-.11*loadLeg+.005*jolt,
     -.18*weight-.033+.094*reach-.13*drive,-.22*weight-balance+.055*loadLeg,'YXZ')
   coat.quaternion.premultiply(upright)
-  hood.rotation.set(.12+.16*brace+.12*load,-.34*look+.046*sin(time*.91),.14*weight)
+  hood.rotation.set(.12+.16*brace+.12*load,-.34*look+.44*glance+.046*sin(time*.91),.14*weight)
   for(const update of limbs)update(hips,ankle,kickPose)
  }
  pose.cancel=()=>{launchStep=null}
@@ -2416,13 +2501,56 @@ function backTeam(dt){
  dx=(base.x-x)/dt;x=base.x;s=base.d
 }
 function angleGap(a,b){return Math.atan2(sin(a-b),cos(a-b))}
-// Short-range steering by the lead pair. Score reachable arcs using
-// team width, then ease back to the player's bearing after the pass.
-
+function steeringLimit(speed){
+ const curvature=.204+.302*(1-T.MathUtils.smoothstep(speed,1.8,4.8))
+ return Math.min(1.21,speed*curvature)
+}
+// Preview the actual curving path under a held command, including the
+// time needed to unwind an existing turn. Keep as much input as fits.
+function guardedTurn(front,input){
+ const speed=Math.max(v,1.5),limit=steeringLimit(speed)
+ const distance=Math.min(14,Math.max(3.15,speed*.97),1.5*speed/limit)
+ const obstacles=[]
+ for(const group of [trunks,encounterBounds])for(const obj of group){
+  const dx=obj.X-front.x,dd=obj.D-front.d
+  const r=obj.r+(group===encounterBounds?.54:.22)
+  if(abs(dx)>distance+r||abs(dd)>distance+r)continue
+  obstacles.push({dx,dd,r})
+ }
+ const count=Math.ceil(distance/.36),step=distance/count,h=step/speed
+ const ease=1-Math.exp(-11*h)
+ let best=0,choice=input
+ for(const share of [1,.8,.6,.4,.2,0,-.25,-.5,-.75,-1]){
+  let a=heading,omega=turnRate,X=0,D=0
+  const demand=input*share*limit
+  for(let i=1;i<=count;i++){
+   const before=omega
+   omega+=(demand-omega)*ease
+   a+=(before+omega)*.5*h
+   const px=X,pd=D
+   X+=step*sin(a);D+=step*cos(a)
+   let blocked=false
+   for(const o of obstacles){
+    const gap=(X-o.dx)**2+(D-o.dd)**2
+    if(gap<o.r*o.r&&gap<(px-o.dx)**2+(pd-o.dd)**2){blocked=true;break}
+   }
+   if(blocked||((i%3===1||i===count)&&cliffAt(front.x+X,front.d+D)))break
+   if(i===count)return input*share
+   if(i>best){best=i;choice=input*share}
+  }
+ }
+ return choice
+}
+// With no command, find a temporary detour and resume the original bearing.
 function scoutGap(front,input){
  avoidTurn=0
- if(reversingHeld||retreat>0||v<.08||input){
+ if(reversingHeld||retreat>0||v<.08){
   bypass=null
+  return
+ }
+ if(input){
+  bypass=null
+  avoidTurn=guardedTurn(front,input)-input
   return
  }
  const bearing=bypass?.bearing??heading
@@ -2480,10 +2608,10 @@ function advance(dt,steer){
   if(v<.015){dx=turnRate=0;return}
   // At a walk, the lead pair can round a tight bend. Each following
   // pair and the sled arrive at that same bend in turn.
-  const curvature=.204+.302*(1-T.MathUtils.smoothstep(v,1.8,4.8))
-  const demand=(steer||avoidTurn)*Math.min(1.21,v*curvature)
+  const limit=steeringLimit(v)
+  const demand=clamp(steer+avoidTurn,-1,1)*limit
   turnRate+=(demand-turnRate)*(1-Math.exp(-dt*(steer?11:16)))
-  const yaw=clamp(turnRate,-v*curvature,v*curvature)*dt
+  const yaw=clamp(turnRate,-limit,limit)*dt
   heading+=yaw
   lean+=(yaw/dt-lean)*Math.min(1,dt*7)
   const step=dt*v,X=front.x+sin(heading)*step,D=front.d+cos(heading)*step
@@ -2643,7 +2771,9 @@ function frame(now){
   target=Math.min(target,Math.sqrt(room*10))
   if(room<.035)target=0
  }
- if(freeRoam)scoutGap(leader,steer||nudgeLeft>0)
+ const nudging=!keys.ArrowLeft&&!keys.ArrowRight&&nudgeLeft>0
+ let planned=steer||(nudging?nudge:0)
+ if(freeRoam)scoutGap(leader,planned)
  if(freeRoam&&v>1&&(!steer||v>3)){
   // Slow before a wall but leave steering to the player.
   const flow=drainage(leader.x,leader.d)
@@ -2703,7 +2833,11 @@ function frame(now){
  }
  for(let t=dt;t>0;t-=.016){
   const step=Math.min(.016,t)
-  const direction=steer||((!keys.ArrowLeft&&!keys.ArrowRight&&nudgeLeft>0)?nudge:0)
+  const direction=steer||(nudging&&nudgeLeft>0?nudge:0)
+  if(freeRoam&&direction!==planned){
+   scoutGap(trail.at(-1),direction)
+   planned=direction
+  }
   advance(step,direction)
   nudgeLeft=Math.max(0,nudgeLeft-step)
  }
