@@ -1855,6 +1855,7 @@ function setMode(m){
  if(document.body.classList.contains('welcome')){centerView();Object.assign(smooth,orbit)}
  document.body.classList.remove('welcome','exploring')
  document.body.classList.toggle('running',m==='running')
+ document.body.classList.toggle('paused',m==='paused')
  for(let b of document.querySelectorAll('[data-k]'))b.classList.remove('on')
  nudge=nudgeLeft=brakeTap=0
  $('#postmarks').hidden=freeRoam||m!=='done'
@@ -1862,7 +1863,7 @@ function setMode(m){
  mode=m;keys={};pause.hidden=$('footer').hidden=m!=='running'
  $('section').hidden=m==='running'
  hint.innerHTML='Hold Haw or Gee to steer · Brake to stop<br>Tap the distance to open the map'
- go.textContent='Resume →'
+ go.textContent='Resume'
  if(master)master.gain.setTargetAtTime(0,audio.currentTime,.05)
  muteButton.hidden=m==='running'
  $('#restart').hidden=m!=='paused'
@@ -1930,11 +1931,11 @@ driverBtn.onclick=()=>{
 }
 const cameraButton=$('#camera')
 cameraButton.hidden=!renderer.isWebGLRenderer
-const home=$('#home'),viewport=renderer.domElement,pointers=new Map()
+const viewport=renderer.domElement,pointers=new Map()
 const orbit={yaw:0,pitch:0,zoom:1},smooth={...orbit}
 function updateCameraButtons(){
  driverBtn.setAttribute("aria-pressed",String(driverView))
- home.hidden=!driverView&&!teamView&&abs(orbit.yaw)<.001&&abs(orbit.pitch)<.001&&abs(orbit.zoom-1)<.001
+
  cameraButton.setAttribute('aria-pressed',String(teamView))
  cameraButton.title=teamView?'Return to sled':'See the team'
 }
@@ -1944,7 +1945,7 @@ function centerView(){
  smooth.yaw=Math.atan2(sin(smooth.yaw),cos(smooth.yaw))
  updateCameraButtons()
 }
-home.onclick=centerView
+
 function zoomBy(factor){
  if(mode==='ready')return
  orbit.zoom=clamp(orbit.zoom*factor,.046,2.65)
@@ -1981,7 +1982,7 @@ if(renderer.isWebGLRenderer){
   if(mode==='ready')return
   if(e.code==='Equal'||e.code==='NumpadAdd')zoomBy(1.13)
   if(e.code==='Minus'||e.code==='NumpadSubtract')zoomBy(1/1.13)
-  if(e.code==='KeyR'||e.code==='Digit0')home.onclick()
+  if(e.code==='KeyR'||e.code==='Digit0')centerView()
  })
 }
 cameraButton.onclick=()=>{
@@ -2854,7 +2855,7 @@ function frame(now){
  }
  if(autoPan&&framing){orbit.yaw+=cameraDt*.24;updateCameraButtons()}
  let sightTarget
- const freeLook=teamView||!home.hidden||abs(smooth.yaw)>.002||abs(smooth.pitch)>.002
+ const freeLook=teamView||driverView||abs(smooth.zoom-1)>.0001||abs(smooth.yaw)>.002||abs(smooth.pitch)>.002
  const welcomeView=mode==='ready'&&!teamView&&!driverView&&!framing
  if(renderer.isWebGLRenderer){
   const ease=1-Math.exp(-cameraDt*17)

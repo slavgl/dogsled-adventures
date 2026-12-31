@@ -1390,6 +1390,17 @@ const winterPost=(()=>{
  const choices=$('#choices')
  choices.insertAdjacentHTML('afterbegin','<button id="newStory">New Game</button><button id="settings">Settings</button>')
  $('#settings').onclick=()=>settings.showModal()
+ let resumeAfterSettings=false
+ $('#runSettings').onclick=()=>{
+  if(mode!=='running'||dialog)return
+  resumeAfterSettings=true
+  setMode('paused')
+  settings.showModal()
+ }
+ settings.addEventListener('close',()=>{
+  if(resumeAfterSettings&&!document.hidden&&mode==='paused'&&!dialog)go.onclick()
+  resumeAfterSettings=false
+ })
  try{
   const prefs=JSON.parse(localStorage.getItem('dogsled.preferences'))
   if(prefs?.sound===true&&muted)muteButton.click()
