@@ -4,7 +4,7 @@
 <meta name="theme-color" content="#142134">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Paws of Hope">
+<meta name="apple-mobile-web-app-title" content="Paws &amp; Embers">
 <style>
 #choices #getApp{color:#ffe0a8;border-color:#ffcf85ab;display:flex;align-items:center;gap:6px;white-space:nowrap}
 #installHelp{padding:22px;border-radius:24px;background:#14253b;color:#fff5de;border:1px solid #ffdc9966;text-align:center;width:min(340px,91vw);line-height:1.6}
@@ -44,7 +44,7 @@
   const dialog=document.createElement('dialog')
   dialog.id='installHelp'
   dialog.setAttribute('aria-labelledby','installTitle')
-  dialog.innerHTML='<img width="72" height="72" src="icon-192.png?paw=E1B42A7709" alt=""><h2 id="installTitle">Install Paws of Hope</h2><p></p><form method="dialog"><button>Got it</button></form>'
+  dialog.innerHTML='<img width="72" height="72" src="icon-192.png?paw=E1B42A7709" alt=""><h2 id="installTitle">Install Paws &amp; Embers</h2><p></p><form method="dialog"><button>Got it</button></form>'
   dialog.querySelector('p').textContent=apple?'Open this page in Safari. Tap Share, choose Add to Home Screen, then tap Add.':'Open this page in Chrome. Tap ⋮, then Add to Home screen and Install. If you’re in another app, choose Open in Chrome first.'
   document.body.append(dialog)
   dialog.addEventListener('keydown',e=>e.stopPropagation())
@@ -67,7 +67,7 @@
  })
 })()
 </script>
-<meta name="release" content="C3E7A1C7BA0D5417"><title>Paws of Hope</title>
+<meta name="release" content="DAAC00D4D6DC76D5"><title>Paws &amp; Embers</title>
 
 
 <style>
@@ -93,6 +93,7 @@ section{flex-direction:column;gap:16px;text-align:center}
 footer{gap:6px;justify-content:space-between}
 .cluster{display:flex;gap:5px}
 footer button{width:clamp(54px,16vw,76px);height:clamp(62px,10vh,80px);border-radius:22px;display:flex;flex-direction:column;justify-content:center;gap:5px;align-items:center}
+[data-k=ArrowDown].reverse{letter-spacing:.6px;font-size:clamp(9px,2.5vw,11px)}
 footer svg{width:28px;height:28px;stroke-width:1.75}
 footer button:last-child{color:#ffeac9}
 [data-k=ArrowUp]{background:#a53e26f2;border-color:#ffcd95}
@@ -212,9 +213,9 @@ body:not(.welcome) header::before{
 }
 body:not(.welcome) header>div:first-child{gap:clamp(7px,2vw,12px);filter:drop-shadow(0 2px 3px #06172c80)}
 body:not(.welcome) #stamp{width:clamp(30px,9.5vw,47px);display:block;filter:none}
-body:not(.welcome) h1{margin:0;font-size:clamp(18px,5.75vw,31px);letter-spacing:-.035em;text-shadow:0 1px 2px #06182b80}
+body:not(.welcome) h1{margin:0;font-size:clamp(16px,5.25vw,31px);letter-spacing:-.035em;text-shadow:0 1px 2px #06182b80}
 @media(max-height:510px){body:not(.welcome) #stamp{width:31px}body:not(.welcome) h1{font-size:21px}}
-.welcome h1{font-size:min(13vw,9svh,86px);letter-spacing:-.045em;text-shadow:0 3px 2px #1e243c80,0 5px 22px #11213f}
+.welcome h1{font-size:min(12vw,9svh,86px);letter-spacing:-.045em;text-shadow:0 3px 2px #1e243c80,0 5px 22px #11213f}
 .welcome :is(#readout,#hint,#roam),.welcome>button{display:none!important}
 .welcome section{display:flex;flex-direction:column;justify-content:center;gap:10px;padding:9svh 12px max(6svh,env(safe-area-inset-bottom));background:linear-gradient(transparent,#11233ec4 53%,#091931f2)}
 .welcome #choices{flex-direction:column;gap:10px}
@@ -264,9 +265,9 @@ body.starting{background:var(--ink)}
 <div id="loadingWorld" role="status">Loading the snow world<span>.</span><span>.</span><span>.</span></div>
 <header><div>
 <img id="stamp" src="paw.png" alt="">
-<div><h1>Paws of Hope</h1></div></div>
+<div><h1>Paws &amp; Embers</h1></div></div>
 <div id="readout"><small>Distance</small><div id="bar" hidden><i id="fill"></i></div><button id="mapToggle" disabled aria-controls="valleyMap" aria-expanded="false" aria-label="Toggle terrain map"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-width="1.7"><path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17M15 5v17"/></svg><span id="meters">0 m</span></button></div>
-<button id="pause" hidden aria-label="Pause"><svg width="18" height="18" viewBox="0 0 18 18" stroke-width="3"><path d="M5 3v12m8-12v12"/></svg></button></header>
+<button id="pause" hidden aria-label="Save and return to main menu"><svg width="18" height="18" viewBox="0 0 18 18" stroke-width="2.2"><path d="M3 3l12 12M15 3L3 15"/></svg></button></header>
 <button hidden id="camera" title="See the team" aria-label="Switch between team and sled views" aria-pressed="false"><svg width="24" height="24" viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><ellipse cx="4" cy="10" rx="2" ry="3" transform="rotate(-25 4 10)"/><ellipse cx="9" cy="6" rx="2.1" ry="3.4"/><ellipse cx="15" cy="6" rx="2.1" ry="3.4"/><ellipse cx="20" cy="10" rx="2" ry="3" transform="rotate(25 20 10)"/><path d="M12 10c-2 0-8 6-7 9s5 1 7 1 6 2 7-1-5-9-7-9Z"/></svg></button>
 <button id="runSettings" aria-label="Settings" aria-haspopup="dialog" title="Settings"><svg width="23" height="23" viewBox="0 0 24 24" stroke-width="1.65"><path stroke-linejoin="round" d="M22.52 10.67 L22.52 13.33 L20.09 13.61 L18.86 16.58 L20.38 18.50 L18.50 20.38 L16.58 18.86 L13.61 20.09 L13.33 22.52 L10.67 22.52 L10.39 20.09 L7.42 18.86 L5.50 20.38 L3.62 18.50 L5.14 16.58 L3.91 13.61 L1.48 13.33 L1.48 10.67 L3.91 10.39 L5.14 7.42 L3.62 5.50 L5.50 3.62 L7.42 5.14 L10.39 3.91 L10.67 1.48 L13.33 1.48 L13.61 3.91 L16.58 5.14 L18.50 3.62 L20.38 5.50 L18.86 7.42 L20.09 10.39Z"/><circle cx="12" cy="12" r="3.4"/></svg></button>
 <footer hidden>
@@ -276,7 +277,7 @@ body.starting{background:var(--ink)}
 </div>
 <div id="dial"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="36" stroke="#ffffff39" stroke-dasharray="170 227"/><circle id="needle" cx="40" cy="40" r="36" stroke="#ffca80" stroke-dasharray="0 227"/></svg><span id="pace">0</span><label>km/h</label></div>
 <div class="cluster">
-<button data-k="ArrowDown" aria-label="Brake to stop"><svg viewBox="0 0 28 28"><path d="M14 3v15m-7-7 7 7 7-7M5 24h18"/></svg>Brake</button>
+<button data-k="ArrowDown" aria-label="Brake to stop"><svg viewBox="0 0 28 28"><path d="M14 3v15m-7-7 7 7 7-7M5 24h18"/></svg><span>Brake</span></button>
 <button data-k="ArrowUp" aria-label="Hike, start or speed up"><svg viewBox="0 0 28 28"><path d="M5 14l9-9 9 9M5 23l9-9 9 9"/></svg>Hike</button>
 </div><div id="cue"></div>
 </footer>
@@ -294,7 +295,7 @@ body.starting{background:var(--ink)}
 window.onerror=function(message){document.body.classList.remove('starting');document.body.classList.add('failed');document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
 document.getElementById('go').textContent='Loading trail…'
 </script>
-<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=12940C5188"></script><script src="run.js?v=56F9542CD9"></script><script src="journey.js?v=53CBC77475"></script><script src="encounters.js?v=82C8069230"></script><script src="post.js?v=E084CFD491"></script></html>
+<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=B04F943C22"></script><script src="run.js?v=0A4FFF7BFD"></script><script src="journey.js?v=233F8F0616"></script><script src="encounters.js?v=82C8069230"></script><script src="post.js?v=D0B961839C"></script></html>
 
 
 

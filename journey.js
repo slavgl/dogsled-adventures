@@ -675,12 +675,13 @@ function animateFox(now,event){
  }
 }
 // Brass storm lantern lashed to the front bow.
-const brassLantern=group(sled,-.39,.478,-1.03)
+const brassLantern=group(sled,0,.51,-1.585)
 const flameLight=new T.SpotLight(0xffb35a,0,3.65,1.36,.72,1.5)
 flameLight.position.set(0,.158,0)
-flameLight.target.position.set(-.64,-.23,-.75)
+flameLight.target.position.set(0,-.38,-1.12)
 brassLantern.add(flameLight,flameLight.target)
 const roundBase=new T.CylinderGeometry(.5,.5,1,16)
+part(brassLantern,brass,0,-.008,0,.143,.039,.14,roundBase)
 part(brassLantern,hide,0,.031,0,.169,.068,.164,roundBase)
 part(brassLantern,brass,0,.072,0,.18,.023,.18,roundBase)
 part(brassLantern,brass,0,.224,0,.18,.029,.18,roundBase)
@@ -699,7 +700,7 @@ function flicker(now){
  const f=.94+.036*sin(now*8.2)+.024*sin(now*13.1)
  flameLight.intensity=(.094+.89*polar.value+.69*storm.value)*f
  flare.material.opacity=(.33+.53*polar.value+.42*storm.value)*f
- brassLantern.rotation.z=.075*lean+.023*sin(phase)*Math.min(1,v*.25)
+ brassLantern.rotation.z=.037*lean+.012*sin(phase)*Math.min(1,v*.25)
  brassLantern.rotation.x=.04*sin(s*2.83)*Math.min(1,v*.15)+.12*gradeAt(s)
  flameLight.getWorldPosition(lanternWorld.value)
  sledSpace.value.copy(sled.matrixWorld).invert()
@@ -712,7 +713,7 @@ neck.add(moosePuff)
 // stay in world space as the camera turns; distant trees disappear first.
 const blowingMist=(()=>{
  const mat=new T.ShaderMaterial({
-  uniforms:{storm,outbreak,windShift,weatherTime,flight,grain:{value:weatherNoise},lanternWorld,sledSpace,lampLocal},
+  uniforms:{iceDatum:{value:iceLevel},storm,outbreak,windShift,weatherTime,flight,grain:{value:weatherNoise},lanternWorld,sledSpace,lampLocal},
   transparent:true,depthWrite:false,
   vertexShader:`
    varying vec3 sampleAt;varying float layer;
@@ -723,7 +724,7 @@ const blowingMist=(()=>{
     gl_Position=projectionMatrix*vec4(ray*layer,1.);
    }`,
   fragmentShader:lanternShadeGLSL+`
-   uniform float storm,outbreak,windShift,weatherTime,flight;
+   uniform float iceDatum,storm,outbreak,windShift,weatherTime,flight;
    uniform vec3 lanternWorld;uniform sampler2D grain;
    varying vec3 sampleAt;varying float layer;
    void main(){
@@ -736,7 +737,9 @@ const blowingMist=(()=>{
     float tau=(.035+.125*outbreak)*(.32+plume*1.35)*(.39+layer*.053);
     vec3 lamp=lanternWorld-sampleAt;
     vec3 light=vec3(.794,.839,.875)+vec3(.37,.146,-.076)*exp(-dot(lamp,lamp)*.48)*(dot(lamp,lamp)<13.?lampReach((sledSpace*vec4(sampleAt,1.)).xyz):0.);
-    gl_FragColor=vec4(light,(1.-exp(-tau))*storm*(1.-.92*flight));
+    // Feather each mist slice before it intersects the lake.
+    float aboveIce=smoothstep(.0,1.67,sampleAt.y-iceDatum);
+    gl_FragColor=vec4(light,aboveIce*(1.-exp(-tau))*storm*(1.-.92*flight));
    }`
  })
  const mesh=new T.InstancedMesh(new T.PlaneGeometry(2,2),mat,3)
@@ -1538,7 +1541,7 @@ function makeValley(){
    if(!last||Math.hypot(x-last[0],s-last[1])>1.5)journal.push([x,s])
    if(journal.length>6000)journal.splice(0,1000)
    if(!panel.hidden)drawMap()
-   $('#cue').textContent=retreat>0?'Hold Brake to back up farther':time-treeStop<2?'Hold Haw or Gee to walk around':time<expires&&feedback?feedback:stopped?'Hike to go · Haw or Gee to turn':''
+   $('#cue').textContent=reversingHeld?(reverseSpeed?'Retreating · Release to stop':'Blocked behind'):retreat>0?'Backing up · Hold Haw or Gee':time-treeStop<2?'Hold Haw or Gee to walk around':time<expires&&feedback?feedback:stopped?'Hike to go · Haw or Gee to turn':''
   }
   routeLabel.textContent='Distance'
   $('#meters').textContent=mileage>=1000?(mileage/1000).toFixed(2)+' km':Math.floor(mileage)+' m'

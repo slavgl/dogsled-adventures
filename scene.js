@@ -1,7 +1,7 @@
 const routeParams=new URLSearchParams(location.hash.includes('route=')?location.hash.slice(1):location.search)
 // Both the postal route and free exploration use the open valley.
 const routeID='roam',freeRoam=true,ridgeRun=false,lakeRun=false
-const routeTitle='Paws of Hope'
+const routeTitle='Paws & Embers'
 const skyClock={value:0}
 const T=THREE,scene=new T.Scene(),camera=new T.PerspectiveCamera(57,1,.06,3500)
 let renderer
@@ -129,9 +129,10 @@ const lanternShadeGLSL=`
   // shadow extends across the snow.
   float below=max(.001,lampLocal.y-local.y);
   vec2 onRail=lampLocal.xz+ray.xz*((lampLocal.y-.46)/below);
-  float rail=(1.-smoothstep(.013,.058,abs(onRail.x+.395)))*(1.-smoothstep(.96,1.07,abs(onRail.y+.26)));
+  float rail=(1.-smoothstep(.013,.058,abs(abs(onRail.x)-.395)))*(1.-smoothstep(.96,1.07,abs(onRail.y+.26)));
   blocked=max(blocked,rail*smoothstep(.13,.2,below));
   blocked=max(blocked,shadowBox(invRay,vec3(-.449,.006,-1.12),vec3(-.341,.091,1.68)));
+  blocked=max(blocked,shadowBox(invRay,vec3(.341,.006,-1.12),vec3(.449,.091,1.68)));
   float footwell=(1.-smoothstep(.359,.456,abs(local.x)))*(1.-smoothstep(.97,1.12,abs(local.z+.205)));
   return (1.-blocked)*(1.-footwell*(1.-smoothstep(.16,.25,local.y)));
  }
@@ -1319,7 +1320,9 @@ function landHeight(X,D,margin,flow=drainage(X,D)){
  // A gently rolling apron of snow-covered shingle between rock and ice.
  if(margin>.864&&margin<1.25){
   const shelf=smooth(margin,.864,.985)*(1-smooth(margin,1.105,1.25))
-  ground+=shelf*(.078+smooth(lane,4,9)*(.38+.47*drift+.22*folds))*smooth(yard,37,52)
+  // The shelf is part of the collision surface, including the crests.
+  const lipDrift=.21*smooth(landNoise(X,D,3.6,1228),.28,.88)
+  ground+=shelf*(.078+smooth(lane,4,9)*(.38+.47*drift+.22*folds+lipDrift))*smooth(yard,37,52)
  }
  // Snow accumulates in broken, wind-aligned ridges. Keep the same
  // elevation field for paws, runners, tree bases and the camera.
@@ -1569,17 +1572,31 @@ const impressions=(()=>{
    press(x+l*cos(a)+f*sin(a),d-l*sin(a)+f*cos(a),.024,.031,a,163-75*churn)
   }
  }
- function runners(x,d,a,scrub=0){
+ // Mark each actual trailing blade tip. During a drift its direction
+ // of travel can differ substantially from the bearing of the sled.
+ function runners(sled,reverse,ice){
   if(!renderer.isWebGLRenderer)return
-  const step=prev?Math.hypot(x-prev.x,d-prev.d):0
-  if(prev&&step<.037)return
-  const count=prev?Math.min(25,Math.ceil(step/.053)):1
-  for(let k=1;k<=count;k++){
-   const u=k/count,b=prev?prev.a+(a-prev.a)*u:a
-   const X=prev?prev.x+(x-prev.x)*u:x,D=prev?prev.d+(d-prev.d)*u:d
-   for(const offset of [-.395,.395])press(X+offset*cos(b),D-offset*sin(b),.047+.126*scrub,.085+.18*scrub,b,133+80*scrub)
+  const end=reverse?-.98:1.62
+  const left=sled.localToWorld(new T.Vector3(-.395,0,end))
+  const right=sled.localToWorld(new T.Vector3(.395,0,end))
+  const now=[left,right]
+  if(!prev||prev.reverse!==reverse)prev={tips:now,reverse}
+  for(let j=0;j<2;j++){
+   const q=now[j],p=prev.tips[j],dx=q.x-p.x,dd=p.z-q.z
+   const step=Math.hypot(dx,dd)
+   if(step<.018)continue
+   prev.tips[j]=q
+   if(step>3)continue
+   const course=Math.atan2(dx,dd)
+   const scrub=Math.min(1,abs(dx*(right.x-left.x)-dd*(right.z-left.z))/(.79*step))
+   const width=.047-.012*ice+scrub*(.058+.026*ice)
+   const count=Math.ceil(step/.047)
+   for(let k=1;k<=count;k++){
+    const u=k/count,X=p.x+dx*u,D=-p.z+dd*u
+    const bite=(1-.38*scrub)*(1-.27*ice)
+    press(X,D,width,.064+.022*scrub,course,143*bite)
+   }
   }
-  prev={x,d,a}
  }
  return {map,distant,historyOrigin,center,prepare,paw,passage,runners,liftRunners(){prev=null},reset,depthAt}
 })()
@@ -2098,7 +2115,11 @@ packedMaterial.onBeforeCompile=shader=>{
    ice*=.94+.06*shade;
    // Broad bands of wind-scoured ice and narrower fingers of frost.
    // Warp the fine cracks so they do not tile across long crossings.
-   vec2 floe=texture2D(crust,p*.00053).rg;
+   // Warp the broad frost field off the world axes and interpolate
+   // smoothly across texels to avoid a square grid on the open ice.
+   vec2 cell=mat2(.84,.543,-.543,.84)*p*.131+.49*texture2D(crust,p*.0013).rg;
+   vec2 f=fract(cell);
+   vec2 floe=texture2D(crust,(floor(cell)+f*f*(3.-2.*f)+.5)/256.).rg;
    vec2 iceUV=p*vec2(.108,.063)+floe*.37;
    float crack=.18*(1.-smoothstep(.095,.294,texture2D(terrainDetail,iceUV).b));
    float powderBand=smoothstep(.58,.84,floe.x+.19*(rippleHeight-.5)+.16*(crest-.5));
@@ -2111,13 +2132,13 @@ packedMaterial.onBeforeCompile=shader=>{
     vec3 reflected=reflect(-eye,ridge);
     // Fractures and trapped bubbles are fixed in the ice. Only the
     // reflection above this layer follows the viewing direction.
-    vec2 slab=(p+.43*floe)/18.;
+    vec2 slab=(p+.73*floe+.055*ripples)/18.;
     vec2 frontIce=texture2D(frozen,slab).rg;
     vec2 deepIce=texture2D(frozen,mat2(.77,.64,-.64,.77)*slab*.59+.31).rg;
     float bubbles=(frontIce.g+.36*deepIce.g)*microRelief;
-    float seams=(frontIce.r+.38*deepIce.r)*(.34+.35*microRelief);
+    float seams=(frontIce.r+.38*deepIce.r)*(.24+.27*microRelief);
     vec3 below=mix(vec3(.014,.083,.145),vec3(.066,.31,.39),floe.g);
-    below+=vec3(.32,.55,.62)*(seams+.65*bubbles)*(1.-powderBand*.81);
+    below+=vec3(.32,.55,.62)*(seams+.46*bubbles)*(1.-powderBand*.81);
     below+=vec3(.25,.31,.36)*crack+vec3(.046,.067,.08)*shade;
     // The reflected sky is broken up by changing facet normals at the surface.
     float align=max(0.,dot(normalize(reflected.xz+.0001),normalize(sunVector.xz)));
@@ -2144,7 +2165,7 @@ packedMaterial.onBeforeCompile=shader=>{
   vec2 fromTeam=abs(worldMetres-printCenter);
   float edge=max(fromTeam.x,fromTeam.y);
   float oldSnow=texture2D(oldTracks,((worldMetres-historyOrigin)*2.+vec2(256.5,512.5))/vec2(512.,1024.)).r;
-  diffuseColor.rgb*=1.-oldSnow*smoothstep(10.,14.,edge)*(1.-smoothstep(35.,77.,edge))*vec3(.34,.26,.17);
+  diffuseColor.rgb*=1.-oldSnow*(1.-.91*openLake)*smoothstep(10.,14.,edge)*(1.-smoothstep(35.,77.,edge))*vec3(.34,.26,.17);
   if(edge<13.8){
    vec2 at=(worldMetres*32.+.5)/1024.;
    // Offset the floor of shallow prints away from the viewer. The
@@ -2155,8 +2176,8 @@ packedMaterial.onBeforeCompile=shader=>{
    vec2 texel=vec2(1./1024.,0.);
    vec2 slope=vec2(texture2D(imprint,at+texel).r-texture2D(imprint,at-texel).r,
                    texture2D(imprint,at+texel.yx).r-texture2D(imprint,at-texel.yx).r);
-   float weight=(1.-smoothstep(10.,13.8,edge))*(1.-.8*ice);
-   diffuseColor.rgb+=vec3(.54,.61,.65)*ice*max(0.,depth-.251)*(1.-smoothstep(10.,13.8,edge));
+   float weight=(1.-smoothstep(10.,13.8,edge))*(1.-.94*ice);
+   diffuseColor.rgb+=vec3(.19,.235,.26)*ice*(.37+.63*pattern.g)*max(0.,depth-.251)*(1.-smoothstep(10.,13.8,edge));
    pressed=(depth-.251)*weight;
    // Compare the lip with the depth on either side toward the key.
    // Thin, backlit rims transmit light, while the far wall cuts sky
@@ -2490,7 +2511,6 @@ corePaint.onBeforeCompile=shader=>{
   diffuseColor.rgb*=.54+.57*grain.x+.46*grain.y;
  `)
 }
-const drift=new T.SphereGeometry(.5,11,6)
 // Each spruce carries drooping, curved fans of needles. Snow builds up
 // down the central stem while individual tips remain dark and ragged.
 const needlesMap=texture(384,(c,n)=>{
@@ -2893,12 +2913,18 @@ function terrainTile(tx,td){
   const y=worldSurface(X,D),az=terrainRandom(tx,td,k+2071)*PI*2
   if(m<1.073){
    const size=.47+.77*terrainRandom(tx,td,k+1228)
-   if(m>.969)plant(drift,bankPaint,X,y-.119,D,2.7*size,.72*size,az)
-   if(m<1.023&&landNoise(X,D,8,71)>.5)plant(reedBed,corePaint,X,y-.071,D,1.32,1.43*size,az)
-   if(m>.945&&terrainRandom(tx,td,k+1845)>.38){
-    plant(shoreStone,corePaint,X,y-.08,D,.46*size,.44*size,az)
-    const px=X+.57*cos(az),pd=D+.57*sin(az)
-    plant(shoreStone,corePaint,px,worldSurface(px,pd)-.043,pd,.28*size,.23*size,az+.74)
+   // Root the tall clumps on the bank, away from entry ramps.
+   // One clearance circle protects the reeds and their shingle.
+   if(m>1.016&&shoreWall(X,D,m,lane,flow)>.46){
+    const reeds=landNoise(X,D,8,71)>.54
+    const stones=terrainRandom(tx,td,k+1845)>.56
+    if(reeds)plant(reedBed,corePaint,X,y-.066,D,.92,.94*size,az)
+    if(stones){
+     plant(shoreStone,corePaint,X,y-.13,D,.43*size,.37*size,az)
+     const px=X+.34*cos(az),pd=D+.34*sin(az)
+     plant(shoreStone,corePaint,px,worldSurface(px,pd)-.077,pd,.245*size,.19*size,az+.74)
+    }
+    if(reeds||stones)trees.push({X,D,r:1.55,rock:true})
    }
   }else if(shoreWall(X,D,m,lane,flow)>.74&&terrainRandom(tx,td,k+887)<.21){
    const r=1.38+1.14*terrainRandom(tx,td,k+3801)
@@ -2977,16 +3003,15 @@ function terrainTile(tx,td){
   const mesh=new T.InstancedMesh(geometry,material,items.length)
   items.forEach((m,i)=>mesh.setMatrixAt(i,m))
   mesh.receiveShadow=material===granitePaint||material===glacierPaint||material===branchPaint||material===corePaint
-  mesh.castShadow=geometry!==drift
+  mesh.castShadow=true
   node.add(mesh)
  }
  scene.add(node)
 }
-const bankPaint=new T.MeshLambertMaterial({color:0xe4eefa})
 // The nearest unload boundary is 168 m from the sled, less the orbit
 // camera offset. Retire whole instances before the boundary in every
 // direction, including the corners and the upper edge of tall cliffs.
-for(const mat of [branchPaint,corePaint,granitePaint,glacierPaint,bankPaint]){
+for(const mat of [branchPaint,corePaint,granitePaint,glacierPaint]){
  const compile=mat.onBeforeCompile,cacheKey=mat.customProgramCacheKey()
  mat.customProgramCacheKey=()=>cacheKey+'-radial'
  mat.transparent=true;mat.forceSinglePass=true
@@ -3006,7 +3031,7 @@ for(const mat of [branchPaint,corePaint,granitePaint,glacierPaint,bankPaint]){
     gl_FragColor.a*=visibility;
    #endif
   `)
-  if(mat!==bankPaint)fadeForeground(shader)
+  fadeForeground(shader)
  }
 }
 let lastChunk='',pendingTiles=[]

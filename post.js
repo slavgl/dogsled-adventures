@@ -896,14 +896,16 @@ const winterPost=(()=>{
   checkpoint=track
   try{localStorage.setItem(key,JSON.stringify({step,west,rounds,track,cleared:track?cleared:0,district:2}))}catch{}
  }
- function saveTrip(){
-  if(!active||dialog||time<3||!trail.length)return
-  lastSave=time
-  const track=Array.from({length:105},(_,i)=>{
+ function captureTrip(){
+  return Array.from({length:105},(_,i)=>{
    const length=(i-30)/10,p=follow((104-i)/10)
    return {x:p.x,d:p.d,a:p.a,length}
   })
-  save(track)
+ }
+ function saveTrip(force=false){
+  if(!active||dialog||(force!==true&&time<3)||!trail.length)return
+  lastSave=time
+  save(captureTrip())
  }
  addEventListener('pagehide',saveTrip)
  document.addEventListener('visibilitychange',()=>{if(document.hidden)saveTrip()})
@@ -1073,7 +1075,7 @@ const winterPost=(()=>{
  function origin(){return step===5?(rounds?after[(rounds-1)%5][0]:0):step?letters()[step-1][0]:0}
  function target(){return towns[job()[0]]}
  function distance(t){return Math.hypot(x-t.X,s-t.D)}
- function atDoor(){return cleared===gates().length&&distance(target())<=19.5&&v<.15&&!retreat}
+ function atDoor(){return cleared===gates().length&&distance(target())<=19.5&&v<.15&&!retreat&&!reversingHeld&&!reverseSpeed}
  const css=document.createElement('style')
  css.textContent=`
  #postHud{position:fixed;z-index:4;top:75px;left:clamp(12px,4vw,44px);width:clamp(80px,22vw,104px);padding:4px 4px 7px;background:#102335cf;border-radius:55px 55px 14px 14px;display:grid;gap:5px;text-align:center;line-height:1.2}
@@ -1243,11 +1245,8 @@ const winterPost=(()=>{
   x=from.X;s=from.D;streamTerrain(x,s)
   for(const f of trail){f.x=x+sin(a)*f.length;f.d=s+cos(a)*f.length;f.a=a}
   heading=viewYaw=a;lean=0;active=true;lastSave=-10
-  if(resume===true&&checkpoint){
-   trail=checkpoint.map(f=>({...f}))
-   x=trail[30].x;s=trail[30].d;heading=trail.at(-1).a;viewYaw=trail[30].a
-   streamTerrain(x,s)
-  }else {cleared=0;save()}
+  if(resume===true&&checkpoint)restoreTrip(checkpoint)
+  else {cleared=0;save()}
   lastRing=-10;paintedAt=-1
   $('#restart').textContent='Back to post'
   roam.textContent='Free roam'
@@ -1260,7 +1259,7 @@ const winterPost=(()=>{
     [['Resume the crossing',()=>launchPost(true)],['Start again from '+towns[origin()].name,launchPost],['Back',close]])
   }
   if(step===5)return show('The winter post',person(0)+'<p>“You can stay for tea. But if you’re heading out, there’s a parcel on the bench.”</p><div class="note">Five lights lit · '+rounds+' extra deliveries</div>',
-    [['Continue the errands',()=>dispatch(true)],['Replay The Fifth Light',()=>show('Start a new story?','<p>This will replace your completed route and errand count on this device.</p>',[['Keep progress',intro],['Start again',()=>{step=rounds=cleared=0;west=true;save();$('#newStory').hidden=true;go.textContent='New Game';hint.textContent='Carry the winter post across Long Lake.';intro()}]])],['Back',close]])
+    [['Continue the errands',()=>dispatch(true)],['Replay The Fifth Light',()=>show('Start a new story?','<p>This will replace your completed route and errand count on this device.</p>',[['Keep progress',intro],['Start again',()=>{freeTrip=null;step=rounds=cleared=0;west=true;save();$('#newStory').hidden=true;go.textContent='New Game';hint.textContent='Carry the winter post across Long Lake.';intro()}]])],['Back',close]])
   if(step)return dispatch(true)
   show('The Fifth Light',person(0)+
    '<p>“My husband used to steer the last ferry home by five lights. One in each village. The ferry’s gone now, and last night I counted just four.”</p>'+
@@ -1381,6 +1380,24 @@ const winterPost=(()=>{
   $('#restart').textContent='Back to cabin'
   roam.textContent=step?'Winter post':'The Fifth Light'
  }
+ let freeTrip=null
+ function restoreTrip(track){
+  trail=track.map(f=>({...f}))
+  x=trail[30].x;s=trail[30].d;heading=trail.at(-1).a;viewYaw=trail[30].a
+  streamTerrain(x,s)
+ }
+ function mainMenu(){
+  if(mode!=='running'||dialog||ceremony)return
+  if(active){saveTrip(true);freeTrip=null}
+  else freeTrip=captureTrip()
+  active=false
+  setMode('ready')
+  resetRun()
+  streamTerrain(x,s)
+  document.body.classList.add('welcome')
+  $('#newStory').hidden=false
+  go.textContent='Resume'
+ }
  function startFree(){
   saveTrip();active=false;plainTitle()
   if(mode!=='ready')mode='done'
@@ -1420,13 +1437,14 @@ const winterPost=(()=>{
  const stored=!!checkpoint||step>0
  function newGame(){
   show('New Game','<p>Starting The Fifth Light again replaces your saved deliveries. Free roam keeps your progress.</p>',
-   [['Restart The Fifth Light',()=>{step=rounds=cleared=0;west=true;save();$('#newStory').hidden=true;go.textContent='New Game';intro()}],['Free roam',()=>{close();startFree()}],['Back',close]])
+   [['Restart The Fifth Light',()=>{freeTrip=null;step=rounds=cleared=0;west=true;save();$('#newStory').hidden=true;go.textContent='New Game';intro()}],['Free roam',()=>{close();startFree()}],['Back',close]])
  }
  $('#newStory').onclick=newGame
  $('#newStory').hidden=!stored
  document.body.classList.add('welcome')
  go.onclick=()=>{
   if(mode!=='ready')return startRun()
+  if(freeTrip){const track=freeTrip;freeTrip=null;startFree();restoreTrip(track);return}
   if(checkpoint)return launchPost(true)
   intro()
  }
@@ -1501,12 +1519,13 @@ const winterPost=(()=>{
    line.textContent=next?formatDist(distance(next)):ready?'Tap here':d<19.5?'Brake':formatDist(d)
    hud.classList.toggle('arrived',ready)
    hud.setAttribute('aria-label',ready?'Deliver to '+to.person:'Open postal chart for '+to.name)
+   if(reversingHeld||retreat>0)return
    if(next&&d<32)$('#cue').textContent='Clear checkpoint '+(cleared+1)+' first'
    else if(d<19.5)$('#cue').textContent=ready?'Tap the delivery above':'Hold Brake to stop'
    else if(d<32&&v>4)$('#cue').textContent='Approaching '+to.name+' · Brake'
    else if(time-treeStop>2&&time<4)$('#cue').textContent='Enter the gold circle · Tap for map'
   }
  }
- return {update,cameraShot,villager}
+ return {update,cameraShot,villager,mainMenu}
 })()
 requestAnimationFrame(frame)

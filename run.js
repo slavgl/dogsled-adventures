@@ -1063,7 +1063,8 @@ const runPose={
  nod:[-.028,-.045,-.042,-.015,.021,.044,.025,-.003]
 }
 function periodic(track,phase){
- const f=(phase%1)*8,i=Math.floor(f),t=f-i
+ // Reverse strides wrap through frame zero in the opposite direction.
+ const f=(phase-Math.floor(phase))*8,i=Math.floor(f),t=f-i
  const a=track[(i+7)%8],b=track[i],c=track[(i+1)%8],d=track[(i+2)%8]
  return b+.5*t*((c-a)+t*((2*a-5*b+4*c-d)+t*(3*(b-c)+d-a)))
 }
@@ -1916,12 +1917,23 @@ function soundFrame(){
  rumble.level.setTargetAtTime(ride?.air?0:v*(braking?.007:.0025)*(1+.2*sin(phase)),t,.075)
  rumble.filter.frequency.setTargetAtTime((deep?445:920)+v*47,t,.08)
 }
+const brakeControl=$('[data-k="ArrowDown"]')
+let reversingHeld=false
+function updateBrake(){
+ const ready=freeRoam&&v===0
+ if(brakeControl.classList.contains('reverse')===ready)return
+ brakeControl.classList.toggle('reverse',ready)
+ brakeControl.querySelector('span').textContent=ready?'Retreat':'Brake'
+ brakeControl.querySelector('path').setAttribute('d',ready?'M7 5l7 7 7-7M7 15l7 7 7-7':'M14 3v15m-7-7 7 7 7-7M5 24h18')
+ brakeControl.setAttribute('aria-label',ready?'Hold to retreat':'Brake to stop')
+}
 function setMode(m){
  if(document.body.classList.contains('welcome')){centerView();Object.assign(smooth,orbit)}
  document.body.classList.remove('welcome','exploring')
  document.body.classList.toggle('running',m==='running')
  document.body.classList.toggle('paused',m==='paused')
  for(let b of document.querySelectorAll('[data-k]'))b.classList.remove('on')
+ reversingHeld=false;updateBrake()
  nudge=nudgeLeft=brakeTap=0
  $('#postmarks').hidden=freeRoam||m!=='done'
  $('#daylight').hidden=m==='done'||!renderer.isWebGLRenderer
@@ -1936,7 +1948,11 @@ function setMode(m){
 }
 function command(key){
  if(mode!=='running')return
- if(key==='ArrowDown'){brakeTap=.18;pushTime=0}
+ if(key==='ArrowDown'){
+  reversingHeld=freeRoam&&v===0
+  if(reversingHeld)retreat=0
+  brakeTap=reversingHeld?0:.18;pushTime=0
+ }
  if(key==='ArrowUp'){brakeTap=0;callTeam()}
  if(key==='ArrowLeft'||key==='ArrowRight'){
   nudge=key==='ArrowLeft'?-1:1
@@ -1946,21 +1962,29 @@ function command(key){
 function callTeam(){
  if(mode==='running'){if(stopped&&v===0&&time-treeStop>2)poseMusher.begin();pushTime=v<.3?1.14:.54;stopped=false}
 }
+function resetRun(){
+ resetJourney();waitTime=readyWeight=pushTime=v=dx=0;keys={};stopped=true;poseMusher.cancel()
+ centerView();Object.assign(smooth,orbit)
+ s=x=time=phase=0;resetTrail()
+ for(const dog of dogs){
+  dog.lastAngle=undefined
+  dog.bank=dog.sink=dog.speed=dog.effort=dog.bracing=dog.lope=dog.load=dog.reach=0
+  dog.cantering=false
+  for(const {foot} of dog.legs)foot.userData={}
+ }
+ spray.fill(-30);velocities.fill(0)
+}
 go.onclick=()=>{
- if(mode!=='paused'){resetJourney();waitTime=readyWeight=pushTime=v=dx=0;keys={};stopped=true;poseMusher.cancel()}
-
- if(mode==='done'){centerView();s=x=v=dx=time=phase=0;stopped=true;impressions.reset();resetTrail()
- for(const dog of dogs){dog.lastAngle=undefined;dog.bank=dog.sink=dog.speed=dog.effort=dog.bracing=dog.lope=dog.load=dog.reach=0;dog.cantering=false;for(const {foot} of dog.legs)foot.userData={}}
- spray.fill(-30);velocities.fill(0)}
+ if(mode!=='paused')resetRun()
  setMode('running')
  try{if(!muted)sound()}catch(e){master=null;audio=null;console.warn('Sound unavailable',e)}
 }
 $('h1').textContent=routeTitle
 let skyPicked=routeParams.has("explicit")
 $('#restart').onclick=()=>{mode='done';go.onclick()}
-pause.onclick=()=>setMode('paused')
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='running')pause.onclick()})
-onblur=()=>{pointers.clear();if(mode==='running')pause.onclick()}
+pause.onclick=()=>winterPost.mainMenu()
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='running')setMode('paused')})
+onblur=()=>{pointers.clear();if(mode==='running')setMode('paused')}
 const map={KeyW:'ArrowUp',KeyA:'ArrowLeft',KeyS:'ArrowDown',KeyD:'ArrowRight'}
 onkeydown=e=>{
  if(framing){if(e.code==='Escape')closePhoto();return}
@@ -2110,7 +2134,7 @@ function trailCue(front,returning){
  if(iceAt(d,ridingLane(d))>.5&&(!lakeRun||d<34||abs(slip)>.126))return 'Ice  ·  Brake early'
  return ''
 }
-let extraReverse=0,treeStop=-10,retreat=0,reverseSpeed=0,walkingTurn=false,clearanceWalk=0
+let treeStop=-10,retreat=0,reverseSpeed=0,walkingTurn=false,clearanceWalk=0
 // The runners bridge short ripples. Track the launch slope separately
 // from the slower attitude of the loaded sled and rider.
 let ride=null
@@ -2162,7 +2186,7 @@ function resetTrail(){
  bypass=null;avoidTurn=0;chaseRig=null;treeStop=-10
  ride=null
  for(const f of junctions)f.chosen=0
- roughAt=-20;tipTimer=0;extraReverse=retreat=reverseSpeed=clearanceWalk=0;walkingTurn=false
+ roughAt=-20;tipTimer=0;retreat=reverseSpeed=clearanceWalk=0;walkingTurn=false
  selectedLane.value=slip=rollRisk=impactKick=cleanTurns=turnIndex=expires=0
  dirty=false;feedback=''
  trail=[]
@@ -2267,15 +2291,16 @@ function recoveryDistance(direction){
 // Retrace the packed line so every pair takes its own steps backwards.
 function backTeam(dt){
  const end=trail.at(-1).length
- const distance=Math.min(retreat,dt*1.62,Math.max(0,end-trail[0].length-8.7))
- if(distance<1e-7){retreat=extraReverse=0;return}
+ const distance=Math.min(reversingHeld?reverseRoom(.4):retreat,dt*1.62,Math.max(0,end-trail[0].length-8.7))
+ if(distance<1e-7){retreat=0;return}
  for(const back of [0,2.1,4.2,6.35,7.4,8.55]){
-  if(approachingActor(follow(back),follow(back+distance),back>6?-.33:back===0?.35:0)){retreat=extraReverse=0;return}
+  if(approachingActor(follow(back),follow(back+distance),back>6?-.33:back===0?.35:0)){retreat=0;return}
  }
  const pose=follow(distance)
  while(trail.at(-2).length>=end-distance)trail.pop()
  Object.assign(trail.at(-1),pose,{length:end-distance})
- retreat-=distance;reverseSpeed+=distance
+ if(!reversingHeld)retreat-=distance
+ reverseSpeed+=distance
  heading=pose.a
  const base=follow(7.4)
  dx=(base.x-x)/dt;x=base.x;s=base.d
@@ -2286,7 +2311,7 @@ function angleGap(a,b){return Math.atan2(sin(a-b),cos(a-b))}
 
 function scoutGap(front,input){
  avoidTurn=0
- if(retreat>0||v<.08||input){
+ if(reversingHeld||retreat>0||v<.08||input){
   bypass=null
   return
  }
@@ -2337,7 +2362,7 @@ function scoutGap(front,input){
 function advance(dt,steer){
  if(freeRoam){
   const front=trail.at(-1)
-  if(retreat>0){
+  if(reversingHeld||retreat>0){
    v=turnRate=0
    backTeam(dt)
    return
@@ -2472,6 +2497,7 @@ function frame(now){
  const dt=mode==='paused'?0:cameraDt
  if(mode==='running'){
  time+=dt
+ if(!keys.ArrowDown)reversingHeld=false
  let off=leadOffset(), steer=Number(!!keys.ArrowRight)-Number(!!keys.ArrowLeft)
 
  pushTime=Math.max(0,pushTime-dt)
@@ -2543,17 +2569,11 @@ function frame(now){
   const probeX=leader.x+.12*sin(heading),probeD=leader.d+.12*cos(heading)
   const blocked=v<.45&&(trunkAt(probeX,probeD)||teamBlocked(leader,probeX,probeD))
   if(blocked)treeStop=time
-  if(blocked&&!retreat&&(turning||brake)){
+  if(blocked&&!retreat&&turning&&!brake){
    retreat=recoveryDistance(steer||(turning?nudge:0))
    clearanceWalk=retreat+1.65
-   extraReverse=9-retreat
    pushTime=0
-  }else if(extraReverse>0&&retreat<.18&&keys.ArrowDown){
-   // A held brake continues a recovery, never ordinary braking.
-   const more=Math.min(.18,extraReverse,reverseRoom(.4)-retreat)
-   if(more>.001){retreat+=more;extraReverse-=more}
-   else extraReverse=0
-  }else if(!retreat&&!brake)extraReverse=0
+  }
   const walkingWasActive=walkingTurn
   if(turning&&!brake&&v<.45&&!driving)walkingTurn=true
   if(!turning||brake||driving)walkingTurn=false
@@ -2561,7 +2581,7 @@ function frame(now){
   if(walkingTurn)v=Math.min(1.86,v+dt*5.6)
   if(clearanceWalk>0&&turning)v=Math.min(v,1.86)
   if(!v&&!retreat)lean*=Math.exp(-dt*8)
-  if(retreat||blocked)v=0
+  if(reversingHeld||retreat||blocked)v=0
  }
  for(let t=dt;t>0;t-=.016){
   const step=Math.min(.016,t)
@@ -2578,6 +2598,7 @@ function frame(now){
  }
 
 
+ updateBrake()
  $('#pace').textContent=Math.round((v-reverseSpeed)*30/maxRunSpeed)
  $('#needle').setAttribute('stroke-dasharray',170*clamp01(v/maxRunSpeed)+' 227')
  const nose=trail.at(-1)
@@ -2606,7 +2627,9 @@ function frame(now){
  const lineAngle=base.a
  const onIce=point=>1-T.MathUtils.smoothstep(lakeMargin(point.x,point.d),.83,1.075)
  const glaze=.47*onIce(stern)+.53*onIce(bow)
- const sliding=glaze*T.MathUtils.smoothstep(v,1.2,6.2)
+ // Reduce sideways travel before the actual runners reach a steep bank.
+ const shoreGrip=T.MathUtils.smoothstep(Math.max(lakeMargin(stern.x,stern.d),lakeMargin(bow.x,bow.d)),.83,1.015)
+ const sliding=glaze*(1-shoreGrip)*T.MathUtils.smoothstep(v,1.2,6.2)
  const brakeLoad=Number(!!keys.ArrowDown||brakeTap>0)
  const desired=-force*((.026-.016*grip)*(1-sliding)+.104*sliding)*(1-.36*brakeLoad)
  const spring=58-47*sliding
@@ -2614,7 +2637,7 @@ function frame(now){
  for(let t=dt;t>0;t-=.012){
   const h=Math.min(t,.012)
   skidSpeed+=((desired-skid)*spring-skidSpeed*damping)*h
-  const nextSkid=skid+skidSpeed*h
+  const nextSkid=(skid+skidSpeed*h)*Math.exp(-h*shoreGrip*glaze*12)
   if(approachingActor({x:x+skid*cos(lineAngle),d:s-skid*sin(lineAngle)},
    {x:x+nextSkid*cos(lineAngle),d:s-nextSkid*sin(lineAngle)},-.18))skidSpeed=0
   else skid=nextSkid
@@ -2885,7 +2908,7 @@ function frame(now){
   const offset=(rear?rearDelay:0)+(lead?0:delay)+.019*dog.bracing*(rear?-1:1)
   const cycle=lap-offset-Math.floor(lap-offset)
   const swing=clamp((cycle-duty)/(1-duty),0,1)
-  const lift=sin(PI*(swing+.054*sin(PI*swing)))**1.4*(1-.41*walking)
+  const lift=Math.max(0,sin(PI*(swing+.054*sin(PI*swing))))**1.4*(1-.41*walking)
   const travel=pace/Math.max(rate,.01)/root.scale.z
   const span=duty*travel
   const planted=span*.5-travel*cycle
@@ -3105,9 +3128,9 @@ function frame(now){
 
  if(air)impressions.liftRunners()
  else if(mode==='running'&&v+reverseSpeed>.1){
-  impressions.runners(cx,cd,base.a,glaze*abs(driftYaw))
+  impressions.runners(sled,reverseSpeed>0,glaze)
   for(let side of [-1,1]){
-   const point=sled.localToWorld(new T.Vector3(side*.401,0,1.38))
+   const point=sled.localToWorld(new T.Vector3(side*.401,0,reverseSpeed>0?-.98:1.57))
    const carve=landing+Math.max(0,side*lean)+Number(!!keys.ArrowDown)+glaze*abs(driftYaw)*4
    kick(point,base.a,dt*(35+17*v+126*carve),Math.min(1.16,.39+.026*v+.38*carve),side,true)
   }
