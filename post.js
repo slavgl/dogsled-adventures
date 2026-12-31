@@ -852,7 +852,7 @@ const winterPost=(()=>{
  if(renderer.isWebGLRenderer)towns.forEach(buildTown)
 
  // Lash the actual consignment to the canvas bag below the handlebars.
- const packet=group(sled,0,.597,-.49)
+ const packet=group(cargo,0,.58,-.49)
  const letterPack=group(packet),tin=group(packet),lamp=group(packet),parcel=group(packet)
  part(letterPack,0xf2d9a2,0,.025,0,.41,.036,.26)
  for(const q of [-1,1])part(letterPack,stock,q*.095,.045,-.05,.229,.005,.008).rotation.y=q*.52
@@ -866,6 +866,10 @@ const winterPost=(()=>{
  part(lamp,0x99271a,0,.171,0,.217,.322,.217,pole).material=new T.MeshBasicMaterial({color:0xff4926})
  for(const y of [.036,.325])part(lamp,brass,0,y,0,.285,.075,.285,pole)
  for(const q of [-1,1])part(lamp,stock,q*.121,.173,0,.023,.303,.024)
+ for(const q of [-1,1]){
+  part(tin,hide,q*.143,.111,0,.033,.226,.351,pack)
+  part(tin,brass,q*.143,.168,.18,.046,.028,.008)
+ }
  packet.visible=false
  const key='dogsled.zvon.v1'
  let checkpoint=null,lastSave=-10,step=0,west=true,rounds=0,active=false,dialog=false

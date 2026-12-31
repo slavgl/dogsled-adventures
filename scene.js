@@ -107,6 +107,35 @@ const cloudMist=new T.Color(0xbdcbd5),stormSky=new T.Color(0xb7cede)
 const outbreak={value:0},runVisibility={value:0}
 polar.value=1
 const lunarAxis=new T.Vector3(.096,.227,-1).normalize()
+// The lamp, basket and rails move as one rigid assembly. Clip rays
+// in sled space so both snow and airborne powder respect the cargo.
+const sledSpace={value:new T.Matrix4()},lampLocal={value:new T.Vector3()}
+const lanternShadeGLSL=`
+ uniform mat4 sledSpace;
+ uniform vec3 lampLocal;
+ float shadowBox(vec3 invRay,vec3 low,vec3 high){
+  vec3 a=(low-lampLocal)*invRay,b=(high-lampLocal)*invRay;
+  vec3 lo=min(a,b),hi=max(a,b);
+  float enter=max(0.,max(lo.x,max(lo.y,lo.z)));
+  float leave=min(1.,min(hi.x,min(hi.y,hi.z)));
+  return smoothstep(0.,.024,leave-enter);
+ }
+ float lampReach(vec3 local){
+  vec3 ray=local-lampLocal;
+  vec3 invRay=1./(ray+mix(vec3(-.00001),vec3(.00001),step(vec3(0.),ray)));
+  float blocked=shadowBox(invRay,vec3(-.373,.182,-1.18),vec3(.373,.255,.755));
+  blocked=max(blocked,shadowBox(invRay,vec3(-.34,.218,-1.045),vec3(.34,.567,.065)));
+  // The burner has a finite width. Its penumbra widens as the rail
+  // shadow extends across the snow.
+  float below=max(.001,lampLocal.y-local.y);
+  vec2 onRail=lampLocal.xz+ray.xz*((lampLocal.y-.46)/below);
+  float rail=(1.-smoothstep(.013,.058,abs(onRail.x+.395)))*(1.-smoothstep(.96,1.07,abs(onRail.y+.26)));
+  blocked=max(blocked,rail*smoothstep(.13,.2,below));
+  blocked=max(blocked,shadowBox(invRay,vec3(-.449,.006,-1.12),vec3(-.341,.091,1.68)));
+  float footwell=(1.-smoothstep(.359,.456,abs(local.x)))*(1.-smoothstep(.97,1.12,abs(local.z+.205)));
+  return (1.-blocked)*(1.-footwell*(1.-smoothstep(.16,.25,local.y)));
+ }
+`
 const lanternWorld={value:new T.Vector3()},lanternPower={value:0}
 const bounceDay=new T.Color(0xa5bce1),bounceNight=new T.Color(0x697db8)
 const dayMist=new T.Color(0xbac4d6),nightMist=new T.Color(0x253d5d)
@@ -1094,8 +1123,7 @@ function drainage(X,D){
  const gorge=ramp(t,161,211)*(1-ramp(t,304,367))
  const delta=Math.max(edge,36-t,t-476)
  const water=3+(delta/36-2)*ramp(t,10,39)*(1-ramp(t,473,502))
- const lift=26*ramp(t,163,321)*(1-ramp(t,323,396))
- return {axis,width,offset,edge,gorge,lift,t,water}
+ return {axis,width,offset,edge,gorge,t,water}
 }
 // The post yards are world coordinates shared by the landscape, collision
 // geometry, route chart and the people who live here. Positive D is north.
@@ -1178,13 +1206,13 @@ function uplandHeight(X,D,flow){
  const ramp=T.MathUtils.smoothstep
  let altitude=divideHeight(X,D)
  if(!flow||flow.t<158||flow.t>438)return altitude
- const {edge,gorge,lift}=flow
+ const {edge,gorge}=flow
  const d=abs(flow.offset)
  const apron=1-ramp(d,76,142)
  const ribs=landNoise(X,D,9,156)+.29*landNoise(X,D,3,64)
  const ledge=ramp(edge,2,6+5*ribs)
  const shelves=ledge*(9+10*ribs)+ramp(edge,9,30)*(7+8*landNoise(X,D,37,19))
- return altitude+apron*(lift+gorge*shelves*(1-ramp(edge,40,107)))
+ return altitude+apron*gorge*shelves*(1-ramp(edge,40,107))
 }
 // Raised shoulders around a winding low pass. Broad shelves alternate
 // with steep exposed rock on the outside of the bends.
@@ -1226,8 +1254,12 @@ function blockedBank(X,D,flow=drainage(X,D)){
  const m=lakeMargin(X,D,flow)
  return m>1.058&&m<1.147&&shoreWall(X,D,m,wayDistance(X,D),flow)>.49
 }
+// A frozen reach and the lakes it joins share a datum. Only dry
+// terrain can rise into a saddle, including where a postal trail crosses.
+const iceLevel=-.58
 function landHeight(X,D,margin,flow=drainage(X,D)){
  if(margin===undefined)margin=lakeMargin(X,D,flow)
+ if(margin<=1)return iceLevel
  const smooth=T.MathUtils.smoothstep
  const hills=landNoise(X,D,157,8)
  const broad=landNoise(X,D,73,1)-.5
@@ -1266,7 +1298,7 @@ function landHeight(X,D,margin,flow=drainage(X,D)){
   const ridgeX=X-22+13*sin(D*.024)+9*cos(.047*D)
   const side=abs(ridgeX-512*Math.round(ridgeX/512))
   const crest=smooth(side,108,256)*(12+22*landNoise(X,D,195,217))
-  const bed=(flow?flow.lift*(1-smooth(abs(flow.offset),76,142)):0)+crest+bank+
+  const bed=crest+bank+
     smooth(margin,.98,1.65)*(1.9+3*broad+folds*1.4+.14*drift)+powder*.29
   ground+=(bed-ground)*(1-smooth(lane,10,52))
  }
@@ -1295,7 +1327,9 @@ function landHeight(X,D,margin,flow=drainage(X,D)){
   windRelief=loose*smooth(margin,1,1.21)*(.32*smooth(yard,9,35)+.68*smooth(yard,35,74))
    *(.135*swell*(.32+shelf)+.053*curl*(.32+drift))
  }
- return ground+windRelief+(.22+.08*drift+(D>6700?7:0)-ground)*(1-smooth(yard,37,83))
+ const dry=ground+windRelief+(.22+.08*drift+(D>6700?7:0)-ground)*(1-smooth(yard,37,83))
+ const transition=.108+Math.min(1.35,Math.max(0,dry-iceLevel)*.045)*(1-smooth(lane,5,16))
+ return iceLevel+(dry-iceLevel)*smooth(margin,1,1+transition)
 }
 function worldSurface(X,D){
  const i=Math.floor(X),j=Math.floor(D),u=X-i,v=D-j
@@ -1800,7 +1834,7 @@ packedMaterial.onBeforeCompile=shader=>{
   }
   ground=transformed;
  `)
- Object.assign(shader.uniforms,{storm,gust,windShift,weatherTime,lanternWorld,lanternPower})
+ Object.assign(shader.uniforms,{storm,gust,windShift,weatherTime,lanternWorld,lanternPower,lampLocal,sledSpace})
  shader.uniforms.crust={value:weatherNoise}
  shader.uniforms.noon=noon
  shader.uniforms.snowLight={value:lightAxis}
@@ -1817,7 +1851,7 @@ packedMaterial.onBeforeCompile=shader=>{
  shader.uniforms.lampCenters=lampCenters
  shader.uniforms.torchPos=torchPos
  shader.uniforms.torchAim=torchAim
- shader.fragmentShader='uniform float noon,storm;uniform vec3 snowLight;uniform float selectedLane;uniform mat4 winterProjection;uniform vec2 lampCenters[3];uniform vec3 anchor,torchPos,lanternWorld;uniform float lanternPower;uniform vec2 torchAim;uniform float polar;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',softKeyGLSL).replace('#include <opaque_fragment>',`
+ shader.fragmentShader=lanternShadeGLSL+'uniform float noon,storm;uniform vec3 snowLight;uniform float selectedLane;uniform mat4 winterProjection;uniform vec2 lampCenters[3];uniform vec3 anchor,torchPos,lanternWorld;uniform float lanternPower;uniform vec2 torchAim;uniform float polar;\n'+shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',softKeyGLSL).replace('#include <opaque_fragment>',`
   vec2 local=ground.xz-anchor.xz;
   float fade=1.-smoothstep(15.,23.5,abs(local.x+.082*local.y));
   fade*=1.-smoothstep(19.,48.,abs(local.y));
@@ -1837,14 +1871,18 @@ packedMaterial.onBeforeCompile=shader=>{
   outgoingLight+=vec3(.058,.032,.017)*fresh*windward*(1.-shadeAmount);
   outgoingLight+=vec3(.054,.066,.102)*shadeAmount*max(0.,ridge.y)*(1.-ice);
   vec2 offset=ground.xz-torchPos.xz;
-  float headlamp=smoothstep(.67,.975,dot(normalize(offset+.0001),torchAim))*exp(-length(offset)*.116);
+  vec3 localSnow=(sledSpace*vec4(ground,1.)).xyz;
+  float lightDist=length(lanternWorld-ground);
+  float lightPath=0.;
+  if(lightDist<3.75)lightPath=lampReach(localSnow)*(1.-smoothstep(2.35,3.75,lightDist));
+  float headlamp=smoothstep(.72,.98,dot(normalize(offset+.0001),torchAim))*exp(-length(offset)*.32)*lightPath;
   vec3 blue=diffuseColor.rgb*(vec3(.034,.068,.152)*skylight+
    vec3(.105,.189,.322)*slopeLight*(1.-shadeAmount))+vec3(.003,.009,.022);
   blue+=vec3(.29,.219,.142)*headlamp*diffuseColor.rgb;
   outgoingLight=mix(outgoingLight,blue,polar);
   vec3 toFlame=lanternWorld-ground;
   float falloff=1./(.44+dot(toFlame,toFlame));
-  float warmth=lanternPower*falloff*max(.0,dot(normalize(toFlame),ridge));
+  float warmth=lightPath*lanternPower*falloff*max(.0,dot(normalize(toFlame),ridge));
   outgoingLight+=vec3(.74,.303,.079)*warmth*diffuseColor.rgb;
   float lit=(1.-shadeAmount)*smoothstep(-.08,.19,dot(snowNormal,sunVector));
   vec3 beam=mix(mix(vec3(1.,.59,.28),vec3(1.),noon),vec3(.19,.36,.65),polar);
@@ -1931,6 +1969,13 @@ packedMaterial.onBeforeCompile=shader=>{
   outgoingLight+=vec3(.009,.024,.054)*snowCover*shadeAmount*(1.-.77*polar);
   outgoingLight+=scatterColor*transmission*exposure*(.23-.17*polar);
   outgoingLight+=storm*exposure*vec3(.81,.92,1.)*glint*.78;
+  // Diffuse contact darkens beneath the deck and at the two steel soles.
+  if(abs(localSnow.z)<2.2 && abs(localSnow.x)<1.4){
+   float bed=(1.-smoothstep(.24,.74,abs(localSnow.x)))*(1.-smoothstep(.8,1.36,abs(localSnow.z+.22)));
+   float sole=(1.-smoothstep(.026,.127,abs(abs(localSnow.x)-.395)))*(1.-smoothstep(1.29,1.49,abs(localSnow.z-.29)));
+   float contact=1.-smoothstep(.01,.27,-localSnow.y);
+   outgoingLight*=1.-vec3(.95,.88,.78)*contact*(.29*bed+.43*sole);
+  }
   if(postCircle.w>0.){
    vec2 relative=ground.xz-postCircle.xy;
    float edgeDist=length(relative)-postCircle.z;
@@ -2767,9 +2812,9 @@ function terrainTile(tx,td){
   if(X<x0||X>=x0+N||wayDistance(X,D)<32||yardDistance(X,D)<60)continue
   const h=flow.gorge*(8+cluster*10+pick(3)*7),w=1.38+pick(4)*1.42
   const yaw=pick(5)*6.28
-  plant(iceColumns[Math.floor(5*pick(6))],glacierPaint,X,flow.lift-.6,D,w,h,yaw)
+  plant(iceColumns[Math.floor(5*pick(6))],glacierPaint,X,iceLevel-.12,D,w,h,yaw)
   if(pick(7)>.28){
-   plant(iceColumns[Math.floor(5*pick(8))],glacierPaint,X-side*1.89,flow.lift-.48,D+.43,w*.55,h*(.22+.47*pick(9)),yaw+.72)
+   plant(iceColumns[Math.floor(5*pick(8))],glacierPaint,X-side*1.89,iceLevel-.06,D+.43,w*.55,h*(.22+.47*pick(9)),yaw+.72)
   }
  }
  // A continuous snow shelf with clusters of shingle and reeds, backed

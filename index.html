@@ -67,7 +67,7 @@
  })
 })()
 </script>
-<meta name="release" content="3270A09B5DA105AC"><title>Paws of Hope</title>
+<meta name="release" content="67B1443191138E65"><title>Paws of Hope</title>
 
 
 <style>
@@ -240,16 +240,23 @@ body:not(.welcome) h1{margin:0;font-size:clamp(18px,5.75vw,31px);letter-spacing:
  .welcome #choices #getApp{position:fixed;right:8px;top:6px;width:auto;font-size:12px}
  #preferences{padding:10px}#preferences #mute{margin:8px auto}#preferences h2{margin-bottom:8px}
 }
-body.starting{background:#142134}
-body.starting:before{content:"";position:fixed;inset:0;z-index:-1;background:center/cover no-repeat url('trail-portrait.jpg')}
-@media(min-aspect-ratio:4/5){body.starting:before{background-image:url('trail-wide.jpg')}}
+body.starting{background:var(--ink)}
+.starting header{background:none}
 .starting section,.starting>canvas{visibility:hidden}
-body.starting:after{content:"";position:fixed;bottom:12%;left:50%;width:24px;height:24px;margin-left:-12px;border:2px solid #fff3;border-top-color:#ffdfa5;border-radius:50%;animation:waiting 1s linear infinite}
-@keyframes waiting{to{transform:rotate(360deg)}}
+#loadingWorld{display:none}
+.starting #loadingWorld{display:block;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);white-space:nowrap;color:var(--cream);font:500 clamp(16px,4.5vw,20px)/1.4 system-ui;letter-spacing:.02em}
+#loadingWorld span{opacity:0;animation:snowDots 1.4s steps(1,end) infinite}
+#loadingWorld span:nth-child(2){animation-name:snowDotsTwo}
+#loadingWorld span:nth-child(3){animation-name:snowDotsThree}
+@keyframes snowDots{20%,100%{opacity:1}}
+@keyframes snowDotsTwo{40%,100%{opacity:1}}
+@keyframes snowDotsThree{60%,100%{opacity:1}}
+@media(prefers-reduced-motion:reduce){#loadingWorld span{animation:none;opacity:1}}
 .welcome.failed #hint{display:block!important}
 .failed #choices{display:none}
 </style>
 <body class="welcome starting">
+<div id="loadingWorld" role="status">Loading the snow world<span>.</span><span>.</span><span>.</span></div>
 <header><div>
 <img id="stamp" src="paw.png" alt="">
 <div><h1>Paws of Hope</h1></div></div>
@@ -282,7 +289,7 @@ body.starting:after{content:"";position:fixed;bottom:12%;left:50%;width:24px;hei
 window.onerror=function(message){document.body.classList.remove('starting');document.body.classList.add('failed');document.getElementById('hint').textContent=String(message).slice(0,140);document.getElementById('go').textContent='Could not start'}
 document.getElementById('go').textContent='Loading trail…'
 </script>
-<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=FFA299BA99"></script><script src="run.js?v=FB7D79DEDF"></script><script src="journey.js?v=DCAD297CA2"></script><script src="encounters.js?v=E4ECCDAB29"></script><script src="post.js?v=4022021C91"></script></html>
+<script src="fallback.js?v=3792199EC5"></script><script src="three.js?v=13767D3750"></script><script src="scene.js?v=A3AE29F9DE"></script><script src="run.js?v=3D647F3995"></script><script src="journey.js?v=DF88E4A6D3"></script><script src="encounters.js?v=E4ECCDAB29"></script><script src="post.js?v=8A5DE09DDC"></script></html>
 
 
 

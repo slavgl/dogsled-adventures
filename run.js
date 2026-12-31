@@ -8,20 +8,51 @@ function tube(color,radius,...coords){
  const curve=new T.CatmullRomCurve3(coords.map(v=>new T.Vector3(...v)))
  return part(sled,color,0,0,0,1,1,1,new T.TubeGeometry(curve,20,radius,7,false))
 }
+// Sweep a bevelled ash laminate over a flat steel gliding edge.
+function runnerBlade(x){
+ const curve=new T.CatmullRomCurve3([[x,.036,1.68],[x,.036,.92],[x,.036,-.72],[x,.071,-1.13],[x*.95,.219,-1.41],[x*.9,.472,-1.55]].map(p=>new T.Vector3(...p)))
+ const section=[[-.041,-.037],[.041,-.037],[.049,-.026],[.049,.017],[.038,.034],[-.038,.034],[-.049,.017],[-.049,-.026]]
+ const positions=[],colors=[],indices=[]
+ for(let j=0;j<=44;j++){
+  const p=curve.getPoint(j/44),d=curve.getTangent(j/44)
+  for(let k=0;k<8;k++){
+   const [w,h]=section[k],c=new T.Color([0x354150,0x354150,0x8e4625,0xe49050,0xf4c68c,0xf4c68c,0xda8548,0x8e4625][k])
+   positions.push(p.x+w,p.y-d.z*h,p.z+d.y*h);colors.push(c.r,c.g,c.b)
+   const b=j*8+k,r=j*8+(k+1)%8
+   if(j)indices.push(b-8,b,r,r,r-8,b-8)
+  }
+ }
+ for(let k=1;k<7;k++)indices.push(0,k,k+1,352,353+k,352+k)
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+ geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ geo.setIndex(indices);geo.computeVertexNormals()
+ const ski=new T.Mesh(geo,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}))
+ sled.add(ski);return ski
+}
 for(let a of [-1,1]){
  let X=a*.395
- const ski=tube(ash,.038,[X,.06,1.68],[X,.06,-.73],[X,.09,-1.14],[X*.95,.22,-1.41],[X*.9,.47,-1.55])
+ const ski=runnerBlade(X)
  ski.userData.moving=true
  runners.push({ski,rest:ski.geometry.attributes.position.array.slice(),side:a})
  tube(wood,.026,[X,.51,.75],[X,.47,-.55],[X,.45,-1.25],[X*.78,.48,-1.52],[0,.49,-1.59])
  tube(ash,.023,[X,.08,.78],[X,.52,.72],[X,.87,.54],[X*.9,.94,.52])
  for(let z of [-.92,-.1,.66]){
-  part(sled,wood,X,.28,z,.047,.42,.045)
+  part(sled,wood,X,.28,z,.047,.435,.045)
+  for(let j=0;j<4;j++)part(sled,j===0?brass:hide,X,.079+j*.013,z,.104,.012,.072)
   for(let y of [.21,.46])part(sled,0xf7cd94,X,y,z,.066,.068,.073)
  }
  for(let z of [-.91,-.09]){
   tube(hide,.01,[X,.24,z],[X,.45,z+.39],[X,.24,z+.75])
  }
+}
+for(const q of [-1,1]){
+ const X=.395*q
+ tube(ash,.017,[X,.09,.66],[X,.175,.46],[X,.455,-.1])
+ tube(ash,.015,[X,.08,-.1],[X,.215,-.43],[X,.441,-.92])
+ tube(wood,.018,[X,.201,-1.16],[X*.94,.222,-1.39],[X*.88,.366,-1.49])
+ tube(hide,.012,[X,.464,-1.21],[X,.345,-1.02],[X,.465,-.84])
+ for(let j=0;j<4;j++)part(sled,0xcaa372,X*.91,.387+.018*j,-1.51-j*.009,.104,.013,.073)
 }
 for(let i=-3;i<=3;i++)part(sled,ash,i*.098,.222,-.21,.085,.037,1.92)
 for(let z of [-.92,-.1,.66])part(sled,hide,0,.19,z,.91,.066,.07)
@@ -159,6 +190,12 @@ for(const side of [-1,1]){
  for(const z of [-.82,-.18])for(let k=0;k<13;k++)
   part(cargo,0xc7a781,-.268+k*.042,.596,z-.021,.021,.003,.003)
  for(const z of [-.92,-.1,.66])part(sled,brass,side*.433,.466,z,.012,.026,.026,ball)
+}
+// Leather retainers and a raised lip at the rear of the load bed.
+part(sled,wood,0,.292,.69,.755,.129,.033,pack)
+for(const q of [-1,1]){
+ tube(hide,.013,[q*.39,.48,.143],[q*.26,.522,.227],[q*.221,.503,.387],[q*.255,.28,.69])
+ part(sled,brass,q*.25,.336,.71,.064,.026,.018,pack)
 }
 batchParts(cargo)
 batchParts(sled)
@@ -1566,6 +1603,7 @@ function makeMusher(){
   // Inboard footholds let the boots sit under the hips.
   part(rider,0x502e23,side*.332,.103,1.275,.203,.052,.596,pack)
   part(rider,0x2c2825,side*.325,.134,1.275,.18,.022,.558,pack)
+  for(let i=0;i<9;i++)part(rider,0x524438,side*.325,.146,1.045+.054*i,.164,.006,.014)
   const bootRoot=group(rider,side*.305,.141,side>0?1.389:1.137)
   part(bootRoot,0x1c2027,0,.028,-.044,.159,.067,.336,pack)
   puff(bootRoot,boot,0,.091,-.053,.167,.157,.324)
@@ -2054,7 +2092,9 @@ function runnerMotion(dt,speed,front,mid,rear,crossSlope,braking){
  r.ground=support
  return r
 }
+let bypass=null,avoidTurn=0
 function resetTrail(){
+ bypass=null;avoidTurn=0
  ride=null
  for(const f of junctions)f.chosen=0
  roughAt=-20;tipTimer=0;retreat=reverseSpeed=clearanceWalk=0;walkingTurn=false
@@ -2145,6 +2185,59 @@ function backTeam(dt){
  dx=(base.x-x)/dt;x=base.x;s=base.d
 }
 function angleGap(a,b){return Math.atan2(sin(a-b),cos(a-b))}
+// Short-range steering by the lead pair. Score reachable arcs using
+// team width, then ease back to the player's bearing after the pass.
+
+function scoutGap(front,input){
+ avoidTurn=0
+ if(retreat>0||v<.08||input){
+  bypass=null
+  return
+ }
+ const bearing=bypass?.bearing??heading
+ const sx=sin(bearing),sz=cos(bearing)
+ const range=clamp(7+v*.94,8,22),nearby=[]
+ let threat=false
+ for(const group of [trunks,encounterBounds])for(const obj of group){
+  const dx=obj.X-front.x,dd=obj.D-front.d
+  if(abs(dx)>range+6||abs(dd)>range+6)continue
+  const z=dx*sx+dd*sz,x=dx*sz-dd*sx
+  const r=obj.r+(group===encounterBounds?.67:.38)
+  if(z<-.3||z>range+r||abs(x)>range*.72+r)continue
+  nearby.push({x,z,r})
+  if(z>0&&abs(x)<r+.22)threat=true
+ }
+ const offset=angleGap(heading,bearing)
+ if(!threat&&!bypass)return
+ if(!threat&&abs(offset)<.016){bypass=null;return}
+ const bend=Math.min(.28,1.15/Math.max(1,v))
+ let best=Infinity,choice=0,clear=false
+ for(const goal of [0,.1,-.1,.19,-.19,.3,-.3,.44,-.44,.62,-.62,.83,-.83,1.02,-1.02]){
+  let a=offset,px=0,pz=0,penalty=0
+  let cost=abs(goal)+.26*abs(goal-offset)
+  if(bypass&&goal*bypass.side<0)cost+=.32
+  if(cost>=best)continue
+  for(let d=.66;d<=range;d+=.66){
+   a+=clamp(goal-a,-bend*.66,bend*.66)
+   px+=.66*sin(a);pz+=.66*cos(a)
+   for(const o of nearby){
+    const dx=o.x-px,dz=o.z-pz
+    if(abs(dz)>o.r+1.2||abs(dx)>o.r+1.2)continue
+    const gap=Math.sqrt(dx*dx+dz*dz)-o.r
+    if(gap<0){cost=Infinity;break}
+    penalty=Math.max(penalty,.35*Math.max(0,1-gap)**2)
+   }
+   if(cost+penalty>=best)break
+   if(d<10&&Math.floor(d*1.51)%3===1&&cliffAt(front.x+px*sz+pz*sx,front.d-px*sx+pz*sz)){
+    cost=Infinity;break
+   }
+  }
+  if(cost+penalty<best){best=cost+penalty;choice=goal;clear=true}
+ }
+ if(!clear)return
+ if(!bypass)bypass={bearing,side:Math.sign(choice)}
+ avoidTurn=clamp((choice-offset)*4.4,-1,1)
+}
 function advance(dt,steer){
  if(freeRoam){
   const front=trail.at(-1)
@@ -2157,7 +2250,7 @@ function advance(dt,steer){
   // At a walk, the lead pair can round a tight bend. Each following
   // pair and the sled arrive at that same bend in turn.
   const curvature=.204+.302*(1-T.MathUtils.smoothstep(v,1.8,4.8))
-  const demand=steer*Math.min(1.21,v*curvature)
+  const demand=(steer||avoidTurn)*Math.min(1.21,v*curvature)
   turnRate+=(demand-turnRate)*(1-Math.exp(-dt*(steer?11:16)))
   const yaw=clamp(turnRate,-v*curvature,v*curvature)*dt
   heading+=yaw
@@ -2301,6 +2394,7 @@ function frame(now){
   target=Math.min(target,Math.sqrt(room*10))
   if(room<.035)target=0
  }
+ if(freeRoam)scoutGap(leader,steer||nudgeLeft>0)
  if(freeRoam&&v>1&&(!steer||v>3)){
   // Slow before a wall but leave steering to the player.
   const flow=drainage(leader.x,leader.d)
@@ -2438,7 +2532,7 @@ function frame(now){
   const attr=ski.geometry.attributes.position
   for(let n=1;n<rest.length;n+=3){
    const z=rest[n+1]
-   attr.array[n]=rest[n]+(.009*load+.006*vibration+.004*side*lean)*z*z
+   attr.array[n]=rest[n]+(.004*load+.003*vibration+.002*side*lean)*z*z
   }
   attr.needsUpdate=true
  }

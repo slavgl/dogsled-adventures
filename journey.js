@@ -648,8 +648,10 @@ function animateFox(now,event){
 }
 // Brass storm lantern lashed to the front bow.
 const brassLantern=group(sled,-.39,.478,-1.03)
-const flameLight=new T.PointLight(0xffb35a,0,3.7,1.45)
-flameLight.position.set(.04,.27,.02);brassLantern.add(flameLight)
+const flameLight=new T.SpotLight(0xffb35a,0,3.65,1.36,.72,1.5)
+flameLight.position.set(0,.158,0)
+flameLight.target.position.set(-.64,-.23,-.75)
+brassLantern.add(flameLight,flameLight.target)
 const roundBase=new T.CylinderGeometry(.5,.5,1,16)
 part(brassLantern,hide,0,.031,0,.169,.068,.164,roundBase)
 part(brassLantern,brass,0,.072,0,.18,.023,.18,roundBase)
@@ -672,7 +674,9 @@ function flicker(now){
  brassLantern.rotation.z=.075*lean+.023*sin(phase)*Math.min(1,v*.25)
  brassLantern.rotation.x=.04*sin(s*2.83)*Math.min(1,v*.15)+.12*gradeAt(s)
  flameLight.getWorldPosition(lanternWorld.value)
- lanternPower.value=flameLight.intensity
+ sledSpace.value.copy(sled.matrixWorld).invert()
+ lampLocal.value.copy(lanternWorld.value).applyMatrix4(sledSpace.value)
+ lanternPower.value=flameLight.intensity*.82
 }
 const moosePuff=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xfef5e4,transparent:true,depthWrite:false}))
 neck.add(moosePuff)
@@ -680,7 +684,7 @@ neck.add(moosePuff)
 // stay in world space as the camera turns; distant trees disappear first.
 const blowingMist=(()=>{
  const mat=new T.ShaderMaterial({
-  uniforms:{storm,outbreak,windShift,weatherTime,flight,grain:{value:weatherNoise},lanternWorld},
+  uniforms:{storm,outbreak,windShift,weatherTime,flight,grain:{value:weatherNoise},lanternWorld,sledSpace,lampLocal},
   transparent:true,depthWrite:false,
   vertexShader:`
    varying vec3 sampleAt;varying float layer;
@@ -690,7 +694,7 @@ const blowingMist=(()=>{
     sampleAt=cameraPosition+(vec4(ray*layer,0.)*viewMatrix).xyz;
     gl_Position=projectionMatrix*vec4(ray*layer,1.);
    }`,
-  fragmentShader:`
+  fragmentShader:lanternShadeGLSL+`
    uniform float storm,outbreak,windShift,weatherTime,flight;
    uniform vec3 lanternWorld;uniform sampler2D grain;
    varying vec3 sampleAt;varying float layer;
@@ -703,7 +707,7 @@ const blowingMist=(()=>{
     float plume=smoothstep(.2,.845,billow);
     float tau=(.035+.125*outbreak)*(.32+plume*1.35)*(.39+layer*.053);
     vec3 lamp=lanternWorld-sampleAt;
-    vec3 light=vec3(.794,.839,.875)+vec3(.37,.146,-.076)*exp(-dot(lamp,lamp)*.32);
+    vec3 light=vec3(.794,.839,.875)+vec3(.37,.146,-.076)*exp(-dot(lamp,lamp)*.48)*(dot(lamp,lamp)<13.?lampReach((sledSpace*vec4(sampleAt,1.)).xyz):0.);
     gl_FragColor=vec4(light,(1.-exp(-tau))*storm*(1.-.92*flight));
    }`
  })
