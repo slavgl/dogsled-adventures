@@ -755,6 +755,7 @@ function weather(dt,now){
  const breeze=.5+.5*sin(now*.78+sin(now*.421))
  gust.value=(ridgeRun?.62+.59*breeze:(.19+.7*lakeWind+.19*(1-cos(s*.057)))*breeze)
  gust.value=Math.min(3.5,gust.value*(1-.67*storm.value)+winterLife.drift*1.2+storm.value*1.41+1.84*outbreak.value)
+ if(homestead.live())gust.value=Math.min(3.2,gust.value*.45+homestead.conditions.wind/29)
  windShift.value+=dt*gust.value*2.37
  blowingMist()
  if(bull.visible){

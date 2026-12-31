@@ -1251,8 +1251,9 @@ for(let i=0;i<6;i++){
  ribbon(body,[junction,[a*.174,.19,-.321],[a*.105,.274,-.34],[0,.309,-.365]],rib,.027)
  // Rounded, reinforced junction where the breast band takes the load.
  const tab=part(body,0x1a1c22,a*(.191*stock+.014),.065,-.348,.023,.084,.093,ball)
- tab.rotation.y=-a*.12
- part(body,0x92836d,a*(.191*stock+.025),.065,-.348,.007,.014,.014,ball)
+ tab.rotation.y=-a*.12;tab.userData.moving=true;tab.userData.strap=true
+ const pin=part(body,0x92836d,a*(.191*stock+.025),.065,-.348,.007,.014,.014,ball)
+ pin.userData.moving=pin.userData.strap=true
  for(let z of [-.31,.31]){
  const {leg,shin,paw,foot}=canineLeg(body,a,z,fur)
  const contact=pawPads[i*4+legs.length]
@@ -2239,7 +2240,7 @@ function gap(){
 }
 if(renderer.isWebGLRenderer){
  viewport.onpointerdown=e=>{
-  if(mode==='ready'||e.button!==0||pointers.size>=2)return
+  if(mode==='ready'||mode==='home'||e.button!==0||pointers.size>=2)return
   panShot(false)
   viewport.setPointerCapture(e.pointerId)
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY})
@@ -2699,7 +2700,7 @@ function clearCamera(target,dt){
  const ux=arm.x/span,uz=arm.z/span
  let reach=span
  for(const o of cabinPosts){
-  if(o.r<1.25)continue
+  if(o.r<1.25||o.low)continue
   const dx=o.X-target.x,dz=-o.D-target.z
   const along=dx*ux+dz*uz
   const width=o.r+.68
@@ -2750,6 +2751,7 @@ function frame(now){
  const cameraDt=live?Math.min(.18,elapsed+Math.min(frameDebt,elapsed*.31)):Math.min(elapsed,.08)
  frameDebt=live?clamp(frameDebt+elapsed-cameraDt,0,.29):0
  const dt=mode==='paused'?0:cameraDt
+ homestead.tick(dt)
  if(mode==='running'){
  time+=dt
  if(!keys.ArrowDown)reversingHeld=false
@@ -2810,10 +2812,12 @@ function frame(now){
  const iceGrip=1-.64*ice
  const coasting=!driving&&!brake&&edge<2.55&&v>.25
  if(coasting){
-  v=Math.max(0,v-dt*((1.02+.14*v)*iceGrip+gravity+loose*2.35+drag+.94*resistance))
+  const glide=winterPost.active()&&winter.waxed?.78:1
+  v=Math.max(0,v-dt*((1.02+.14*v)*iceGrip*glide+gravity+loose*2.35+drag+.94*resistance))
  }else{
   const decel=brake?Math.max(2.2,5.8*iceGrip+gravity):target===0?1.02+.14*v+loose*2.35:5.5
-  const accel=Math.max(.92,3.9+1.15*Number(!!keys.ArrowUp)-gravity-1.31*resistance)
+  const eager=winterPost.active()?.42*T.MathUtils.smoothstep(winter.energy,30,80):0
+  const accel=Math.max(.92,3.9+eager+1.15*Number(!!keys.ArrowUp)-gravity-1.31*resistance)
   // Carry speed over short rises. Hard banking scrubs speed.
   const rolling=driving&&!brake&&edge<1.5&&target>=cruise-.01
   v=Math.max(0,v+clamp(target-v,-dt*(rolling?1.1+Math.max(0,gravity):decel),dt*accel)-dt*drag)
@@ -2926,7 +2930,7 @@ function frame(now){
  sled.position.set(cx,height,-cd)
  sled.rotation.set(pitch,-base.a,bank+runnerRoll,'YXZ')
  const vibration=reduceMotion||air?0:stride*(.16*sin(phase*1.82)+.09*sin(phase*3.24)+clamp((midHeight-mean)*3,-.24,.24))
- poseMusher(cameraDt,driverView&&flight.value<.1,vibration)
+ poseMusher(cameraDt,mode==='home'||driverView&&flight.value<.1,vibration)
  const load=air?0:clamp((midHeight-mean)*6-landing,-1,1)
  cargo.position.y=.007*vibration+.004*abs(load)
  cargo.rotation.z=runnerRoll*.47+.009*vibration
@@ -3026,6 +3030,7 @@ function frame(now){
  const lane=side*(.606+stride*(.027*sin(clock*.98+i)+.014*sin(p)+.043*side*sweeping))
  const lead=dog.reach+(.046*sin(clock*(.86+i*.059)+i*2.4)+.031*sin(p-.45)*suspension)*stride
  root.position.set(pos.x+lane*cos(angle)+lead*sin(angle),0,-pos.d+lane*sin(angle)-lead*cos(angle))
+ if(mode==='home')angle=homestead.placeDog(root,i)
  if(mode==='running'&&(speed>.22))impressions.passage(i,root.position.x,-root.position.z,angle)
  const onBank=freeRoam||abs(root.position.x-driveX(-root.position.z))>2
  if(onBank){
@@ -3164,7 +3169,8 @@ function frame(now){
  body.rotation.x-=bow*.15
  head.rotation.x-=bow*.14
  tail.rotation.x-=bow*.32
- winterLife.react(dog,i,angle,lateralX,lateralD,stepDt)
+ if(mode==='home')homestead.greet(dog,i)
+ else winterLife.react(dog,i,angle,lateralX,lateralD,stepDt)
  if(dt&&shake>.36)scatterPowder(root.position.x,root.position.y+.64,root.position.z,.21,2,.84)
  // Diagonal trot becomes a staggered lope. Stance travels at ground speed.
  pawCenters[i].set(root.position.x,root.position.z,cos(angle),sin(angle))
@@ -3388,9 +3394,10 @@ function frame(now){
   camera.lookAt(0,1.11,-3.31)
  }
  winterPost.cameraShot(cameraDt)
+ homestead.camera(cameraDt)
  const sideAngle=abs(Math.atan2(sin(smooth.yaw),cos(smooth.yaw)))
  for(const dog of dogs){
-  const faceVisible=welcomeView||teamView||sideAngle>.38||abs(dog.head.rotation.y)>.41||abs(dog.root.rotation.y+camA)>.43
+  const faceVisible=mode==='home'||welcomeView||teamView||sideAngle>.38||abs(dog.head.rotation.y)>.41||abs(dog.root.rotation.y+camA)>.43
   dog.jaw.visible=faceVisible
   dog.jaw.userData.lower.morphTargetInfluences[0]=clamp01(-dog.jaw.rotation.x/.39)
  }
@@ -3482,6 +3489,7 @@ function frame(now){
  encounterBounds.length=0
  updateJourney(dt)
  trackSun(x,s)
+ homestead.render(cameraDt)
  updateShafts()
  updateFlare()
  renderer.render(scene,camera)

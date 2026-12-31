@@ -4,7 +4,7 @@ const winterPost=(()=>{
  const pole=new T.CylinderGeometry(.5,.5,1,9)
  const flagGlass=new T.MeshBasicMaterial({color:0xffce67})
  const stationObjects=[]
- function block(X,D,r){const p={X,D,r,building:true};trunks.push(p);cabinPosts.push(p)}
+ function block(X,D,r,low=false){const p={X,D,r,building:true,low};trunks.push(p);cabinPosts.push(p)}
  // Six hewn pine surfaces and four sawn ends share an atlas. Bake the
  // tight contact shadows between courses, leaving the round faces sunlit.
  const pine=texture(1024,(c,n)=>{
@@ -879,22 +879,12 @@ const winterPost=(()=>{
   part(tin,brass,q*.143,.168,.18,.046,.028,.008)
  }
  packet.visible=false
- const key='dogsled.zvon.v1'
- let checkpoint=null,lastSave=-10,step=0,west=true,rounds=0,active=false,dialog=false
- // Preserve the fraction of an old crossing, without shrinking the team.
- function relocate(track){
-  const way=postalWay(),A=towns[way.i],B=towns[way.j],dx=B.X-A.X,dd=B.D-A.D
-  const ratio=((track[30].x*.3-A.X)*dx+(track[30].d*.3-A.D)*dd)/(dx*dx+dd*dd)
-  const forward=origin()===way.i?1:-1
-  const centre=Math.max(10,Math.min(way.metres-10,ratio*way.metres))
-  return track.map(({length})=>{
-   const at=centre+length*forward,f=way.segments.find(q=>q.start+q.l>=at)||way.segments.at(-1)
-   return {x:f.X+f.u*(at-f.start),d:f.D+f.v*(at-f.start),a:Math.atan2(f.u*forward,f.v*forward),length}
-  })
- }
+ let {step,west,rounds,track:checkpoint}=winter
+ let lastSave=-10,active=false,dialog=false
  function save(track=null){
   checkpoint=track
-  try{localStorage.setItem(key,JSON.stringify({step,west,rounds,track,cleared:track?cleared:0,district:2}))}catch{}
+  Object.assign(winter,{step,west,rounds,track,cleared:track?cleared:0})
+  winterSave()
  }
  function captureTrip(){
   return Array.from({length:105},(_,i)=>{
@@ -903,7 +893,7 @@ const winterPost=(()=>{
   })
  }
  function saveTrip(force=false){
-  if(!active||dialog||(force!==true&&time<3)||!trail.length)return
+  if(!active||dialog||!trail.length)return
   lastSave=time
   save(captureTrip())
  }
@@ -917,7 +907,7 @@ const winterPost=(()=>{
  // A crossing is a sequence of numbered gates. Interpolate by trail
  // distance so reversed deliveries present the same gates in reverse.
  const radius=9
- let cleared=0,lastRing=-10,paintedAt=-1
+ let cleared=winter.cleared,lastRing=-10,paintedAt=-1
  function gates(){
   const way=postalWay()
   if(!way.gates){
@@ -1055,14 +1045,6 @@ const winterPost=(()=>{
   [3,'A sketch of the moon','My smallest patient wants to know if Galina can make the moon fit in his pocket.','Tell him I’ll need till Thursday. The moon’s a fiddly thing.'],
   [0,'A glass moon','Vera is taking the boy home today. Wrap this in your scarf.','He’s asleep. I’ll leave it where he can find it when he wakes up.']
  ]
- try{
-  const save=JSON.parse(localStorage.getItem(key))
-  if(save&&Number.isInteger(save.step)&&save.step>=0&&save.step<=5){
-   step=save.step;west=!!save.west;rounds=save.rounds||0
-   if(save.track?.length===105&&save.track.every(f=>[f.x,f.d,f.a,f.length].every(Number.isFinite)))checkpoint=save.district===2?save.track:relocate(save.track)
-  }
-  if(checkpoint)cleared=Math.min(gates().length,Math.max(0,save.cleared|0))
- }catch{}
  function letters(){
   const a=[1,'Medicine tin','The lake froze before the last ferry got through. Anya’s clinic is down to its last tin. Take this one to the island.','Good. Now I can close the clinic for supper. Wait. You’re going back out? I have two things that can’t stay here.']
   const love=[2,'A sealed love letter','Lev asked me to marry him in September. I wrote back the same day. It’s December and the letter’s still in my pocket.','She said yes. She wrote it on the back of my shopping list. I’ve been buying salt every week just to see her.']
@@ -1071,8 +1053,8 @@ const winterPost=(()=>{
   const home=[0,'The missing page','Vera thought her husband’s last logbook page went down with his ferry. I found it folded inside the old lantern. Take it home.','“If the ice comes early, put a lamp in each village window. Vera will know the way.” He still thought I drove the team. Thank you for bringing his handwriting home.']
   return [a,west?love:lens,west?[3,lens[1],'Take Anya’s broken lens to Galina. I’ve packed a new brass frame around it. She’ll grumble about the rivets.',lens[3]]:[2,love[1],'Anya’s letter is still in your bag. Give it to Lev with the new glass. He’ll need to make a frame.',love[3]],north,home]
  }
- function job(){return step===5?after[rounds%5]:letters()[step]}
- function origin(){return step===5?(rounds?after[(rounds-1)%5][0]:0):step?letters()[step-1][0]:0}
+ function job(){return postbag[winter.mail]|| (step===5?after[rounds%5]:letters()[step])}
+ function origin(){return winter.mail>=0?0:step===5?(rounds?after[(rounds-1)%5][0]:0):step?letters()[step-1][0]:0}
  function target(){return towns[job()[0]]}
  function distance(t){return Math.hypot(x-t.X,s-t.D)}
  function atDoor(){return cleared===gates().length&&distance(target())<=19.5&&v<.15&&!retreat&&!reversingHeld&&!reverseSpeed}
@@ -1215,9 +1197,9 @@ const winterPost=(()=>{
    document.body.classList.add('inPost')
   }
   box.hidden=false;box.setAttribute('aria-label',title)
-  box.innerHTML='<div id="postCard"><div class="band">Long Lake · Winter Post <span>'+(step<5?'0'+(step+1)+' / 05':'Afterword')+'</span></div><div class="sheet"><h2>'+title+'</h2>'+body+'</div></div>'
+  box.innerHTML='<div id="postCard"><div class="band">Long Lake · Winter Post <span>'+(winter.mail>=0?'Parcel':step<5?'0'+(step+1)+' / 05':'Afterword')+'</span></div><div class="sheet"><h2>'+title+'</h2>'+body+'</div></div>'
   const sheet=box.querySelector('.sheet')
-  if(step<5&&title!=='Long Lake'){
+  if(winter.mail<0&&step<5&&title!=='Long Lake'){
    const stamps=document.createElement('div')
    stamps.className='stamps'
    stamps.innerHTML=Array.from({length:5},(_,i)=>'<b class="'+(i<step+Number(title.startsWith('Delivered'))?'done':'')+'"></b>').join('')
@@ -1236,17 +1218,19 @@ const winterPost=(()=>{
   if(returnMode==='running')go.onclick()
  }
  const startRun=go.onclick
- function launchPost(resume=false){
+ function launchPost(resume=false,fromYard=false){
+  winter.where='road'
+  homestead.leave()
   // A handoff starts with the dogs facing the open part of the next crossing.
   const from=towns[origin()],to=target()
-  const a=Math.atan2(to.X-from.X,to.D-from.D)
+  const a=fromYard?0:Math.atan2(to.X-from.X,to.D-from.D)
   returnMode='ready';close()
   mode='done';startRun()
-  x=from.X;s=from.D;streamTerrain(x,s)
+  x=from.X;s=fromYard?homeD-3:from.D;streamTerrain(x,s)
   for(const f of trail){f.x=x+sin(a)*f.length;f.d=s+cos(a)*f.length;f.a=a}
   heading=viewYaw=a;lean=0;active=true;lastSave=-10
   if(resume===true&&checkpoint)restoreTrip(checkpoint)
-  else {cleared=0;save()}
+  else {cleared=0;save(captureTrip())}
   lastRing=-10;paintedAt=-1
   $('#restart').textContent='Back to post'
   roam.textContent='Free roam'
@@ -1273,7 +1257,15 @@ const winterPost=(()=>{
  }
  function handoff(){
   if(!atDoor())return
+  winter.waxed=false
   const current=job(),id=current[0]
+  if(winter.mail>=0){
+   const index=winter.mail
+   return show('Delivered · '+towns[id].name,person(id)+'<div class="note">'+current[1]+'</div><p>“'+current[4]+'”</p>',[['Return home',()=>{
+    winter.done.push(index);winter.notes.push({index,at:Math.floor(winter.minutes/1440+1)*1440+420})
+    winter.mail=-1;cleared=0;active=false;save();returnMode='ready';close();travelHome()
+   }]])
+  }
   const next=()=>{
    if(step===5)rounds++
    else step++
@@ -1298,7 +1290,7 @@ const winterPost=(()=>{
  function atlas(back){
   const t=target(),inRun=active&&!dialog&&mode==='running'
   const from=inRun?{X:x,D:s}:towns[origin()]
-  show('Long Lake', '<canvas width="600" height="568" aria-label="Postal chart of Long Lake"></canvas><p class="note">Enter each numbered circle in order, then deliver to '+t.name+'. Gold marks your next stop. The red arrow is your team.</p>',[[inRun?'Back to the sled':'Back to the letter',back]])
+  show('Long Lake', '<canvas width="600" height="568" aria-label="Postal chart of Long Lake"></canvas><p class="note">Enter each numbered circle in order, then deliver to '+t.name+'. Gold marks your next stop. The red arrow is your team.</p>',[[inRun?'Back to the sled':'Back to the letter',back],...(inRun?[['Return home · '+returnTime()+' min',()=>{returnMode='ready';close();travelHome()}]]:[])])
   const c=box.querySelector('canvas').getContext('2d')
   c.scale(2,2)
   const scale=Math.min(.106,125/Math.max(1,abs(from.X-307.2)),109/Math.max(1,abs(from.D-1020)))
@@ -1357,13 +1349,17 @@ const winterPost=(()=>{
   c.fillStyle='#163a48';c.fillText('N ↑',21,21)
   for(const [i,q] of towns.entries()){
    const [px,py]=pt(q.X,q.D),bw=70
-   const left=Math.max(3,Math.min(227,px-35)),top=py+(i===0?9:-30)
+   const left=Math.max(3,Math.min(227,px-35)),top=py+(i===0?-29:-30)
    c.fillStyle=q===t?'#a33f20':'#123447'
    c.beginPath();c.roundRect(left,top,bw,20,6);c.fill()
    c.beginPath();c.arc(px,py,7,0,7);c.fill()
    c.fillStyle='#fff2d1';c.fillText(q.name,left+35,top+14)
    c.fillStyle=q===t&&cleared===route.length?'#ffcb57':'#f8ecd6';c.fillRect(px-3,py-3,6,6)
   }
+  const [hx,hy]=pt(0,homeD)
+  c.fillStyle='#823819';c.fillRect(hx-4,hy-2,8,6)
+  c.beginPath();c.moveTo(hx-6,hy-2);c.lineTo(hx,hy-8);c.lineTo(hx+6,hy-2);c.fill()
+  c.fillText('Home',hx-28,hy+3)
   c.translate(u,w);c.rotate(inRun?heading:Math.atan2(t.X-from.X,t.D-from.D))
   c.beginPath();c.moveTo(0,-10);c.lineTo(7,8);c.lineTo(0,5);c.lineTo(-7,8);c.closePath()
   c.strokeStyle='#fff5e2';c.lineWidth=3;c.stroke();c.fillStyle='#c84224';c.fill()
@@ -1399,7 +1395,7 @@ const winterPost=(()=>{
   go.textContent='Resume'
  }
  function startFree(){
-  saveTrip();active=false;plainTitle()
+  homestead.leave();saveTrip();active=false;plainTitle()
   if(mode!=='ready')mode='done'
   startRun()
  }
@@ -1434,25 +1430,49 @@ const winterPost=(()=>{
  settings.addEventListener('click',()=>{
   try{localStorage.setItem('dogsled.preferences',JSON.stringify({sky:skyMode,sound:!muted}))}catch{}
  })
- const stored=!!checkpoint||step>0
+ function returnTime(){return Math.round(Math.hypot(x,s-homeD)/22)}
+ function travelHome(){
+  if(active)save(captureTrip())
+  winter.minutes+=returnTime()
+  home()
+ }
+ function home(){
+  active=false;freeTrip=null;dialog=false;box.hidden=true
+  document.body.classList.remove('inPost')
+  resetRun();setMode('home');x=0;s=homeD
+  for(const f of trail){f.x=0;f.d=s+f.length;f.a=0}
+  heading=viewYaw=0;streamTerrain(x,s)
+  winter.where='home';save(checkpoint);homestead.enter()
+ }
+ function title(){
+  homestead.leave();active=false
+  setMode('ready');resetRun();streamTerrain(x,s)
+  document.body.classList.add('welcome')
+  $('#newStory').hidden=false;go.textContent='Resume'
+ }
+ function fresh(){
+  Object.assign(winter,freshWinter())
+  checkpoint=null;step=rounds=cleared=0;west=true;home()
+ }
  function newGame(){
-  show('New Game','<p>Starting The Fifth Light again replaces your saved deliveries. Free roam keeps your progress.</p>',
-   [['Restart The Fifth Light',()=>{freeTrip=null;step=rounds=cleared=0;west=true;save();$('#newStory').hidden=true;go.textContent='New Game';intro()}],['Free roam',()=>{close();startFree()}],['Back',close]])
+  show('A new winter','<p>Starting over replaces your homestead, mail and deliveries. Free roam keeps your progress.</p>',
+   [['Start a new winter',fresh],['Free roam',()=>{close();startFree()}],['Back',close]])
  }
  $('#newStory').onclick=newGame
- $('#newStory').hidden=!stored
+ $('#newStory').hidden=!winter.started
  document.body.classList.add('welcome')
  go.onclick=()=>{
   if(mode!=='ready')return startRun()
   if(freeTrip){const track=freeTrip;freeTrip=null;startFree();restoreTrip(track);return}
-  if(checkpoint)return launchPost(true)
-  intro()
+  if(winter.where==='road'&&checkpoint)return launchPost(true)
+  home()
  }
  roam.onclick=()=>mode==='ready'||active?startFree():intro()
  $('#restart').onclick=()=>active?launchPost():startFree()
  const keyboard=window.onkeydown
  window.onkeydown=e=>{
   if(settings.open)return
+  if(mode==='home'||homestead.reading()){if(e.code==='Escape')homestead.back();return}
   if(dialog){
    if(e.code==='Escape'&&returnMode==='running'&&box.querySelector('canvas'))close()
    return
@@ -1463,14 +1483,14 @@ const winterPost=(()=>{
   }
   keyboard(e)
  }
- go.textContent=stored?'Resume':'New Game'
+ go.textContent=winter.started?'Resume':'New Game'
  hint.innerHTML=checkpoint?'Your team is waiting on the road to '+target().name+'.':step===5?'Five lights are burning. The post is open.':step?'Your next parcel is waiting in '+towns[origin()].name+'.':'Five villages. One lamp gone dark.<br>Carry the winter post across Long Lake.'
 
  function update(dt){
   packet.visible=active&&!ceremony
-  tin.visible=step===0
-  lamp.visible=step===3
-  letterPack.visible=step===4||step<3&&job()[0]===2
+  tin.visible=winter.mail<0&&step===0
+  lamp.visible=winter.mail<0&&step===3
+  letterPack.visible=winter.mail<0&&(step===4||step<3&&job()[0]===2)
   parcel.visible=!lamp.visible&&!letterPack.visible&&!tin.visible
   const now=weatherTime.value
   for(const [id,t] of stationObjects.entries()){
@@ -1526,6 +1546,14 @@ const winterPost=(()=>{
    else if(time-treeStop>2&&time<4)$('#cue').textContent='Enter the gold circle · Tap for map'
   }
  }
- return {update,cameraShot,villager,mainMenu}
+ function depart(index){
+  if(checkpoint&&index===winter.mail)return launchPost(true)
+  winter.mail=index
+  launchPost(false,index>=0||origin()===0)
+ }
+ return {update,cameraShot,villager,mainMenu,home,title,depart,startFree,travelHome,
+  active:()=>active,story:()=>step===5?after[rounds%5]:letters()[step],origin,
+  hasTrip:()=>!!checkpoint,build:()=>buildYard({izba,block,panes,oldPaint,timbers,pineFinish})}
 })()
+const homestead=makeHome(winterPost)
 requestAnimationFrame(frame)

@@ -193,28 +193,34 @@ const daySky=new T.Color(0xdee6ff),nightSky=new T.Color(0x95b9ff)
 const amberLight=new T.Color(0xffbd80),moonlight=new T.Color(0xbadfff)
 const noon={value:0},highSun=new T.Color(0xfff3dc),blueSky=new T.Color(0xc5e5ff)
 const fixedSun=daylight.clone(),sunPath=new T.Vector3()
+const auroral={value:1}
 let solarTime=0
 function updateLight(dt,x,s,yaw){
  // Eight minutes from first light back to dawn. Freeze on pause and in photos.
+ const live=homestead.live()
  const preview=mode==='ready'&&!document.getElementById('preferences')?.open
- const snowing=!preview&&skyMode==='blizzard'
- const squall=storm.value+=(Number(snowing)-storm.value)*(1-Math.exp(-dt*3.8))
- const cycling=!preview&&skyMode==='cycle'
- if(cycling&&mode==='running')solarTime=(solarTime+dt)%480
- const phase=solarTime*PI/240+.12,altitude=sin(phase)
+ const conditions=homestead.conditions
+ const overcast=live?conditions.cloud:Number(!preview&&skyMode==='blizzard')
+ const squall=storm.value+=(overcast-storm.value)*(1-Math.exp(-dt*3.8))
+ const cycling=live||(!preview&&skyMode==='cycle')
+ if(!live&&cycling&&mode==='running')solarTime=(solarTime+dt)%480
+ const phase=live?(winter.minutes%1440-525)*PI/495:solarTime*PI/240+.12
+ const altitude=live?sin(clamp(phase,-PI/2,1.5*PI)):sin(phase)
  const blend=1-Math.exp(-dt*2.6)
- const night=cycling?1-T.MathUtils.smoothstep(altitude,-.16,.105):Number(preview||skyMode==='aurora')
+ const night=cycling?1-T.MathUtils.smoothstep(altitude,-.34,.09):Number(preview||skyMode==='aurora')
  noon.value+=((cycling?T.MathUtils.smoothstep(altitude,.16,.84):0)-noon.value)*blend
- if(cycling)sunPath.set(-.62*cos(phase),Math.max(.028,.55*altitude),-1).normalize()
+ if(cycling)sunPath.set(-(live?1.44:.62)*cos(phase),Math.max(.028,.55*altitude),-1).normalize()
  daylight.lerp(cycling?sunPath:fixedSun,blend).normalize()
-
+ const orbit=(winter.minutes%1440+210)*PI/720
+ lunarAxis.set(live?1.21*cos(orbit):.096,live?Math.max(.09,.61*sin(orbit)):.227,-1).normalize()
+ auroral.value+=((live?conditions.lights:1)-auroral.value)*blend
  const u=polar.value+=(night-polar.value)*(1-Math.exp(-dt*4.8))
  skyFill.color.copy(daySky).lerp(blueSky,noon.value).lerp(nightSky,u).lerp(stormSky,squall)
  skyFill.groundColor.copy(bounceDay).lerp(bounceNight,u)
  const cover=landNoise(x,s,51,12)
  eyeAdapt+=(cover-eyeAdapt)*(1-Math.exp(-dt*1.65))
- skyFill.intensity=1.56-.74*u+.16*eyeAdapt+.34*squall-.14*outbreak.value
- scene.fog.color.copy(dayMist).lerp(nightMist,u).lerp(cloudMist,squall)
+ skyFill.intensity=1.56-.74*u+.16*eyeAdapt+.34*squall*(1-u)-.14*outbreak.value
+ scene.fog.color.copy(dayMist).lerp(nightMist,u).lerp(cloudMist,squall*(1-.96*u))
  const lakeView=Math.max(T.MathUtils.smoothstep(surfaceHeight(x,s),15,42),1-T.MathUtils.smoothstep(lakeMargin(x,s),.28,1.3))
  // Gradual changes in visibility keep crossing a shoreline from pulling
  // the fog back and forth on every small change of surface.
@@ -227,7 +233,7 @@ function updateLight(dt,x,s,yaw){
  const strength=outbreak.value=squall*Math.min(1,.08+.21*lakeView+.83*pulse)
  // Preserve steering time through gusts, without snapping when braking.
  runVisibility.value+=(T.MathUtils.smoothstep(v,3,14)-runVisibility.value)*(1-Math.exp(-dt*1.65))
- const whiteout=(squall*.54+.23*strength)*(1-.24*runVisibility.value)
+ const whiteout=(live?conditions.fog*.51+conditions.snow*(.49+.22*pulse):squall*.54+.23*strength)*(1-.24*runVisibility.value)
  const veil=Math.max(whiteout,drift*(1-.45*squall))
  const near=T.MathUtils.lerp((29+11*lakeView)*(1-.95*veil),68,flight.value)
  const far=T.MathUtils.lerp((157+8*lakeView)*(1-.84*veil)-strength*5,361-41*veil,flight.value)
@@ -313,7 +319,7 @@ if(renderer.isWebGLRenderer&&renderer.capabilities.isWebGL2&&T.Data3DTexture){
 const lunarMap=renderer.isWebGLRenderer?new T.TextureLoader().load('lunar.jpg'):null
 const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
  defines:cloudBank.value?{VOLUME_SKY:1}:{},
- uniforms:{outbreak,storm,noon,cloudBank,cloudOffset:{value:new T.Vector2(.37,.12)},lunarMap:{value:lunarMap},moonAxis:{value:lunarAxis},grain:{value:weatherNoise},polar,weatherTime:skyClock,lightDir:{value:daylight},sunsetStyle:{value:new T.Vector4(-.039,.01,.53,.95)}},
+ uniforms:{auroral,outbreak,storm,noon,cloudBank,cloudOffset:{value:new T.Vector2(.37,.12)},lunarMap:{value:lunarMap},moonAxis:{value:lunarAxis},grain:{value:weatherNoise},polar,weatherTime:skyClock,lightDir:{value:daylight},sunsetStyle:{value:new T.Vector4(-.039,.01,.53,.95)}},
  side:T.BackSide,depthWrite:false,
  vertexShader:`varying vec3 skyDir;
  void main(){
@@ -321,7 +327,9 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
   vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
   gl_Position=p.xyww;
  }`,
- fragmentShader:`varying vec3 skyDir;
+ fragmentShader:`
+ uniform float auroral;
+varying vec3 skyDir;
  uniform float noon,storm,outbreak;uniform sampler2D grain;uniform vec4 sunsetStyle;uniform vec3 lightDir;uniform float weatherTime,polar;
  float hashSky(vec2 cell){
   vec3 p=fract(cell.xyx*vec3(.1031,.1030,.0973));
@@ -458,7 +466,7 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
    float fold=.24+.57*waves+.41*beam;
    vec3 edge=mix(vec3(.015,.91,.42),vec3(.024,.34,.93),k*.41);
    vec3 rayTint=mix(edge,vec3(.59,.084,.87),smoothstep(.035,.19,y));
-   col+=rayTint*(.71*base+.12*glow+.125*exp(-abs(y-.013)*92.))*fold*(.36+.64*pulse);
+   col+=auroral*rayTint*(.71*base+.12*glow+.125*exp(-abs(y-.013)*92.))*fold*(.36+.64*pulse);
   }
   // Island Passage's asymmetric scattering, with the curtains behind the disc.
   const float phase=.42,radius=.0215;
@@ -669,7 +677,7 @@ const horizon=new T.Mesh(new T.SphereGeometry(1,40,24),new T.ShaderMaterial({
    float ragged=texture2D(grain,windUV*5.1+roll*.015).b;
    vec3 ceiling=mix(vec3(.103,.145,.195),vec3(.42,.51,.57),roll*.78+ragged*.22);
    ceiling+=vec3(.17,.16,.136)*smoothstep(.53,.99,facing)*(.8-roll*.46);
-   winter=mix(winter,mix(vec3(.509,.597,.665),ceiling,smoothstep(.01,.38+.31*outbreak,alt)),storm);
+   winter=mix(winter,mix(vec3(.509,.597,.665),ceiling,smoothstep(.01,.38+.31*outbreak,alt)),storm*(1.-.92*polar));
   }
   gl_FragColor=vec4(winter,1.);
   #include <colorspace_fragment>
@@ -1177,6 +1185,7 @@ function drainage(X,D){
 }
 // The post yards are world coordinates shared by the landscape, collision
 // geometry, route chart and the people who live here. Positive D is north.
+const homeD=-96
 const settlements=[
  {name:'Pinewood',X:0,D:0,person:'Vera',trade:'Postmistress',color:0x933c28},
  {name:'Gull Isle',X:307.2,D:980.4,person:'Anya',trade:'Island nurse',color:0x28716c},
@@ -1215,8 +1224,10 @@ for(const [i,A] of settlements.entries())for(let j=i+1;j<settlements.length;j++)
 function wayDistance(X,D,trace,k){
  const nearby=wayGrid.get(wayKey(X,D))
  if(trace)trace.setXY(k,100,0)
- if(!nearby)return 100
- let closest=10000
+ const spur=Math.hypot(X,D-T.MathUtils.clamp(D,homeD,0))
+ if(spur<100&&trace)trace.setXY(k,X,D-homeD)
+ if(!nearby)return Math.min(100,spur)
+ let closest=Math.min(10000,spur*spur)
  for(const f of nearby){
   const u=X-f.X,v=D-f.D
   const r=Math.max(0,Math.min(f.l,u*f.u+v*f.v))
@@ -1230,7 +1241,7 @@ function wayDistance(X,D,trace,k){
  return Math.sqrt(closest)
 }
 function yardDistance(X,D){
- let d=1e4
+ let d=Math.min(1e4,X*X+(D-homeD)**2)
  for(const town of settlements){
   const dx=town.X-X,dd=town.D-D
   if(abs(dx)<100&&abs(dd)<100)d=Math.min(d,dx*dx+dd*dd)
@@ -2020,6 +2031,20 @@ packedMaterial.onBeforeCompile=shader=>{
    pool+=exp(-dot(delta,delta)*.39);
   }
   outgoingLight+=vec3(.83,.394,.113)*(.24+polar*.71)*pool*diffuseColor.rgb;
+  // Snow around Fireweed's hearth catches the light from the porch
+  // and the two gate lamps. Narrow compressed paths join the buildings.
+  vec2 yard=ground.xz-vec2(0.,96.);
+  if(dot(yard,yard)<245.){
+   vec2 hearth=yard-vec2(-2.17,1.8);
+   vec2 porch=yard-vec2(4.1,-2.95);
+   vec2 gate=vec2(abs(yard.x)-2.48,yard.y-8.05);
+   float fire=exp(-dot(hearth,hearth)*.54)*(.92+.08*sin(weatherTime*6.));
+   float glow=fire+exp(-dot(porch,porch)*.22)*.64+.57*exp(-dot(gate,gate)*.72);
+   float path=min(abs(yard.x+.26*sin(yard.y*1.16)),abs(yard.y+.52*yard.x+.36*sin(yard.x*2.)));
+   float walking=(1.-smoothstep(.27,.68,path+.24*(grain.g-.5)))*(1.-smoothstep(5.,10.,length(yard)));
+   outgoingLight*=1.-.32*walking*(.65+.78*grain.g);
+   outgoingLight+=vec3(.72,.281,.061)*glow*(.31+.57*polar);
+  }
   // Broken slate under cornices. Sample the vertical face in metres.
   if(snowNormal.y<.91 && roadDist>5.){
    vec2 wall=vec2(ground.z+.39*ground.x,ground.y+.13*ground.z);
