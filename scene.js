@@ -50,6 +50,7 @@ if(renderer.isWebGLRenderer){
  })
  lens.add(new T.Mesh(new T.PlaneGeometry(2,2),finish))
  renderer.render=(world,eye)=>{
+  if(world===scene&&eye===camera){impressions.flush();trimForest()}
   render(world,eye)
   if(world!==scene||renderer.getRenderTarget())return
   const {width:w,height:h}=renderer.domElement
@@ -64,8 +65,12 @@ if(renderer.isWebGLRenderer){
   render(lens,ortho)
  }
 }
+const mobileGPU=matchMedia('(pointer: coarse)').matches
+function pixelCeiling(){
+ return Math.min(devicePixelRatio,mobileGPU?1.4:1.6,Math.sqrt((mobileGPU?1000000:1600000)/(innerWidth*innerHeight)))
+}
 function resize(){
- renderer.setPixelRatio(Math.min(devicePixelRatio,1.6,Math.sqrt(1600000/(innerWidth*innerHeight))))
+ renderer.setPixelRatio(pixelCeiling())
  renderer.setSize(innerWidth,innerHeight)
  camera.aspect=innerWidth/innerHeight
  camera.fov=camera.aspect<.85?74:56
@@ -95,7 +100,7 @@ if(renderer.isWebGLRenderer){
  const cam=sun.shadow.camera
  Object.assign(cam,{left:-24,right:24,top:16,bottom:-16,near:.5,far:188})
  cam.updateProjectionMatrix()
- sun.shadow.mapSize.set(2048,1366)
+ sun.shadow.mapSize.set(mobileGPU?1536:2048,mobileGPU?1024:1366)
  sun.shadow.bias=-.00012
  sun.shadow.normalBias=.0075
 }
@@ -111,7 +116,7 @@ function trackSun(x,d){
  if(freeRoam)shadowCenter.set(x+4*sin(viewYaw),surfaceHeight(x,d),-d-4*cos(viewYaw))
  else shadowCenter.set(x,driveY(d+9),-d-12)
  for(const axis of [across,vertical]){
-  const scale=axis===across?2048/48:1366/32
+  const scale=axis===across?sun.shadow.mapSize.x/48:sun.shadow.mapSize.y/32
   const units=shadowCenter.dot(axis)*scale
   shadowCenter.addScaledVector(axis,(Math.round(units)-units)/scale)
  }
@@ -1539,13 +1544,35 @@ const impressions=(()=>{
  const map=new T.DataTexture(data,1024,1024,renderer.capabilities?.isWebGL2?T.RedFormat:T.LuminanceFormat)
  map.minFilter=map.magFilter=T.LinearFilter
  map.wrapS=map.wrapT=T.RepeatWrapping
+ // Keep the circular imprint texture resident. Collect each frame's paw and
+ // runner writes into a single world-space rectangle, splitting only at wraps.
+ const patch=new T.DataTexture(null,1,1,map.format),offset=new T.Vector2()
+ const scratch=new Uint8Array(data.length)
+ let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity
+ function upload(i,j,w,h){
+  if(!renderer.isWebGLRenderer||w<=0||h<=0)return
+  if(w>=1024&&h>=1024){map.needsUpdate=true;return}
+  i&=1023;j&=1023
+  if(i+w>1024){upload(0,j,i+w-1024,h);w=1024-i}
+  if(j+h>1024){upload(i,0,w,j+h-1024);h=1024-j}
+  for(let row=0,k=j*1024+i;row<h;row++,k+=1024)
+   scratch.set(data.subarray(k,k+w),row*w)
+  patch.image.width=w;patch.image.height=h;patch.image.data=scratch
+  renderer.copyTextureToTexture(offset.set(i,j),patch,map)
+ }
+ function flush(){
+  if(right<left)return
+  if(right-left>=1024||bottom-top>=1024)map.needsUpdate=true
+  else upload(left,top,right-left+1,bottom-top+1)
+  left=top=Infinity;right=bottom=-Infinity
+ }
  let prev=null,bx,bd
  // A coarse copy keeps old trails visible past the nearby detail window.
  const historyOrigin=new T.Vector2(),history=new Uint8Array(512*1024)
  const distant=new T.DataTexture(history,512,1024,map.format)
  distant.magFilter=distant.minFilter=T.LinearFilter
  const swaths=new Array(6)
- let changed=false,lastUpload=0,lastSnow=0
+ let changed=false,lastUpload=0,lastSnow=0,dustRow=0,aging=null
  const packed=new Map()
  const snowCell=(X,D)=>Math.round(D*4)*16777216+Math.round(X*4)
  function depthAt(X,D){
@@ -1556,7 +1583,7 @@ const impressions=(()=>{
   return base*(1-.72*compression)
  }
  const tileKey=(i,j)=>j*16777216+i
- function reset(){lastSnow=weatherTime.value;history.fill(0);distant.needsUpdate=true;swaths.fill(null);packed.clear();tiles.clear();data.fill(64);map.needsUpdate=true;prev=null;bx=bd=NaN}
+ function reset(){left=top=Infinity;right=bottom=-Infinity;lastSnow=weatherTime.value;dustRow=0;aging=null;history.fill(0);distant.needsUpdate=true;swaths.fill(null);packed.clear();tiles.clear();data.fill(64);map.needsUpdate=true;prev=null;bx=bd=NaN}
  reset()
  function prepare(X,D){
   const a=Math.floor(X/2),b=Math.floor(D/2)
@@ -1573,15 +1600,23 @@ const impressions=(()=>{
   }
   // Fresh snowfall fills old trenches. Refresh the backing tiles over
   // time, including unloaded ones when they return to the detail window.
-  const tick=Math.floor((weatherTime.value-lastSnow)/6)
-  if(tick>0){
+  // Spread the six-second refill over 32 slices instead of visiting
+  // half a million history pixels plus every packed cell in one frame.
+  const tick=weatherTime.value-lastSnow>=.1875
+  if(tick){
    lastSnow=weatherTime.value
-   for(const [cell,value] of packed){
-    if(value<.025)packed.delete(cell)
-    else packed.set(cell,value*.935)
-   }
-   for(let k=0;k<history.length;k++)history[k]=Math.round(history[k]*.937)
-   changed=true
+   if(!dustRow)aging=packed.keys()
+   const end=(dustRow+1)*16384
+   for(let k=dustRow*16384;k<end;k++)history[k]=Math.round(history[k]*.937)
+   dustRow=(dustRow+1)%32
+   if(!dustRow)changed=true
+  }
+  if(aging)for(let n=0;n<640;n++){
+   const entry=aging.next()
+   if(entry.done){aging=null;break}
+   const cell=entry.value,value=packed.get(cell)
+   if(value<.025)packed.delete(cell)
+   else packed.set(cell,value*.935)
   }
   center.set(X,D)
   if(changed&&performance.now()-lastUpload>220){
@@ -1589,8 +1624,10 @@ const impressions=(()=>{
   }
   if(!tick&&a===bx&&b===bd)return
   for(let j=b-8;j<b+8;j++)for(let i=a-8;i<a+8;i++){
-   if(!tick&&i>=bx-8&&i<bx+8&&j>=bd-8&&j<bd+8)continue
+   const resident=i>=bx-8&&i<bx+8&&j>=bd-8&&j<bd+8
+   if(resident&&(!tick||(j&15)!==(dustRow&15)))continue
    const tile=tiles.get(tileKey(i,j))
+   if(resident&&(!tile||weatherTime.value-tile.dusted<5.9))continue
    if(tile){
     const age=weatherTime.value-(tile.dusted??weatherTime.value)
     if(age>=5.9){
@@ -1608,11 +1645,20 @@ const impressions=(()=>{
   // Keep recent tracks while bounding memory on long expeditions.
   while(tiles.size>3072)tiles.delete(tiles.keys().next().value)
   while(packed.size>90000)packed.delete(packed.keys().next().value)
-  bx=a;bd=b;map.needsUpdate=true
+  if(!Number.isFinite(bx)||abs(a-bx)>=16||abs(b-bd)>=16)map.needsUpdate=true
+  else{
+   // Reload only the columns or rows newly exposed by the moving window.
+   if(a!==bx)upload(((a>bx?bx+8:a-8)&15)*64,0,64*abs(a-bx),1024)
+   if(b!==bd)upload(0,((b>bd?bd+8:b-8)&15)*64,1024,64*abs(b-bd))
+   if(tick)upload(0,(dustRow&15)*64,1024,64)
+  }
+  bx=a;bd=b
  }
  function press(x,d,w,h,angle,strength,churn=0){
   const ca=cos(angle),sa=sin(angle),extent=Math.ceil(1.54*Math.max(w,h)*32)
   const row=Math.round(d*32),col=Math.round(x*32)
+  left=Math.min(left,col-extent);right=Math.max(right,col+extent)
+  top=Math.min(top,row-extent);bottom=Math.max(bottom,row+extent)
   for(let j=row-extent;j<=row+extent;j++){
    const dz=j/32-d
    for(let i=col-extent;i<=col+extent;i++){
@@ -1645,7 +1691,6 @@ const impressions=(()=>{
     data[(j&1023)*1024+(i&1023)]=tile[k]
    }
   }
-  map.needsUpdate=true
  }
  // Sweep between steps by distance so a low frame rate does not leave
  // gaps. Each dog travels its own line. Turning widens the channels.
@@ -1737,7 +1782,7 @@ const impressions=(()=>{
    }
   }
  }
- return {map,distant,historyOrigin,center,prepare,paw,passage,runners,liftRunners(){prev=null},reset,depthAt}
+ return {map,distant,historyOrigin,center,prepare,flush,paw,passage,runners,liftRunners(){prev=null},reset,depthAt}
 })()
 const selectedLane={value:0}
 // One filtered texture for snow at boot scale. RG stores surface slopes,
@@ -2914,12 +2959,16 @@ function crown(variant,windward=false){
    }
   }
  }
- const points=[],colors=[],tex=[],indices=[]
+ const points=[],colors=[],tex=[],indices=[],distantIndices=[]
  // Each limb has a curved spine and independently drooping sprays.
  // Darker inner needles and lighter tips give the canopy depth in fog.
  const layers=windward?40:51
  function spray(ox,oy,oz,a,radius,fall,width,load,side){
   const ca=cos(a),sa=sin(a),steps=side?3:5
+  // Keep each original limb and its UVs, but span the curve with
+  // two sections when its smaller folds are subpixel.
+  const start=points.length/3,mid=start+(side?3:6),end=start+steps*3
+  distantIndices.push(start,mid,mid+2,start,mid+2,start+2,mid,end,end+2,mid,end+2,mid+2)
   for(let k=0;k<=steps;k++)for(let l=-1;l<=1;l++){
    const u=k/steps,r=u*radius
    const w=l*width*(.14+.78*sin(PI*u)+.11*u)+radius*.073*u*u*sin(a*3.)
@@ -2973,6 +3022,10 @@ function crown(variant,windward=false){
  cap.setAttribute('position',new T.Float32BufferAttribute(snow,3))
  cap.setAttribute('color',new T.Float32BufferAttribute(tints,3))
  cap.setIndex(faces);cap.computeVertexNormals()
+ const distant=new T.BufferGeometry()
+ for(const [name,attr] of Object.entries(g.attributes))distant.setAttribute(name,attr)
+ distant.setIndex(distantIndices)
+ g.userData.distant=distant
  g.userData.cap=cap
  return g
 }
@@ -3199,9 +3252,9 @@ function* buildTerrain(tx,td){
  const N=spanMetres,L=N+3,x0=tx*N,d0=td*N
  const heights=new Float32Array(L*L),ice=new Float32Array(L*L),glacier=new Float32Array(L*L)
  const node=new T.Group(),trees=[]
- const tile={node,heights,trees,tx,td}
+ const tile={node,heights,trees,tx,td,forest:[]}
  for(let j=-1;j<=N+1;j++)for(let i=-1;i<=N+1;i++){
-  if(i===-1&&j>0&&j%8===0)yield
+  if(i===-1&&j>0&&j%3===0)yield
   const k=(j+1)*L+i+1,flow=drainage(x0+i,d0+j),m=lakeMargin(x0+i,d0+j,flow)
   heights[k]=landHeight(x0+i,d0+j,m,flow)
   glacier[k]=glacierMask(flow)
@@ -3210,7 +3263,7 @@ function* buildTerrain(tx,td){
  const g=new T.PlaneGeometry(N,N,N,N),p=g.attributes.position,n=g.attributes.normal
  const depth=new Float32Array(p.count*4),colors=new Float32Array(p.count*3)
  for(let j=0,k=0;j<=N;j++)for(let i=0;i<=N;i++,k++){
-  if(i===0&&j%12===0)yield
+  if(i===0&&j%6===0)yield
   const h=(j+1)*L+i+1
   p.setXYZ(k,x0+i,heights[h]+.002,-d0-j)
   const dx=heights[h-1]-heights[h+1],dz=heights[h+L]-heights[h-L],len=Math.hypot(dx,2,dz)
@@ -3323,6 +3376,7 @@ function* buildTerrain(tx,td){
  // Jittered cells fill the spaces between the trunk lines without
  // overlapping clumps or leaving regular gaps at chunk boundaries.
  for(let i=0;i<121;i++){
+  if(i%16===0)yield
   const tree=treeSite(tx,td,i,trees)
   if(!tree)continue
   const {X,D,altitude,w,a,h,kind,birch,lane,pick}=tree
@@ -3383,6 +3437,11 @@ function* buildTerrain(tx,td){
   mesh.receiveShadow=material===granitePaint||material===glacierPaint||material===branchPaint||material===corePaint||material===rimePaint
   mesh.castShadow=material!==rimePaint
   node.add(mesh)
+  if(material===branchPaint||material===rimePaint||material===corePaint||geometry===sprays3D){
+   const batch=forestBatch(mesh)
+   tile.forest.push(batch)
+   if(batch.low)node.add(batch.low)
+  }
  }
  scene.add(node)
 }
@@ -3430,27 +3489,88 @@ for(const mat of [branchPaint,corePaint,granitePaint,glacierPaint,rimePaint]){
  }
 }
 let lastChunk='',pendingTiles=[]
-function streamTerrain(X,D){
- const a=Math.floor(X/spanMetres),b=Math.floor(D/spanMetres),key=a+','+b
- // Skip instanced vegetation once even the nearest tree is behind fog.
- for(const t of landTiles.values()){
-  const dx=Math.max(0,abs(X-(t.tx+.5)*spanMetres)-spanMetres*.5)
-  const dd=Math.max(0,abs(D-(t.td+.5)*spanMetres)-spanMetres*.5)
-  const visible=dx*dx+dd*dd<178*178
-  const near=dx*dx+dd*dd<85*85
-  if(t.renderTrees!==visible||t.nearTrees!==near){
-   for(const obj of t.node.children)if(obj.isInstancedMesh)obj.visible=obj.material===rimePaint?near:visible
-   t.nearTrees=near
-   t.renderTrees=visible
+// The shader fades needles and snow in the distance. Cull those same
+// instances before submission, keeping offscreen casters in the light volume.
+const homeForest=[],treeClip=new T.Frustum(),treeVP=new T.Matrix4(),treeBounds=new T.Sphere()
+function forestBatch(mesh){
+ const g=mesh.geometry
+ const fine=g.userData.distant
+ const list=mesh.instanceMatrix.array.slice()
+ const range=mesh.material===rimePaint?56:
+  g===rootBed||g===fallenSpray?44:g===willow?68:149
+ const low=fine?new T.InstancedMesh(fine,mesh.material,mesh.count):null
+ const caster=mesh.castShadow
+ for(const m of [mesh,low])if(m){
+  m.receiveShadow=mesh.receiveShadow
+  m.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  m.frustumCulled=true
+  m.userData.members=new Int32Array(mesh.count).fill(-1)
+ }
+ // Retain a matrix buffer until membership changes, even while turning.
+ function include(m,j,count){
+  const ids=m.userData.members
+  if(ids[count]!==j){
+   ids[count]=j
+   const a=m.instanceMatrix.array
+   for(let i=0;i<16;i++)a[count*16+i]=list[j*16+i]
+   m.userData.dirty=true
   }
  }
+ function finish(m,count,shade){
+  m.visible=count>0;m.castShadow=shade;m.count=count
+  if(m.userData.dirty||m.userData.lastCount!==count){
+   if(m.userData.dirty)m.instanceMatrix.needsUpdate=true
+   if(count)m.computeBoundingSphere()
+   m.userData.lastCount=count;m.userData.dirty=false
+  }
+ }
+ const sphere=treeBounds
+ return {low,refresh(cx,cz){
+  let n=0,k=0,shade=false,lowShade=false
+  for(let j=0;j<list.length/16;j++){
+   const i=j*16,X=list[i+12],Y=list[i+13],Z=list[i+14]
+   const dx=X-cx,dz=Z-cz,r2=dx*dx+dz*dz
+   if(r2>range*range)continue
+   const h=abs(list[i+5]),w=Math.hypot(list[i],list[i+2])
+   const radius=.63*Math.max(w,h)+1.5
+   sphere.center.set(X,Y,Z);sphere.radius=radius
+   const lx=X-shadowCenter.x,ly=Y-shadowCenter.y,lz=Z-shadowCenter.z
+   const shadow=caster&&abs(lx*across.x+lz*across.z)<24+radius
+    &&abs(lx*vertical.x+ly*vertical.y+lz*vertical.z)<16+radius
+    &&lx*lightAxis.x+ly*lightAxis.y+lz*lightAxis.z<120+radius
+   if(!shadow&&!treeClip.intersectsSphere(sphere))continue
+   if(low&&r2>48*48){
+    include(low,j,k++);lowShade||=shadow
+   }else{
+    include(mesh,j,n++);shade||=shadow
+   }
+  }
+  finish(mesh,n,shade)
+  if(low)finish(low,k,lowShade)
+ }}
+}
+function trimForest(){
+ camera.updateMatrixWorld()
+ treeClip.setFromProjectionMatrix(treeVP.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+ const cx=camera.position.x*(1-flight.value)+sledXZ.value.x*flight.value
+ const cz=camera.position.z*(1-flight.value)+sledXZ.value.y*flight.value
+ for(const batch of homeForest)batch.refresh(cx,cz)
+ for(const tile of landTiles.values()){
+  const dx=Math.max(0,abs(cx-(tile.tx+.5)*spanMetres)-spanMetres*.5)
+  const dz=Math.max(0,abs(cz+(tile.td+.5)*spanMetres)-spanMetres*.5)
+  tile.node.visible=dx*dx+dz*dz<181*181
+  if(tile.node.visible)for(const batch of tile.forest)batch.refresh(cx,cz)
+ }
+}
+function streamTerrain(X,D){
+ const a=Math.floor(X/spanMetres),b=Math.floor(D/spanMetres),key=a+','+b
  // Build the outer ring over several frames. A restart or a large jump
  // must populate the full visible area before drawing any snow.
  if(key===lastChunk){
   if(pendingTiles.length){
    const task=pendingTiles.at(-1),[i,j]=task
    const job=task.job??=buildTerrain(i,j)
-   const until=performance.now()+2.4
+   const until=performance.now()+1.15
    do{
     if(job.next().done){
      pendingTiles.pop()

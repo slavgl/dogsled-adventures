@@ -2677,16 +2677,22 @@ function leadOffset(){
  return roadOffset(lead.x,lead.d)
 }
 // Adjust only render resolution if sustained frame times miss the budget.
-let last=performance.now(),sampleSeconds=0,sampleFrames=0,frameDebt=0
+let last=performance.now(),sampleSeconds=0,sampleFrames=0,frameDebt=0,smoothWindows=0
 function managePixels(dt){
  if(!renderer.isWebGLRenderer||mode!=='running'||dt<=0)return
  sampleFrames++;sampleSeconds+=dt
  if(sampleSeconds<1.5)return
  const fps=sampleFrames/sampleSeconds,current=renderer.getPixelRatio()
- const ceiling=Math.min(1.6,devicePixelRatio,Math.sqrt(1600000/(innerWidth*innerHeight)))
- if(fps<29&&current>.95){
-  renderer.setPixelRatio(Math.max(current*(fps<19?.76:.87),.95))
- }else if(fps>55&&current<ceiling-.04)renderer.setPixelRatio(Math.min(ceiling,current+.08))
+ const ceiling=pixelCeiling(),floor=mobileGPU&&fps<24?.82:.95
+ // Reallocating the full-screen buffers can itself hitch. Require six
+ // smooth seconds before trying a higher resolution again.
+ smoothWindows=fps>55?smoothWindows+1:0
+ if(fps<29&&current>floor){
+  renderer.setPixelRatio(Math.max(current*(fps<19?.76:.87),floor))
+ }else if(smoothWindows>=4&&current<ceiling-.04){
+  renderer.setPixelRatio(Math.min(ceiling,current+.08))
+  smoothWindows=0
+ }
  sampleSeconds=sampleFrames=0
 }
 // Keep the requested pitch. Slide forward along the camera arm for
@@ -2963,13 +2969,15 @@ function frame(now){
  }
  const dog=dogs[i],clock=weatherTime.value,character=temperaments[i]
  const [response,upshift,preferred,hindLag,split,suspension,tailSet]=runningStyles[i]
+ if(mode==='home')angle=homestead.placeDog(root,i)
+ const yardPace=mode==='home'&&(i===2||i===3)
  const turnDelta=dog.lastAngle===undefined?0:angleGap(angle,dog.lastAngle)
  dog.lastAngle=angle
- const stepDt=mode==='running'?dt:0
+ const stepDt=mode==='running'||yardPace?dt:0
  const closing=stepDt>0?side*.61*turnDelta/stepDt:0
  const reversing=reverseSpeed>0
- const motion=reversing?-reverseSpeed:v
- const speed=clamp(abs(motion-closing),.59*abs(motion),1.41*abs(motion))
+ const motion=yardPace?(dog.playPose?.speed||0):reversing?-reverseSpeed:v
+ const speed=yardPace?motion:clamp(abs(motion-closing),.59*abs(motion),1.41*abs(motion))
  const filter=t=>1-Math.exp(-stepDt/t)
  const lateralX=pos.x+side*.607*cos(angle),lateralD=pos.d-side*.607*sin(angle)
  const softSnow=impressions.depthAt(lateralX,lateralD)
@@ -2984,7 +2992,8 @@ function frame(now){
  dog.effort+=(Math.max(0,pull)-dog.effort)*filter(response*.64)
  dog.bracing+=(Math.max(-pull,keys.ArrowDown&&v>.1?.68:0)-dog.bracing)*filter(.14+response*.42)
  const walking=1-T.MathUtils.smoothstep(dog.speed,1.04,2.42)
- if(dog.speed>upshift-.59*dog.effort)dog.cantering=true
+ if(yardPace)dog.cantering=dog.speed>3.3
+ else if(dog.speed>upshift-.59*dog.effort)dog.cantering=true
  else if(dog.speed<upshift-1.15)dog.cantering=false
  dog.lope+=(Number(dog.cantering)-dog.lope)*filter(.105+response*.31)
  const gallop=dog.lope
@@ -3029,8 +3038,7 @@ function frame(now){
  let mid=new T.Vector3(hitch.x,(freeRoam?surfaceHeight(hitch.x,hitch.d):driveY(hitch.d))+.55-dog.sink*.62+.017*sin(phase+i-i%2),-hitch.d)
  const lane=side*(.606+stride*(.027*sin(clock*.98+i)+.014*sin(p)+.043*side*sweeping))
  const lead=dog.reach+(.046*sin(clock*(.86+i*.059)+i*2.4)+.031*sin(p-.45)*suspension)*stride
- root.position.set(pos.x+lane*cos(angle)+lead*sin(angle),0,-pos.d+lane*sin(angle)-lead*cos(angle))
- if(mode==='home')angle=homestead.placeDog(root,i)
+ if(mode!=='home')root.position.set(pos.x+lane*cos(angle)+lead*sin(angle),0,-pos.d+lane*sin(angle)-lead*cos(angle))
  if(mode==='running'&&(speed>.22))impressions.passage(i,root.position.x,-root.position.z,angle)
  const onBank=freeRoam||abs(root.position.x-driveX(-root.position.z))>2
  if(onBank){
@@ -3268,7 +3276,7 @@ function frame(now){
   // Detect crossings, including an entire short stance between mobile frames.
   const wrapped=track.cycle!==undefined&&(reversing?cycle<=duty&&track.cycle>duty:cycle<track.cycle)
   const skipped=!reversing&&wrapped&&cycle>=duty
-  if(wrapped&&(speed>.35)){
+  if(!yardPace&&wrapped&&(speed>.35)){
    const hit=pad.clone()
    if(skipped){
     const behind=(cycle-duty*.5)*travel*root.scale.z

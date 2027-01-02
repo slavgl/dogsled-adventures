@@ -16,11 +16,11 @@ const winterLife=(()=>{
  const preload=['fisher','tracks','camp','post','wolves','owl','grouse','squall']
  function begin(){
   if(!cache.has('herd')&&deer.length<24&&
-    (deer.length||lakeMargin(x,s)<1.55||lakeMargin(x+123*sin(heading),s+123*cos(heading))<1.1)){
+    (deer.length||mode==='home'||lakeMargin(x,s)<1.55||lakeMargin(x+123*sin(heading),s+123*cos(heading))<1.1)){
    deer.push(runner(nursery,'herd',deer.length))
   }
   // Amortize first-use mesh construction over quiet menu and rest frames.
-  if(preload.length&&(mode==='ready'||mode==='running'&&v===0&&!reverseSpeed)){
+  if(preload.length&&(mode==='ready'||mode==='home'||mode==='running'&&v===0&&!reverseSpeed)){
    const kind=preload.shift()
    if(!cache.has(kind)){
     const rig=build(kind)

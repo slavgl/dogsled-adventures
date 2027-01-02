@@ -974,19 +974,14 @@ const winterPost=(()=>{
   c.font='bold 10px system-ui';c.textAlign='center';c.fillStyle=next?'#412319':'#fff5d0'
   c.fillText(done?'✓':label,u,v+3.5)
  }
- const tiles=new Map()
- function miniChart(route){
-  const c=mini.getContext('2d'),zoom=.193
-  c.setTransform(2,0,0,2,0,0)
-  c.fillStyle='#e8d9b6';c.fillRect(0,0,96,96)
-  // Cache relief by world grid cell. Only newly exposed edges need sampling.
-  if(tiles.size>2600)tiles.clear()
-  for(let i=Math.floor(x/20)-13;i<=Math.floor(x/20)+13;i++)
-   for(let j=Math.floor(s/20)-13;j<=Math.floor(s/20)+13;j++){
-    const u=48+(i*20-x)*zoom,w=48+(s-j*20)*zoom
-    if((u-48)**2+(w-48)**2>2704)continue
-    const key=i+65536*j
-    if(!tiles.has(key)){
+ // A north-up ring of 32x32 small cells. Roll one strip into the
+ // offscreen margin as the sled crosses a cell, then just blit while moving.
+ const reliefGrid=document.createElement('canvas')
+ reliefGrid.width=reliefGrid.height=256
+ const paper=reliefGrid.getContext('2d')
+ let gridX,gridD
+ function paintCell(i,j){
+  const u=(i&31)*8+4,w=(-j&31)*8+4,zoom=.2
      const X=i*20,D=j*20,h=landHeight(X,D)
      const m=lakeMargin(X,D),edges=[]
      if(abs(m-1)<.67){
@@ -996,14 +991,30 @@ const winterPost=(()=>{
        edges.push([dx*zoom,-dd*zoom])
       }
      }
-     tiles.set(key,{f:m<1?0:h>16?1:terrainRandom(i,j,6)>.59&&yardDistance(X,D)>42?2:3,edges})
-    }
-    const {f,edges}=tiles.get(key)
-    if(f<2){c.fillStyle=f?'#c8b797':'#7aafb8';c.fillRect(u-2.1,w-2.1,4.3,4.3)}
-    c.fillStyle='#465b65'
-    for(const [du,dv] of edges)c.fillRect(u+du-.61,w+dv-.61,1.22,1.22)
-    if(f===2&&!edges.length){c.fillStyle='#788d78';c.beginPath();c.moveTo(u,w-1.9);c.lineTo(u-1.5,w+1.5);c.lineTo(u+1.5,w+1.5);c.fill()}
+  const f=m<1?0:h>16?1:terrainRandom(i,j,6)>.59&&yardDistance(X,D)>42?2:3
+  paper.fillStyle=f===0?'#7aafb8':f===1?'#c8b797':'#e8d9b6'
+  paper.fillRect(u-4,w-4,8,8)
+  paper.fillStyle='#465b65'
+  for(const [du,dv] of edges)paper.fillRect(u+2*du-1.1,w+2*dv-1.1,2.2,2.2)
+  if(f===2&&!edges.length){
+   paper.fillStyle='#788d78';paper.beginPath();paper.moveTo(u,w-3.8)
+   paper.lineTo(u-3,w+3);paper.lineTo(u+3,w+3);paper.fill()
+  }
+ }
+ function miniChart(route){
+  const c=mini.getContext('2d'),zoom=.2
+  const col=Math.floor(x/20),row=Math.floor(s/20)
+  if(col!==gridX||row!==gridD){
+   for(let i=col-16;i<col+16;i++)for(let j=row-16;j<row+16;j++){
+    if(i>=gridX-16&&i<gridX+16&&j>=gridD-16&&j<gridD+16)continue
+    paintCell(i,j)
    }
+   gridX=col;gridD=row
+  }
+  c.setTransform(1,0,0,1,0,0)
+  const ox=(Math.round(x*.4)+4-96)&255,oy=(Math.round(-s*.4)+4-96)&255
+  for(let u=-ox;u<192;u+=256)for(let v=-oy;v<192;v+=256)c.drawImage(reliefGrid,u,v)
+  c.setTransform(2,0,0,2,0,0)
   c.lineWidth=1.7;c.strokeStyle='#984225';c.beginPath()
   for(const [X,D] of valley.journal.slice(-230))c.lineTo(48+(X-x)*zoom,48+(s-D)*zoom)
   c.stroke()
@@ -1522,10 +1533,13 @@ const winterPost=(()=>{
    if(time-paintedAt>.087||time<paintedAt||time===lastRing){
     miniChart(route);paintedAt=time
    }
-   goal.textContent=next?(cleared+1)+' / '+route.length:ready?'Deliver':to.name
-   line.textContent=next?formatDist(distance(next)):ready?'Tap here':d<19.5?'Brake':formatDist(d)
+   const title=next?(cleared+1)+' / '+route.length:ready?'Deliver':to.name
+   const detail=next?formatDist(distance(next)):ready?'Tap here':d<19.5?'Brake':formatDist(d)
+   if(goal.textContent!==title)goal.textContent=title
+   if(line.textContent!==detail)line.textContent=detail
    hud.classList.toggle('arrived',ready)
-   hud.setAttribute('aria-label',ready?'Deliver to '+to.person:'Open postal chart for '+to.name)
+   const aria=ready?'Deliver to '+to.person:'Open postal chart for '+to.name
+   if(hud.getAttribute('aria-label')!==aria)hud.setAttribute('aria-label',aria)
    if(reversingHeld||retreat>0)return
    if(next&&d<32)$('#cue').textContent='Clear checkpoint '+(cleared+1)+' first'
    else if(d<19.5)$('#cue').textContent=ready?'Tap the delivery above':'Hold Brake to stop'

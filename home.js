@@ -48,7 +48,7 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
  // The gable faces south. Leave the centre of the yard open to Pinewood.
  izba(cabin,0,0,fireweedSite.u,fireweedSite.d,fireweedSite.yaw)
  const exterior=cabin.root.children[0]
- const solid=group(root),lights=[],posts=[]
+ const solid=group(root),lights=[]
  function join(g){finishScenery(g);for(const m of g.children)if(m.material===enamelPaint)m.material=oldPaint}
  function sign(g,text,x,y,z,w,h){
   const map=texture(512,(c,n)=>{
@@ -420,7 +420,10 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
  for(const [geometry,list] of stands){
   const m=new T.InstancedMesh(geometry,geometry.attributes.uv&&forestCrowns.includes(geometry)?branchPaint:corePaint,list.length)
   list.forEach((matrix,i)=>m.setMatrixAt(i,matrix.setPosition(matrix.elements[12],matrix.elements[13]+root.position.y,matrix.elements[14]-homeD)))
-  m.castShadow=m.receiveShadow=true;scene.add(m);posts.push(m)
+  m.castShadow=m.receiveShadow=true;scene.add(m)
+  const batch=forestBatch(m)
+  if(batch.low)scene.add(batch.low)
+  homeForest.push(batch)
  }
  join(solid)
  // A furnished room on the same site. The open fourth wall is behind
@@ -770,14 +773,17 @@ function buildYard({izba,block,panes,oldPaint,timbers,pineFinish}){
  batchParts(salmon)
  biscuit.visible=false
  return {beds,root,flag,inside,biscuit,update(t,indoors,overview){
-  const near=Math.hypot(x,s-homeD)<167
+  const near=Math.hypot(x,s-homeD)<132
   root.visible=near;solid.visible=shop.visible=fire.visible=box.visible=!indoors
   if(overview)shop.visible=box.visible=false
+  fire.visible=!indoors&&Math.hypot(x+2.17,s-homeD+1.8)<45
   cabin.root.visible=near&&!indoors
   inside.visible=indoors
-  for(const mesh of posts)mesh.visible=near
   if(!near)return
-  if(!indoors)burn(t)
+  // Keep the extra point light and animated particles out of the ride.
+  embers.visible=mode==='home'
+  if(!indoors&&Math.hypot(x+2.17,s-homeD+1.8)<45)burn(t)
+  else plume.visible=cinders.visible=false
   candle.intensity=1.32+.1*sin(t*7.3)
   deskLight.intensity=3.9+.17*sin(t*5.3)+.09*cos(t*11)
   stove.intensity=8.5+1.2*sin(t*4.61)+.69*cos(t*11)
@@ -831,6 +837,10 @@ function makeHome(post){
  @media(max-height:520px){
  #hearth #homePanel{bottom:8px;max-height:calc(100svh - 16px);width:min(51vw,390px);left:auto;right:10px;transform:none}
  #hearth #homeNav{bottom:8px;width:min(93vw,620px)}
+ #hearth #homeNav:has(.roster){flex-wrap:nowrap;width:96vw;max-width:700px}
+ #homeNav:has(.roster) .caption{display:none}
+ #homeNav .roster{grid-template-columns:repeat(6,1fr)}
+ #hearth .roster button{padding:4px 3px;font-size:12px}
  #homeHead{padding-top:7px}#winterClock{top:164px;right:3%}
  #hearth .pin{font-size:11px;padding:6px 9px}
  }
@@ -1005,6 +1015,12 @@ function makeHome(post){
   // Cut between composed scenes so the lens never passes through walls.
   drag=null
   if(type==='cabin')look=tilt=0
+  // A close-up calls the pair back to the kennel threshold.
+  if(type==='dog'&&(selected===2||selected===3)){
+   if(chaseTime%8>2.1&&chaseTime%8<7.4&&!reduceMotion)
+    viewport.animate([{opacity:.06},{opacity:1}],{duration:340})
+   chaseTime=0
+  }
   const zoom=['yard','kennel','dog'].includes(place)&&['yard','kennel','dog'].includes(type)
   if(place!==type&&!zoom){
    cameraInit=false
@@ -1087,6 +1103,14 @@ function makeHome(post){
    const d=Math.hypot((px-e.clientX)/Math.max(23,rx*innerHeight),(py-e.clientY)/Math.max(23,ry*innerHeight))
    if(d<nearest){nearest=d;hit=fn}
   }
+  if(place==='yard'||place==='kennel'){
+   // Project live body centres before the stationary house signs.
+   for(const i of [2,3]){
+    const root=dogs[i].root.position
+    target(root.x,.49,root.z+homeD,.052,.052,()=>place==='yard'?showPlace('kennel'):visitDog(i))
+   }
+   if(hit&&nearest<.78){hit();return}
+  }
   if(place==='yard'){
    target(4.4,2.4,-8,.118,.096,()=>showPlace('cabin'))
    target(7.1,1.45,1.8,.085,.07,()=>showPlace('shop'))
@@ -1136,31 +1160,51 @@ function makeHome(post){
   document.body.classList.remove('atHome');ui.hidden=true;panel.hidden=true
   roadPanel=false;equip(false);yard.biscuit.visible=false
  }
- // Take turns inviting a chase. A bow keeps the rear feet planted,
- // then a little backward hop gives the other dog room to answer.
- function playPair(i,t){
-  const phase=(t+(i===2?0:6))%12
-  const pulse=(a,b,c,d)=>T.MathUtils.smoothstep(phase,a,b)*(1-T.MathUtils.smoothstep(phase,c,d))
-  const bow=pulse(.25,.84,1.59,2.16)+.72*pulse(7.47,7.86,8.38,8.92)
-  const hop=pulse(2.04,2.36,2.39,2.71)+.72*pulse(8.77,9.08,9.13,9.47)
-  const paw=pulse(5.93,6.26,6.7,7.19)+.86*pulse(3.16,3.42,3.54,3.91)
-  const tip=pulse(4.16,4.63,5.18,5.72)
-  const approach=pulse(.32,.93,1.87,2.59)+.7*pulse(6.87,7.52,8.53,9.25)
-  const partnerLow=pulse(6.25,6.84,7.59,8.16)+.72*pulse(1.47,1.86,2.38,2.92)
-  return {bow,hop,paw,tip,approach,partnerLow}
+ // A closed run between the fire ring, sled and kennel thresholds.
+ // Distance sampling keeps both dogs apart through the bends. Reversing
+ // the loop after the next invitation puts the other dog in front.
+ let chaseTime=0
+ const loop=new T.CatmullRomCurve3([
+  [-5,.95],[-5,-.95],[-4.49,-2.49],[-3.43,-3.12],[-2.07,-2.63],
+  [-1.89,-1.41],[-3.13,-.49],[-3.99,1.23],[-4.57,1.62]
+ ].map(([x,z])=>new T.Vector3(x,0,z)),true)
+ loop.arcLengthDivisions=loop.points.length*64
+ const trackLength=loop.getLength(),gap=loop.getLengths()[64]
+ const at=new T.Vector3(),tangent=new T.Vector3(),rearPoint=new T.Vector3()
+ function playPair(i){
+  const phase=chaseTime%8,dir=chaseTime%16<8?1:-1
+  const side=i===2?-1:1,leader=side===dir
+  const ease=T.MathUtils.smoothstep
+  const pulse=(a,b,c,d)=>ease(phase,a,b)*(1-ease(phase,c,d))
+  const bow=leader?pulse(.16,.54,1.03,1.54):.62*pulse(.73,1.15,1.48,1.96)
+  const partnerLow=leader?.62*pulse(.73,1.15,1.48,1.96):pulse(.16,.54,1.03,1.54)
+  const hop=leader?pulse(1.25,1.51,1.55,1.86):0
+  const paw=leader?0:pulse(.14,.41,.56,.83)
+  const tip=pulse(7.14,7.45,7.64,7.99)
+  const t=clamp((phase-2.08-(leader?0:.17))/4.48,0,1)
+  const progress=t*t*(3-2*t)
+  const distance=(i===2?0:gap)+dir*progress*trackLength
+  const u=distance/trackLength+1
+  loop.getPointAt(u%1,at)
+  // Average the direction over a body length on tight turns.
+  loop.getPointAt((u+.67/trackLength)%1,tangent)
+  loop.getPointAt((u+1-.67/trackLength)%1,rearPoint)
+  tangent.sub(rearPoint)
+  const facing=PI*.5+side*1.03
+  const turn=leader?pulse(1.43,2.37,6.92,7.29):pulse(1.94,2.42,6.31,7.22)
+  const heading=Math.atan2(dir*tangent.x,-dir*tangent.z)
+  const pivot=leader?pulse(1.49,1.88,2.02,2.34):pulse(6.42,6.74,6.87,7.2)
+  return {x:at.x,z:at.z,angle:facing+turn*angleGap(heading,facing),
+   speed:6*t*(1-t)*trackLength/4.48+.76*pivot,
+   bow,hop,paw,tip,approach:bow,partnerLow}
  }
  function placeDog(root,i){
-  const bed=yard.beds[i],dog=dogs[i],watch=place==='dog'&&selected===i
-  const sit=i===1||i===5,inset=sit?(i===1?1.06:.51):0
-  const play=!watch&&(i===2||i===3)?playPair(i,weatherTime.value):null
-  dog.playPose=play
-  const side=i===2?-1:1
-  root.position.set(bed.x-inset,0,bed.z-homeD)
-  if(play){
-   root.position.z+=side*.08
-   return -bed.yaw+side*(1.03+.048*play.approach-.039*play.tip)
-  }
-  return -bed.yaw+(watch?0:.12*sin(i*5))
+  const bed=yard.beds[i],watch=place==='dog'&&selected===i
+  const inset=i===1?1.06:i===5?.51:0
+  const play=!watch&&(i===2||i===3)?playPair(i):null
+  dogs[i].playPose=play
+  root.position.set(play?play.x:bed.x-inset,0,(play?play.z:bed.z)-homeD)
+  return play?play.angle:-bed.yaw+(watch?0:.12*sin(i*5))
  }
  function greet(dog,i){
   const t=weatherTime.value-started
@@ -1187,6 +1231,10 @@ function makeHome(post){
    dog.throat.rotation.x=.16
    tail.rotation.set(.03,1.53+.14*sin(now*3+i),0)
    if(!watch)head.rotation.y=.53*sin(now*.78+i)
+  }else if(play&&play.speed>.01){
+   tail.rotation.x-=.31
+   tail.rotation.y+=.29*sin(now*6.3+i)
+   dog.jaw.rotation.x-=.075
   }else if(play){
    const {bow,hop,paw,tip,approach,partnerLow}=play,side=i===2?-1:1
    body.rotation.x=-.456*bow+.104*paw+.07*hop
@@ -1297,6 +1345,7 @@ function makeHome(post){
   const home=atHome()
   if(!live())return
   if(document.hidden)dt=0
+  if(home&&!(place==='dog'&&(selected===2||selected===3)))chaseTime+=dt
   if(skip){
    skip.elapsed+=dt
    const f=T.MathUtils.smoothstep(skip.elapsed,0,skip.duration)
